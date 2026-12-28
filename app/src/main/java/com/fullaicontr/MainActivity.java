@@ -171,7 +171,7 @@ public class MainActivity extends AppCompatActivity {
         if (secretMode) {
             addSystemMessage("🕵️ Geheim-Modus aktiv – Verlauf wird nicht gespeichert");
         } else {
-            addSystemMessage("GhostMax bereit");
+            addSystemMessage("FullAiContr bereit");
         }
 
         filterSpinner.setSelection(0);

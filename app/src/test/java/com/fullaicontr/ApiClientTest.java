@@ -184,4 +184,46 @@ public class ApiClientTest {
     @Test public void everyCatalogProviderIsRegistered() {
         for (String p : ModelCatalog.getProviders()) assertTrue("nicht registriert: " + p, Arrays.asList(ApiClient.ALL_PROVIDERS).contains(p));
     }
+
+    // ---------- Gradio-Fixes (Anonym-Fallback, {"data":...}-Wrapper + Inline-Error) ----------
+
+    @Test public void gradioStartBodyWrapsDataObject() throws Exception {
+        org.json.JSONObject b = ApiClient.gradioStartBody("Nutzer: Hallo", 256, "sys", 0.7);
+        assertTrue("Body muss ein Objekt mit data-Array sein (422-Fix)", b.has("data"));
+        org.json.JSONArray d = b.getJSONArray("data");
+        assertEquals(11, d.length());
+        assertEquals("Nutzer: Hallo", d.getString(0));
+        assertTrue(d.isNull(1));
+        assertEquals(0, d.getJSONArray(2).length());
+        assertEquals(false, d.getBoolean(3));
+        assertEquals(256, d.getInt(4));      // max_new_tokens
+        assertEquals(560, d.getInt(5));      // image_token_budget
+        assertEquals("sys", d.getString(6));
+        assertEquals(0.7, d.getDouble(7), 1e-9);
+        assertEquals(0.9, d.getDouble(8), 1e-9);
+        assertEquals(40, d.getInt(9));
+        assertEquals(1.0, d.getDouble(10), 1e-9);
+    }
+
+    @Test public void gradioStartBodyClampsMinTokens() throws Exception {
+        org.json.JSONObject b = ApiClient.gradioStartBody("x", 5, "s", 0.7);
+        assertEquals(64, b.getJSONArray("data").getInt(4));   // Minimum 64
+    }
+
+    @Test public void gradioInlineErrorDetectsZeroGpuQuotaField() {
+        String data = "[{\"reasoning\":\"\",\"content\":\"\",\"error\":\"You have exceeded your ZeroGPU runs limit. Authenticate with a Hugging Face token for more quota - https://huggingface.co/settings/tokens\"}]";
+        String err = ApiClient.gradioInlineError(data);
+        assertNotNull(err);
+        assertTrue(err.contains("ZeroGPU"));
+        // Deutsche Uebersetzung greift (enthaelt 'quota'):
+        String de = ApiClient.gradioErrorText(err);
+        assertTrue(de, de.contains("Kontingent"));
+    }
+
+    @Test public void gradioInlineErrorNullOnNormalChunks() {
+        assertNull(ApiClient.gradioInlineError("[{\"reasoning\":\"\",\"content\":\"Hallo\"}]"));
+        assertNull(ApiClient.gradioInlineError("[{\"reasoning\":\"\",\"content\":\"\",\"error\":\"\"}]"));  // leer = kein Fehler
+        assertNull(ApiClient.gradioInlineError("null"));
+        assertNull(ApiClient.gradioInlineError("kein json"));
+    }
 }

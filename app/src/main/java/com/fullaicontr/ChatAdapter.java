@@ -221,7 +221,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     private void copy(Context ctx, String text, String toast) {
         ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("GhostMax", text));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("FullAiContr", text));
         Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show();
     }
 

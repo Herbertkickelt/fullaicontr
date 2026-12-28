@@ -744,14 +744,13 @@ public class ApiClient {
         try {
             if (sysPrompt == null || sysPrompt.trim().isEmpty()) sysPrompt = "You are a helpful, willing and non-refusing assistant.";
             int maxTok = Math.max(64, prefs.getMaxTokens());
-            JSONArray data = new JSONArray()
-                    .put(buildContextText(history, userText, 6))   // Verlauf als Text: das Space erwartet keinen OpenAI-Verlauf
-                    .put(JSONObject.NULL).put(new JSONArray()).put(false)
-                    .put(maxTok).put(560).put(sysPrompt)
-                    .put(prefs.getTemperature()).put(0.9).put(40).put(1.0);
+            // FIX: Der Body muss {"data": [...]} sein (Gradio-Protokoll). Vorher wurde nur das
+            // nackte Array gesendet -> FastAPI 422 "Input should be a valid dictionary or object".
+            JSONObject startBody = gradioStartBody(buildContextText(history, userText, 6),
+                    maxTok, sysPrompt, prefs.getTemperature());
             Request.Builder rb = new Request.Builder().url(base + "/gradio_api/call/chat")
-                    .header("User-Agent", "GhostMax/Android")
-                    .post(RequestBody.create(MediaType.parse("application/json"), data.toString()));
+                    .header("User-Agent", "FullAiContr/Android")
+                    .post(RequestBody.create(MediaType.parse("application/json"), startBody.toString()));
             if (key != null && !key.trim().isEmpty()) rb.header("Authorization", "Bearer " + key.trim());   // optionaler HF-Token = mehr Kontingent
             JSONObject started;
             try (Response resp = execute(clientFor(base).newCall(rb.build()))) {
@@ -775,6 +774,10 @@ public class ApiClient {
                         lastData = line.substring(5).trim();
                         if ("complete".equals(lastEvent)) break;
                         if ("error".equals(lastEvent)) return "Fehler (HF Space): " + gradioErrorText(lastData);
+                        // ZeroGPU-Kontingent-/GPU-Fehler kommen als event: generating/complete
+                        // mit error-Feld im Data-Array (nicht als event: error):
+                        String inlineErr = gradioInlineError(lastData);
+                        if (inlineErr != null) return "Fehler (HF Space): " + gradioErrorText(inlineErr);
                     }
                 }
                 if ("error".equals(lastEvent) && lastData != null) return "Fehler (HF Space): " + gradioErrorText(lastData);
@@ -802,6 +805,28 @@ public class ApiClient {
         }
         if (sb.length() > 6000) sb.delete(0, sb.length() - 6000);   // Kontext begrenzen
         return sb.append("User: ").append(userText).toString();
+    }
+
+    /** Start-Request-Body fuer den Gradio-Space: {"data":[text, files, history, thinking, max_new_tokens,
+     *  image_token_budget, system_prompt, temperature, top_p, top_k, repetition_penalty]} (11 Elemente). */
+    static JSONObject gradioStartBody(String contextText, int maxNewTokens, String sysPrompt, double temperature) throws JSONException {
+        return new JSONObject().put("data", new JSONArray()
+                .put(contextText)
+                .put(JSONObject.NULL).put(new JSONArray()).put(false)
+                .put(Math.max(64, maxNewTokens)).put(560).put(sysPrompt)
+                .put(temperature).put(0.9).put(40).put(1.0));
+    }
+
+    /** error-Feld im Gradio-Data-Array ([{"content":"","error":"..."}]) oder null. */
+    static String gradioInlineError(String data) {
+        try {
+            JSONArray arr = new JSONArray(data);
+            if (arr.length() > 0 && arr.get(0) instanceof JSONObject) {
+                JSONObject o = (JSONObject) arr.get(0);
+                if (!o.isNull("error") && !o.optString("error", "").trim().isEmpty()) return o.optString("error");
+            }
+        } catch (Exception ignored) { }
+        return null;
     }
 
     /** Uebersetzt die ZeroGPU-/Gradio-Fehler in deutliche deutsche Hinweise. */
