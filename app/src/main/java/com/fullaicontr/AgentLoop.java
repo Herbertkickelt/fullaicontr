@@ -39,6 +39,9 @@ public class AgentLoop {
             + "- search_files für Recherche über mehrere Dateien, get_workspace_tree für den Überblick.\n"
             + "- task-Tool für Recherche/Review-Delegation nutzen (Rollen: planner/explorer/coder/reviewer) – das schont den Kontext.\n"
             + "- Wenn ein Tool-Aufruf zweimal identisch fehlschlägt: neu planen statt es erneut zu versuchen.\n"
+            + "- Wenn Du KEINE Datei-Tools nutzen kannst (keine Tool-Calls möglich): gib Dateien im Text aus –\n"
+            + "  jede Datei mit einer eigenen Zeile '=== DATEI: relativer/pfad/name.ext ===' direkt gefolgt vom\n"
+            + "  vollständigen Inhalt in einem Codeblock (``` ). Die App legt die Dateien dann automatisch an.\n"
             + "- Am Ende eine kurze Zusammenfassung der getätigten Änderungen geben.";
 
     private final Engine engine;

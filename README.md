@@ -19,6 +19,8 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 📊 **Agent-Timeline-UI**: jeder Tool-Call als kollabierbare Karte (Status ⏳/✅/❌, Args-Zusammenfassung, Output, **Unified Diff** mit +grün/−rot, `+X −Y`-Statistik im Kopf)
 - 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
 - 🔄 **Automatischer IP-Wechsel** (optional, Einstellungen): bei aufgebrauchten Anfragen pro IP (ZeroGPU-Kontingent des anonymen HF-Space, 429/Rate-Limit) wechselt die App zyklisch den Pfad direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys und versucht es erneut (HF-Space: 1 Retry, Fallback-Ketten: Rotation vor dem nächsten Kandidaten) – nur bei keyless-Providern, da Key-Provider Account-Limits haben
+- ♾️ **Multi-Route-Betrieb (Hintergrund)**: bei Limit/Quota automatisch über weitere Modelle/Provider rotieren (Nutzer-Wahl → keyless → Free-Tier mit hinterlegtem Key), inkl. IP-Wechsel; optional **∞-Modus** (Runden mit 15 s Pause bis Erfolg oder Stop). **Clean-Vordergrund**: nur Frage/Antwort/Code/Dateien – Agent-Events/Tool-Karten nur über die Ansicht-Buttons
+- 📁 **Auto-Dateien (modell-/provider-unabhängig)**: Datei-Marker in Antworten (`=== DATEI: pfad ===`, ```lang pfad, `// file: pfad`) werden automatisch im aktiven Projekt angelegt – auch mit Modellen ohne natives Tool-Calling; **vor erster Datei-Erstellung wird bei fehlendem Projekt nach dem Projektnamen gefragt**
 - ⏹️ **Stop** bricht Loop **und** laufende HTTP-Requests ab (Generation-Guard + OkHttp-Cancel)
 - 🔒 Sicherheit: API-Keys in `EncryptedSharedPreferences`, nur relative Pfade innerhalb des App-Workspaces
 

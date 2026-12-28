@@ -603,6 +603,22 @@ public class MainActivity extends AppCompatActivity {
         ipProxiesInput.setHint("leer = nur direkt/Tor");
         lay.addView(ipProxiesInput);
 
+        // ---- Multi-Route / Clean-Vordergrund ----
+        CheckBox autoRouteCheck = new CheckBox(this);
+        autoRouteCheck.setText("♻️ Multi-Route: bei Limit/Quota automatisch über andere Modelle/Provider weitermachen (Nutzer-Wahl → keyless → Free-Tier mit Key), inkl. IP-Wechsel");
+        autoRouteCheck.setChecked(prefs.isAutoRoute());
+        lay.addView(autoRouteCheck);
+
+        CheckBox routeUnlimitedCheck = new CheckBox(this);
+        routeUnlimitedCheck.setText("∞ Unbegrenzt: nach erschöpften Routen weiter in Runden (15 s Pause, IP-Wechsel) bis Erfolg oder Stop");
+        routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
+        lay.addView(routeUnlimitedCheck);
+
+        CheckBox cleanViewCheck = new CheckBox(this);
+        cleanViewCheck.setText("🧹 Clean-Vordergrund: nur Frage/Antwort/Code/Dateien anzeigen – Agent-Events/Tool-Karten nur über die Ansicht-Buttons");
+        cleanViewCheck.setChecked(prefs.isCleanView());
+        lay.addView(cleanViewCheck);
+
         TextView sizeLabel = new TextView(this);
         sizeLabel.setText("🔤 Schriftgröße im Chat: " + prefs.getFontSize());
         lay.addView(sizeLabel);
@@ -662,6 +678,9 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setModelFilterUncensored(fUncensoredCheck.isChecked());
                     prefs.setIpAutoRotate(ipRotateCheck.isChecked());
                     prefs.setRotateProxies(ipProxiesInput.getText().toString());
+                    prefs.setAutoRoute(autoRouteCheck.isChecked());
+                    prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
+                    prefs.setCleanView(cleanViewCheck.isChecked());
                     prefs.setFontSize(sizeBar.getProgress() + 10);
                     chatAdapter.setFontSize(prefs.getFontSize());
                     prefs.setAutoDeleteDays(delBar.getProgress());
@@ -1068,27 +1087,34 @@ public class MainActivity extends AppCompatActivity {
     // =====================================================================================
 
     private void runAgent(String userText, int gen) {
-        final ModelCatalog.ModelEntry entry = currentEntry;
-        final Engine engine = ApiClient.engineFor(entry, prefs);
         final Workspace ws = Workspace.forContext(this);   // gleiche Instanz wie FileExplorerActivity
         // Arbeits-Ordner = aktives Projekt (nur darin darf der Agent arbeiten); falls es geloescht wurde: abwählen
         try { ws.setActiveProject(prefs.getActiveProject()); }
         catch (Exception e) { ws.clearActiveProject(); prefs.setActiveProject(""); }
         final AgentConfig cfg = AgentConfig.fromPrefs(prefs, null);
         final long start = System.currentTimeMillis();
-        final String provider = entry != null ? entry.provider : currentProvider;
-        AgentLoop loop = new AgentLoop(engine, ws, cfg, prefs, entry, new AgentLoop.Listener() {
+
+        // Clean-Vordergrund: nur Frage/Antwort/Code/Dateien – Tool-Karten bleiben über "🛠 Agent" abrufbar
+        if (prefs.isCleanView()) runOnUiThread(() -> chatAdapter.setViewMode(ChatAdapter.VIEW_TEXT));
+
+        // Datei-Snapshot vor dem Lauf (für 📁-Zusammenfassung im Vordergrund)
+        final java.util.Map<String, Long> snapshot = new java.util.HashMap<>();
+        for (File f : ws.listFiles(ws.getRoot(), true, 2000))
+            if (f.isFile()) snapshot.put(ws.relPath(f), f.lastModified());
+
+        // UI-Listener für Tool-Karten (im Clean-View unsichtbar, über "🛠 Agent" einblendbar).
+        // onDone/onError steuert hier NICHT das UI – das macht der Multi-Route-Runner am Ende.
+        final AgentLoop.Listener uiListener = new AgentLoop.Listener() {
             @Override public void onToolCall(ToolCall c) {
                 runOnUiThread(() -> {
                     if (stale(gen)) return;
                     chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
-                    if (prefs.getAutoScroll()) scrollToBottom();
+                    if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
             @Override public void onToolResult(ToolCall c, ToolResult r) {
                 runOnUiThread(() -> {
                     if (stale(gen)) return;
-                    // Die zugehörige "läuft"-Karte (gleicher Tool-Name) fertigstellen
                     int idx = chatAdapter.findLastRunningTool(c.name);
                     ChatAdapter.DisplayMessage tm;
                     if (idx >= 0) {
@@ -1101,42 +1127,177 @@ public class MainActivity extends AppCompatActivity {
                     tm.toolDetail = buildToolDetail(c, r);
                     tm.toolDiff = r.diff;
                     if (idx >= 0) chatAdapter.notifyItemChanged(idx);
-                    if (prefs.getAutoScroll()) scrollToBottom();
+                    if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
-            @Override public void onDone(String finalText, int toolCalls, int iterations) {
-                runOnUiThread(() -> {
-                    if (stale(gen)) return;
-                    removeLastSystemMessage();
-                    long ms = System.currentTimeMillis() - start;
-                    String meta = "Agent · " + toolCalls + " Tools · " + iterations + " Iterationen · "
-                            + provider + " · " + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
-                    if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
-                    addMessage(finalText, false, meta);
-                    // Nur der finale Text geht in die gespeicherte Historie (Tool-Karten sind reine UI)
-                    history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, finalText, false));
+            @Override public void onDone(String finalText, int toolCalls, int iterations) { /* Runner entscheidet */ }
+            @Override public void onError(String msg) { /* Runner entscheidet */ }
+        };
+
+        currentThread = new Thread(() -> {
+            // ---- Multi-Route-Kandidaten (Nutzer-Wahl -> keyless -> Free-Tier mit Key) ----
+            List<ModelCatalog.ModelEntry> cands = prefs.isAutoRoute()
+                    ? AgentRoutes.candidates(currentEntry, ModelCatalog.getAll(),
+                            p -> !ApiClient.keyFor(p, prefs).isEmpty())
+                    : new ArrayList<>(Collections.singletonList(currentEntry));
+            if (cands.isEmpty()) cands = new ArrayList<>(Collections.singletonList(currentEntry));   // kein Kandidat: Nutzer-Wahl (auch null-Wert erträglich)
+            final List<ModelCatalog.ModelEntry> routes = cands;
+            int maxRounds = prefs.isRouteUnlimited() ? Integer.MAX_VALUE : 3;
+
+            String finalText = null, failLog = "";
+            ModelCatalog.ModelEntry winner = null;
+            int winTools = 0, winIters = 0;
+
+            outer:
+            for (int round = 1; round <= maxRounds; round++) {
+                for (int i = 0; i < cands.size(); i++) {
+                    ModelCatalog.ModelEntry c = cands.get(i);
+                    if (AgentLoop.CANCELLED || gen != currentRequestGen) return;   // Stop wurde bereits im UI bedient
+                    if (!prefs.isCleanView()) {
+                        final String status = "♻️ Route " + (i + 1) + "/" + routes.size() + " · "
+                                + c.provider + " · " + c.modelId + " (Runde " + round + ")";
+                        runOnUiThread(() -> { if (!stale(gen)) addSystemMessage(status); });
+                    }
+                    // Recorder: Ergebnis des Sub-Loops fangen, UI nicht doppelt bedienen
+                    final String[] res = {null};
+                    final int[] resTools = {0}, resIters = {0};
+                    AgentLoop.Listener recorder = new AgentLoop.Listener() {
+                        @Override public void onToolCall(ToolCall c2) { uiListener.onToolCall(c2); }
+                        @Override public void onToolResult(ToolCall c2, ToolResult r2) { uiListener.onToolResult(c2, r2); }
+                        @Override public void onDone(String t, int tc, int it) { res[0] = t; resTools[0] = tc; resIters[0] = it; }
+                        @Override public void onError(String m) { res[0] = "__ERR__" + m; }
+                    };
+                    try {
+                        new AgentLoop(ApiClient.engineFor(c, prefs), ws, cfg, prefs, c, recorder)
+                                .run(new ArrayList<>(history.subList(0, Math.max(0, history.size() - 1))), userText);
+                    } catch (Exception e) {
+                        res[0] = "__ERR__" + (e.getMessage() == null ? e.toString() : e.getMessage());
+                    }
+                    String r = res[0] == null ? "__ERR__keine Antwort" : res[0];
+                    if (AgentLoop.CANCELLED || gen != currentRequestGen) return;
+
+                    if (r.startsWith("__ERR__")) {
+                        String err = r.length() > 7 ? r.substring(7) : "unbekannt";
+                        failLog += c.provider + ": " + cut60(err) + " · ";
+                        // Quota/429 auch im Fehlerfall -> IP wechseln, bevor der nächste Kandidat kommt
+                        if (IpRotator.isQuotaSignal(err)) ApiClient.rotateIp(prefs);
+                        continue;
+                    }
+                    if (IpRotator.isQuotaSignal(r)) {
+                        failLog += c.provider + ": limitiert · ";
+                        String d = ApiClient.rotateIp(prefs);
+                        continue;
+                    }
+                    winner = c; finalText = r; winTools = resTools[0]; winIters = resIters[0];
+                    break outer;
+                }
+                // Runde erschöpft: im ∞-Modus pausieren und erneut (Stop bricht ab)
+                if (round < maxRounds && prefs.isRouteUnlimited() && !AgentLoop.CANCELLED) {
+                    final String wait = "♻️ Alle " + routes.size() + " Routen limitiert – warte 15 s, dann Runde " + (round + 1) + " (∞-Modus · IP-Wechsel aktiv · Stop beendet)";
+                    runOnUiThread(() -> { if (!stale(gen)) { removeLastSystemMessage(); addSystemMessage(wait); } });
+                    for (int s = 0; s < 30 && !AgentLoop.CANCELLED && gen == currentRequestGen; s++) {
+                        try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break outer; }
+                    }
+                }
+            }
+
+            final String fFailLog = failLog;
+            final ModelCatalog.ModelEntry fWinner = winner;
+            final String fFinal = finalText;
+            final int fTools = winTools, fIters = winIters;
+            runOnUiThread(() -> {
+                if (stale(gen)) return;
+                removeLastSystemMessage();
+                long ms = System.currentTimeMillis() - start;
+                if (fFinal == null) {
+                    String msg = "❌ " + (prefs.isRouteUnlimited() ? "∞-Modus abgebrochen – " : "")
+                            + "keine Route erfolgreich (" + routes.size() + " Provider × " + maxRounds + " Runde(n))"
+                            + (fFailLog.isEmpty() ? "" : "\n" + fFailLog)
+                            + "\n🌐 Tipp: Tor/Orbot starten oder eigene Rotations-Proxys in ⚙️ Einstellungen hinterlegen";
+                    addMessage(msg, false, null);
+                    history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, msg, true));
                     finishProcessingUI();
                     saveHistory();
-                });
-            }
-            @Override public void onError(String msg) {
-                runOnUiThread(() -> {
-                    if (stale(gen)) return;
-                    removeLastSystemMessage();
-                    addMessage("❌ Fehler: " + msg, false, null);
-                    history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, "Fehler: " + msg, true));
-                    finishProcessingUI();
-                    saveHistory();
-                });
-            }
+                    return;
+                }
+                String meta = (prefs.isAutoRoute() ? "♻️ " : "Agent · ")
+                        + fWinner.provider + " · " + fTools + " Tools · " + fIters + " Iterationen · "
+                        + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
+                if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
+                if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
+                addMessage(fFinal, false, meta);
+                history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
+
+                // ---- Auto-Dateien: modell-/provider-unabhängig aus dem Antwort-Text ----
+                applyAutoFiles(ws, fFinal, snapshot);
+
+                finishProcessingUI();
+                saveHistory();
+            });
         });
-        // FIX (Review): history enthält die neue User-Message bereits (sendMessage legt sie vor dem
-        // Agent-Start ab) und AgentLoop.run hängt userText zusätzlich an – daher hier eine Kopie
-        // OHNE den letzten Eintrag übergeben, sonst steht die Nachricht doppelt im Prompt.
-        final java.util.List<ChatMessage> historyForAgent = new ArrayList<>(history);
-        if (!historyForAgent.isEmpty()) historyForAgent.remove(historyForAgent.size() - 1);
-        currentThread = new Thread(() -> loop.run(historyForAgent, userText));
         currentThread.start();
+    }
+
+    /**
+     * Auto-Dateien (DESIGN.md-Erweiterung): erkannte Datei-Marker der Antwort im Arbeits-Root
+     * anlegen – modell-/provider-unabhängig. Wenn kein Projekt gewählt ist: VOR der Erstellung
+     * nach Projektnamen fragen und das Projekt anlegen. Zusammenfassung als System-Message.
+     */
+    private void applyAutoFiles(Workspace ws, String answer, java.util.Map<String, Long> snapshot) {
+        if (!AutoApply.hasFileWrites(answer)) return;
+        if (ws.getActiveProject() == null) {
+            // VOR Datei-Erstellung nach Projektnamen fragen und Projekt anlegen
+            final Workspace fWs = ws;
+            EditText input = new EditText(this);
+            input.setHint("z.B. Meine App");
+            new AlertDialog.Builder(this)
+                    .setTitle("🗂️ Projekt für Datei-Erstellung")
+                    .setMessage("Die Antwort enthält Dateien, aber es ist kein Projekt gewählt. Unter welchem Projekt soll gearbeitet werden? (Ordner: workspace/projects/<Name>)")
+                    .setView(input)
+                    .setPositiveButton("Anlegen & Dateien erstellen", (d, w) -> {
+                        try {
+                            String name = Workspace.normalizeProjectName(input.getText().toString());
+                            try { fWs.createProject(name); } catch (IllegalStateException already) { /* existiert: aktivieren reicht */ }
+                            fWs.setActiveProject(name);
+                            prefs.setActiveProject(name);
+                            AutoApply.Applied applied = AutoApply.applyAll(fWs, answer);
+                            summarizeAutoFiles(fWs, applied, snapshot);
+                        } catch (Exception e) {
+                            Toast.makeText(this, "❌ Projekt/Dateien: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNeutralButton("Nur Text anzeigen", null)
+                    .setNegativeButton("Abbrechen", null)
+                    .show();
+            return;
+        }
+        AutoApply.Applied applied = AutoApply.applyAll(ws, answer);
+        summarizeAutoFiles(ws, applied, snapshot);
+    }
+
+    /** Vordergrund-Zusammenfassung: 📁 angelegte Dateien + geänderte/neue Dateien gegenüber dem Snapshot. */
+    private void summarizeAutoFiles(Workspace ws, AutoApply.Applied applied, java.util.Map<String, Long> snapshot) {
+        StringBuilder sb = new StringBuilder();
+        if (!applied.isEmpty()) sb.append(applied.summary());
+        // Geänderte/neue Dateien gegenüber dem Snapshot (auch via Agent-Tools geschrieben)
+        List<String> changed = new ArrayList<>();
+        for (File f : ws.listFiles(ws.getRoot(), true, 2000)) {
+            if (!f.isFile()) continue;
+            String rel = ws.relPath(f);
+            Long old = snapshot.get(rel);
+            if (old == null || old != f.lastModified()) changed.add(rel);
+        }
+        if (!changed.isEmpty()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append("📁 Arbeits-Ordner ").append(ws.getActiveProject() == null ? "(Workspace)" : ws.getActiveProject())
+                    .append(": ").append(changed.size()).append(" Datei(en) neu/geändert");
+            for (int i = 0; i < changed.size() && i < 20; i++) sb.append(i == 0 ? ": " : ", ").append(changed.get(i));
+            if (changed.size() > 20) sb.append(" … (+").append(changed.size() - 20).append(")");
+        }
+        if (sb.length() > 0) {
+            addSystemMessage(sb.toString());
+            if (prefs.getAutoScroll()) scrollToBottom();
+        }
     }
 
     private void finishProcessingUI() {

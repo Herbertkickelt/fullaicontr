@@ -161,6 +161,18 @@ public class Prefs {
     public String getRotateProxies() { return sp.getString("ip_rotate_proxies", ""); }
     public void setRotateProxies(String v) { sp.edit().putString("ip_rotate_proxies", v == null ? "" : v.trim()).apply(); }
 
+    /** Multi-Route-Failover: bei Limit/Quota über andere Modelle/Provider (Free-Tier) weitermachen (default true). */
+    public boolean isAutoRoute() { return sp.getBoolean("agent_auto_route", true); }
+    public void setAutoRoute(boolean v) { sp.edit().putBoolean("agent_auto_route", v).apply(); }
+
+    /** ∞-Modus: nach erschöpften Routen weiter in Runden (mit Pause) bis Erfolg oder Stop (default false). */
+    public boolean isRouteUnlimited() { return sp.getBoolean("agent_route_unlimited", false); }
+    public void setRouteUnlimited(boolean v) { sp.edit().putBoolean("agent_route_unlimited", v).apply(); }
+
+    /** Clean-Vordergrund: nur Frage/Antwort/Code/Dateien zeigen – Agent-/Tool-Events nur auf Wunsch (default true). */
+    public boolean isCleanView() { return sp.getBoolean("agent_clean_view", true); }
+    public void setCleanView(boolean v) { sp.edit().putBoolean("agent_clean_view", v).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;
