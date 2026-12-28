@@ -42,4 +42,23 @@ public final class AgentRoutes {
         }
         return out;
     }
+
+    /**
+     * ∞-Modus: wie candidates(), aber OHNE Provider-Dedupe – ALLE keyless/Free-Modelle sind
+     * Routen. Damit rotiert ein Provider mit vielen Gratis-Modellen intern über seine Modelle
+     * (z.B. OpenRouter :free-Pool: Limit gilt pro Modell, nicht pro Provider).
+     */
+    public static List<ModelCatalog.ModelEntry> candidatesAll(ModelCatalog.ModelEntry current,
+                                                              List<ModelCatalog.ModelEntry> catalog,
+                                                              HasKey hasKey) {
+        List<ModelCatalog.ModelEntry> out = new ArrayList<>();
+        if (current != null && !"Image".equalsIgnoreCase(current.category)) out.add(current);
+        // keyless-Modelle (alle)
+        for (ModelCatalog.ModelEntry e : catalog)
+            if (!e.needsKey && !"Image".equalsIgnoreCase(e.category)) out.add(e);
+        // Free-Tier-Modelle mit hinterlegtem Key (alle)
+        for (ModelCatalog.ModelEntry e : catalog)
+            if (e.needsKey && e.free && !"Image".equalsIgnoreCase(e.category) && hasKey.hasKey(e.provider)) out.add(e);
+        return out;
+    }
 }

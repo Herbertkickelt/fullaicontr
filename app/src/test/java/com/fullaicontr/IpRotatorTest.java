@@ -111,4 +111,19 @@ public class IpRotatorTest {
         assertFalse(IpRotator.isQuotaSignal("Fehler (HF Space): HTTP 422 input invalid"));
         assertFalse(IpRotator.isQuotaSignal(" Hallo, hier ist deine Antwort "));
     }
+
+    @Test public void detectsPollinationsFreeLimitText() {
+        // Live-Signal (getestet 2026-12-28): "Free limit reached: 1 reply every 45 seconds per network"
+        assertTrue(IpRotator.isQuotaSignal("Free limit reached: 1 reply every 45 seconds per network. Please wait 41 seconds or get unlimited replies, then try again."));
+        assertTrue(IpRotator.isQuotaSignal("free limit reached"));
+        assertTrue(IpRotator.isQuotaSignal("please wait 30 seconds"));
+    }
+
+    @Test public void waitSecondsParsesWaitHints() {
+        assertEquals(41, IpRotator.waitSeconds("Free limit reached: 1 reply every 45 seconds per network. Please wait 41 seconds"));
+        assertEquals(45, IpRotator.waitSeconds("Limit: 1 reply every 45 seconds"));
+        assertEquals(0, IpRotator.waitSeconds("kein Hinweis"));
+        assertEquals(0, IpRotator.waitSeconds(null));
+        assertTrue(IpRotator.waitSeconds("Please wait 99999 seconds") <= 300);   // Cap
+    }
 }

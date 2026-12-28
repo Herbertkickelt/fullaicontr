@@ -107,7 +107,8 @@ public final class IpRotator {
 
     /**
      * Erkennt "Anfragen pro IP aufgebraucht": ZeroGPU-Kontingent (auch deutsche Meldung),
-     * allgemeine Quota-/Limit-Meldungen und HTTP 429 / Rate-Limit.
+     * allgemeine Quota-/Limit-Meldungen und HTTP 429 / Rate-Limit. Auch Limit-TEXT im
+     * Antwort-Body (Pollinations: "Free limit reached: 1 reply every 45 seconds").
      */
     public static boolean isQuotaSignal(String text) {
         if (text == null) return false;
@@ -119,6 +120,23 @@ public final class IpRotator {
                 || t.contains("exceeded")
                 || t.contains("429")
                 || t.contains("rate limit")
-                || t.contains("too many requests");
+                || t.contains("too many requests")
+                || t.contains("limit reached")
+                || t.contains("free limit")
+                || t.contains("please wait");
+    }
+
+    /** Wartezeit aus Limit-Text lesen ("Please wait 41 seconds", "every 45 seconds") – 0 wenn keine.
+     *  Konkreter "wait"-Hinweis dominiert über die Policy-Rate ("every N seconds"). */
+    public static int waitSeconds(String text) {
+        if (text == null) return 0;
+        int out = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "every\\s+(\\d+)\\s*seconds?", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+        if (m.find()) out = Integer.parseInt(m.group(1));
+        m = java.util.regex.Pattern.compile(
+                "wait(?:ing)?\\s+(\\d+)\\s*(?:s\\b|sec|seconds?)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+        if (m.find()) out = Integer.parseInt(m.group(1));   // konkretes "wait" gewinnt
+        return Math.min(out, 300);   // sinnvolles Cap
     }
 }

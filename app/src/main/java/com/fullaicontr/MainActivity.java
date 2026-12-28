@@ -54,6 +54,10 @@ public class MainActivity extends AppCompatActivity {
     // Geheim-Modus / Proxy
     private boolean secretMode = false;
 
+    // Key-Sicherung (SAF): Export-Zieldatei wählen / Import-Quelle wählen; Auto-Sync in onPause
+    private androidx.activity.result.ActivityResultLauncher<String> keyExportLauncher;
+    private androidx.activity.result.ActivityResultLauncher<String[]> keyImportLauncher;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -132,6 +136,26 @@ public class MainActivity extends AppCompatActivity {
         });
 
         loadPersonalities();
+
+        // Key-Sicherung (überlebt App-Deinstallation): SAF-Launcher registrieren + Restore-Autostart
+        keyExportLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                uri -> {
+                    if (uri == null) return;
+                    if (writeBackupTo(uri)) {
+                        prefs.setBackupUri(uri.toString());
+                        try { getContentResolver().takePersistableUriPermission(uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { }
+                        Toast.makeText(this, "✅ Keys gesichert – Auto-Sync schreibt Änderungen fortan in die Datei", Toast.LENGTH_LONG).show();
+                    } else Toast.makeText(this, "❌ Export fehlgeschlagen", Toast.LENGTH_LONG).show();
+                });
+        keyImportLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                uri -> { if (uri != null) importBackupFrom(uri); });
+        // Nach (Re-)Installation ohne Keys: gemerkte Sicherung automatisch laden (falls App-Daten noch da)
+        if (prefs.countKeys() == 0 && !prefs.getBackupUri().isEmpty()) {
+            try { importBackupFrom(Uri.parse(prefs.getBackupUri())); } catch (Exception ignored) { }
+        }
         personalitySpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 if (pos >= 0 && pos < allPers.size()) {
@@ -454,6 +478,23 @@ public class MainActivity extends AppCompatActivity {
         provBtn.setText("🔑 Provider & API-Keys  (" + ApiClient.getAllProviderNames(prefs).size() + " Provider, " + withKey + " mit Key)");
         provBtn.setOnClickListener(v -> showProviderPicker());
         lay.addView(provBtn);
+
+        // Key-Sicherung: überlebt App-Deinstallation (Datei im Userspeicher), Auto-Sync in onPause
+        Button backupBtn = new Button(this);
+        backupBtn.setText("💾 Keys sichern (" + withKey + " Keys + Provider-Konfiguration → Datei)");
+        backupBtn.setOnClickListener(v -> keyExportLauncher.launch("fullaicontr-keys.json"));
+        lay.addView(backupBtn);
+
+        Button restoreBtn = new Button(this);
+        restoreBtn.setText("📂 Keys laden (Sicherung importieren – auch nach App-Deinstallation)");
+        restoreBtn.setOnClickListener(v -> keyImportLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}));
+        lay.addView(restoreBtn);
+
+        TextView backupHint = new TextView(this);
+        backupHint.setText("⚠️ Die Sicherungsdatei enthält Keys im Klartext – nur auf eigenem Gerät aufbewahren. Auto-Sync: solange die App installiert ist, wird die gemerkte Datei bei jeder Änderung (App-Hintergrund) aktualisiert. Nach Neuinstallation: einfach „📂 Keys laden\".");
+        backupHint.setTextSize(11);
+        backupHint.setTextColor(0xFF666666);
+        lay.addView(backupHint);
 
         Button catalogBtn = new Button(this);
         catalogBtn.setText("📚 KI-Katalog öffnen (" + ModelCatalog.getAll().size() + " Modelle)");
@@ -1135,10 +1176,13 @@ public class MainActivity extends AppCompatActivity {
         };
 
         currentThread = new Thread(() -> {
-            // ---- Multi-Route-Kandidaten (Nutzer-Wahl -> keyless -> Free-Tier mit Key) ----
+            // ---- Multi-Route-Kandidaten: ∞-Modus = Modell-Pool (kein Dedupe), sonst Provider-Wechsel ----
             List<ModelCatalog.ModelEntry> cands = prefs.isAutoRoute()
-                    ? AgentRoutes.candidates(currentEntry, ModelCatalog.getAll(),
-                            p -> !ApiClient.keyFor(p, prefs).isEmpty())
+                    ? (prefs.isRouteUnlimited()
+                        ? AgentRoutes.candidatesAll(currentEntry, ModelCatalog.getAll(),
+                                p -> !ApiClient.keyFor(p, prefs).isEmpty())
+                        : AgentRoutes.candidates(currentEntry, ModelCatalog.getAll(),
+                                p -> !ApiClient.keyFor(p, prefs).isEmpty()))
                     : new ArrayList<>(Collections.singletonList(currentEntry));
             if (cands.isEmpty()) cands = new ArrayList<>(Collections.singletonList(currentEntry));   // kein Kandidat: Nutzer-Wahl (auch null-Wert erträglich)
             final List<ModelCatalog.ModelEntry> routes = cands;
@@ -1147,6 +1191,7 @@ public class MainActivity extends AppCompatActivity {
             String finalText = null, failLog = "";
             ModelCatalog.ModelEntry winner = null;
             int winTools = 0, winIters = 0;
+            boolean cooldownDone = false;   // Cooldown-Route (z.B. Pollinations 45 s) max. 1x pro Lauf
 
             outer:
             for (int round = 1; round <= maxRounds; round++) {
@@ -1186,6 +1231,19 @@ public class MainActivity extends AppCompatActivity {
                     if (IpRotator.isQuotaSignal(r)) {
                         failLog += c.provider + ": limitiert · ";
                         String d = ApiClient.rotateIp(prefs);
+                        // Cooldown-Route: Server nennt Wartezeit (z.B. Pollinations "wait 41 seconds",
+                        // "every 45 seconds") -> kurz pausieren und GLEICHE Route erneut (∞ ohne Wechsel)
+                        int waitS = IpRotator.waitSeconds(r);
+                        if (!cooldownDone && waitS > 0 && !AgentLoop.CANCELLED) {
+                            cooldownDone = true;
+                            final int secs = Math.min(waitS, 120);
+                            runOnUiThread(() -> { if (!stale(gen)) addSystemMessage("⏳ " + c.provider + " limitiert – Cooldown " + secs + " s, dann gleiche Route erneut"); });
+                            for (int s = 0; s < secs * 2 && !AgentLoop.CANCELLED && gen == currentRequestGen; s++) {
+                                try { Thread.sleep(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break outer; }
+                            }
+                            runOnUiThread(() -> { if (!stale(gen)) removeLastSystemMessage(); });
+                            i--;
+                        }
                         continue;
                     }
                     winner = c; finalText = r; winTools = resTools[0]; winIters = resIters[0];
@@ -1298,6 +1356,63 @@ public class MainActivity extends AppCompatActivity {
             addSystemMessage(sb.toString());
             if (prefs.getAutoScroll()) scrollToBottom();
         }
+    }
+
+    // ===================== Key-Sicherung (überlebt App-Deinstallation) =====================
+
+    /** Sichern-JSON bauen: key_/url_/model_-Prefs + Custom-Provider + Persönlichkeiten. */
+    private String buildBackupJson() {
+        return KeyBackup.buildJson(prefs.dumpProviderPrefs(),
+                prefs.getRawPref("custom_providers"), prefs.getRawPref("custom_personalities"));
+    }
+
+    private boolean writeBackupTo(Uri uri) {
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+            if (os == null) return false;
+            os.write(buildBackupJson().getBytes("UTF-8"));
+            os.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void importBackupFrom(Uri uri) {
+        try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) throw new IllegalStateException("Datei nicht lesbar");
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            String json = new String(bo.toByteArray(), "UTF-8");
+            int count = prefs.restoreProviderPrefs(KeyBackup.parsePrefs(json));
+            String cp = KeyBackup.parseCustomProviders(json);
+            if (cp != null) prefs.setRawPref("custom_providers", cp);
+            String pers = KeyBackup.parsePersonalities(json);
+            if (pers != null) prefs.setRawPref("custom_personalities", pers);
+            prefs.setBackupUri(uri.toString());
+            try { getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { }
+            Toast.makeText(this, "✅ " + count + " Einträge wiederhergestellt"
+                    + (cp != null ? " + Custom-Provider" : "") + " · Auto-Sync aktiv", Toast.LENGTH_LONG).show();
+            loadPersonalities();
+            refreshModels(currentFilter());
+        } catch (Exception e) {
+            Toast.makeText(this, "❌ Import fehlgeschlagen: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Auto-Sync: gemerkte Sicherung bei jedem Hintergrundwechsel aktualisieren. */
+    private void autoSyncBackup() {
+        String b = prefs.getBackupUri();
+        if (b == null || b.isEmpty()) return;
+        try { writeBackupTo(Uri.parse(b)); } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        autoSyncBackup();
     }
 
     private void finishProcessingUI() {

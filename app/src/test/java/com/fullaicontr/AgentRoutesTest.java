@@ -65,4 +65,31 @@ public class AgentRoutesTest {
         List<ModelCatalog.ModelEntry> c = AgentRoutes.candidates(null, catalog(), p -> false);
         assertEquals(2, c.size());
     }
+
+    // ---------- candidatesAll (∞-Modus: Modell-Pool ohne Provider-Dedupe) ----------
+
+    @Test public void candidatesAllRotatesEveryModelOfFreeProvider() {
+        Set<String> withKey = new HashSet<>(Arrays.asList("OpenRouter"));
+        List<ModelCatalog.ModelEntry> cat = new ArrayList<>(Arrays.asList(
+                m("Free1", "OpenRouter", true, true, "Chat"),
+                m("Free2", "OpenRouter", true, true, "Reasoning"),
+                m("Free3", "OpenRouter", true, true, "Coding"),
+                m("Paid", "OpenRouter", true, false, "Chat"),
+                m("Anon", "HF-Space", false, true, "Uncensored")));
+        List<ModelCatalog.ModelEntry> c = AgentRoutes.candidatesAll(null, cat, withKey::contains);
+        // keyless zuerst, dann ALLE :free-OpenRouter-Modelle (Modell-Rotation!)
+        assertEquals(4, c.size());
+        assertEquals(Arrays.asList("Anon", "Free1", "Free2", "Free3"), names(c));
+    }
+
+    @Test public void candidatesAllStillNoPaidWithoutKeyAndNoImage() {
+        List<ModelCatalog.ModelEntry> c = AgentRoutes.candidatesAll(null, catalog(), p -> false);
+        assertEquals(Arrays.asList(HF_ANON, POLLINATIONS), c);
+    }
+
+    private static List<String> names(List<ModelCatalog.ModelEntry> l) {
+        List<String> out = new ArrayList<>();
+        for (ModelCatalog.ModelEntry e : l) out.add(e.name);
+        return out;
+    }
 }

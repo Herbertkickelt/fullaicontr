@@ -173,6 +173,45 @@ public class Prefs {
     public boolean isCleanView() { return sp.getBoolean("agent_clean_view", true); }
     public void setCleanView(boolean v) { sp.edit().putBoolean("agent_clean_view", v).apply(); }
 
+    // ---- Key-/Konfigurations-Sicherung (überlebt App-Deinstallation) ----
+
+    /** Alle key_/url_/model_-Einträge (für KeyBackup.export). */
+    public java.util.Map<String, String> dumpProviderPrefs() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            if (e.getValue() == null) continue;
+            String k = e.getKey();
+            if (k.startsWith("key_") || k.startsWith("url_") || k.startsWith("model_"))
+                out.put(k, String.valueOf(e.getValue()));
+        }
+        return out;
+    }
+
+    /** Wiederherstellen aus Sicherung; liefert Anzahl der geschriebenen Einträge. */
+    public int restoreProviderPrefs(java.util.Map<String, String> kv) {
+        int n = 0;
+        android.content.SharedPreferences.Editor ed = sp.edit();
+        for (java.util.Map.Entry<String, String> e : kv.entrySet()) { ed.putString(e.getKey(), e.getValue()); n++; }
+        ed.apply();
+        return n;
+    }
+
+    /** Anzahl vorhandener Keys (für "keine Keys vorhanden"-Erkennung beim Restore-Hinweis). */
+    public int countKeys() {
+        int n = 0;
+        for (java.util.Map.Entry<String, ?> e : sp.getAll().entrySet())
+            if (e.getKey().startsWith("key_") && e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) n++;
+        return n;
+    }
+
+    /** Gemerkte Sicherungs-Datei (SAF-URI) für Auto-Sync; "" = keine. */
+    public String getBackupUri() { return sp.getString("key_backup_uri", ""); }
+    public void setBackupUri(String v) { sp.edit().putString("key_backup_uri", v == null ? "" : v).apply(); }
+
+    /** Roh-Zugriff auf einen String-Pref (für KeyBackup-Export: custom_providers etc.). */
+    public String getRawPref(String key) { return sp.getString(key, ""); }
+    public void setRawPref(String key, String v) { sp.edit().putString(key, v == null ? "" : v).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;

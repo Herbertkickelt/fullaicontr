@@ -199,6 +199,8 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         } else {
             h.tvText.setText(m.text);
             if (m.type == TYPE_USER) h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+            // Kopierbar: System-/User-Messages per Long-Press (auch 📁-Zusammenfassungen)
+            h.tvText.setOnLongClickListener(v -> { copy(ctx, m.text, "📋 Nachricht kopiert"); return true; });
         }
 
         if (h.tvMeta != null) {
@@ -302,6 +304,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         // Detail: args + output, Cap 4000 Zeichen beim Setzen
         String detail = m.toolDetail == null ? "" : m.toolDetail;
         if (detail.length() > TOOL_DETAIL_CAP) detail = detail.substring(0, TOOL_DETAIL_CAP) + " …";
+        final String fDetail = detail;   // final-Kopie für Long-Click-Lambda
         h.tvToolDetail.setText(detail);
         h.tvToolDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
 
@@ -321,6 +324,16 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         h.headerRow.setOnClickListener(v -> {
             m.toolExpanded = !m.toolExpanded;
             applyToolExpanded(h, m);
+        });
+        // Kopierbar: Long-Press kopiert Kopf + Detail + Diff
+        h.headerRow.setOnLongClickListener(v -> {
+            StringBuilder sb = new StringBuilder("🛠 ").append(m.toolName == null ? "?" : m.toolName);
+            if (m.toolStatus == 2) sb.append(" (fehlgeschlagen)");
+            if (m.toolArgsSummary != null && !m.toolArgsSummary.isEmpty()) sb.append("  [").append(m.toolArgsSummary).append(']');
+            if (fDetail != null && !fDetail.isEmpty()) sb.append('\n').append(fDetail);
+            if (m.toolDiff != null && !m.toolDiff.isEmpty()) sb.append("\n--- Diff ---\n").append(m.toolDiff);
+            copy(ctx, sb.toString(), "📋 Tool-Karte kopiert");
+            return true;
         });
     }
 
