@@ -288,7 +288,7 @@ public class ApiClient {
         return "openai";
     }
 
-    private static ProviderInfo getProviderInfo(String name, Prefs prefs) {
+    static ProviderInfo getProviderInfo(String name, Prefs prefs) {
         String url = prefs.getProviderUrl(name);
         String model = prefs.getProviderModel(name);
         ProviderInfo builtin = BUILTIN.get(name);
@@ -412,10 +412,13 @@ public class ApiClient {
             return r;
         }
         String sysPrompt = prefs.getSystemPrompt();
-        // Ohne Key gibt es beim gewaehlten Provider NICHTS zu versuchen (Server antwortet 401). Statt mit
-        // "Kein API-Key" zu enden, direkt anonym weitermachen - auch wenn der Fallback-Schalter aus ist,
-        // denn der User will eine Antwort. Der Hinweis sagt ihm transparent, wer geantwortet hat.
+        // Ohne Key gibt es beim gewaehlten Provider NICHTS zu versuchen (Server antwortet 401). Das
+        // AUSWEICHEN ist jetzt EINSTELLBAR (Nutzerwunsch): Fallback-Schalter AUS -> Fehler klar anzeigen
+        // (mit Root-Cause), KEIN stiller Ausweich. Schalter AN -> anonyme Route (wie bisher).
         if (info.needsKey && keyFor(info.name, prefs).isEmpty()) {
+            if (!prefs.getFallbackEnabled())
+                return new Result("Kein API-Key für " + info.name + " – Ausweichen ist in ⚙️ Einstellungen deaktiviert (🔄 Fallback). "
+                        + "Key hinterlegen oder Fallback aktivieren.", info.name, true);
             List<String> cands = orderedCandidates(getFallbackCandidates(prefs, info.name), category);
             Result last = null;
             String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
@@ -481,7 +484,7 @@ public class ApiClient {
         } catch (Exception e) { return false; }
     }
 
-    private static Result callSingle(ProviderInfo info, Prefs prefs, List<ChatMessage> history, String userText, String sysPrompt) {
+    static Result callSingle(ProviderInfo info, Prefs prefs, List<ChatMessage> history, String userText, String sysPrompt) {
         String provider = info.name;
         String key = keyFor(provider, prefs);
         // FIX: Key-Pflicht haengt jetzt am Provider (needsKey), nicht mehr am Namen "LocalLLM" -
@@ -643,7 +646,7 @@ public class ApiClient {
                         return "Fehler " + r.code() + " (Rate-Limit): " + shorten(json, 220)
                                 + (url.contains("pollinations") ? "\n↳ Gratis-Limit: 1 Antwort alle 45 s. Kurz warten und erneut senden." : "\n↳ Tages-/Minuten-Limit erreicht. Anderen Provider waehlen.");
                     }
-                    if (r.code()<500 || attempt==1) return "Fehler "+r.code()+": "+shorten(json, 400);
+                    if (r.code()<500 || attempt==1) return friendlyHttpError(r.code(), json);
                 } catch (IOException e) { if (attempt==1) return ioError(e); }  // FIX #7
                 catch (Exception e) { if (attempt==1) return "Parsing-Fehler: "+e.getMessage(); }
             }
@@ -651,6 +654,32 @@ public class ApiClient {
         } catch (Exception e) {
             return "Parsing-Fehler: "+e.getMessage();
         }
+    }
+
+    /** HTTP-Fehler mit lesbarem Root-Cause: {"error":{"message":"token expired"}} -> "401: token expired". */
+    static String friendlyHttpError(int code, String body) {
+        String detail = body == null ? "" : body.trim();
+        try {
+            JSONObject o = new JSONObject(detail);
+            JSONObject err = o.optJSONObject("error");
+            if (err != null && !err.optString("message", "").isEmpty()) detail = err.optString("message");
+            else if (o.has("detail")) {
+                Object d = o.get("detail");
+                if (d instanceof org.json.JSONArray) {
+                    org.json.JSONArray arr = (org.json.JSONArray) d;
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < arr.length() && i < 3; i++) {
+                        Object item = arr.get(i);
+                        if (item instanceof JSONObject) sb.append(((JSONObject) item).optString("msg", item.toString())).append("; ");
+                        else sb.append(item).append("; ");
+                    }
+                    detail = sb.toString();
+                } else detail = String.valueOf(d);
+            }
+            else if (o.has("message")) detail = o.optString("message");
+        } catch (Exception ignored) { }
+        String friendly = shorten(detail, 220);
+        return "Fehler " + code + (friendly.isEmpty() ? "" : ": " + friendly);
     }
 
     private static String shorten(String s, int max) {

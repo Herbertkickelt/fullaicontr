@@ -27,6 +27,8 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends AppCompatActivity {
     private Prefs prefs;
@@ -398,6 +400,18 @@ public class MainActivity extends AppCompatActivity {
         // Modell-Filter (An/Aus in den Einstellungen, AND-Logik): z. B. Filterlos+Anonym -> nur der
         // anonyme HF-Space. Alle Schalter aus -> alle Modelle.
         currentModels = ModelFilter.apply(currentModels, prefs);
+        // ✅ Nur positiv getestete: Provider mit bestandenem 🧪-Test (Ergebnisse in Prefs)
+        if (prefs.isShowOnlyTested()) {
+            java.util.Map<String, Boolean> okMap = ProviderTester.parseOkMap(prefs.getTestResults());
+            if (!okMap.isEmpty()) {
+                List<ModelCatalog.ModelEntry> tested = new ArrayList<>();
+                for (ModelCatalog.ModelEntry e : currentModels) {
+                    Boolean okB = okMap.get(e.provider);
+                    if (okB != null && okB) tested.add(e);
+                }
+                currentModels = tested;
+            }
+        }
         List<String> modelNames = new ArrayList<>();
         for (ModelCatalog.ModelEntry e : currentModels) {
             // FIX: Kategorie-Icon + Kontext/Preis-Hinweis im Dropdown, damit man weiss was man waehlt
@@ -415,7 +429,9 @@ public class MainActivity extends AppCompatActivity {
             if (e.free) label.append(" 🆓");
             modelNames.add(label.toString());
         }
-        if (modelNames.isEmpty()) modelNames.add(ModelFilter.EMPTY_HINT);   // leerer Filter: klarer Hinweis statt leerem Dropdown
+        if (modelNames.isEmpty()) modelNames.add(prefs.isShowOnlyTested()
+                ? "— Keine positiv getesteten Modelle: 🧪 Provider-Test ausführen —"
+                : ModelFilter.EMPTY_HINT);   // leerer Filter: klarer Hinweis statt leerem Dropdown
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, modelNames);
         modelSpinner.setAdapter(adapter);
         if (!currentModels.isEmpty()) {
@@ -549,9 +565,20 @@ public class MainActivity extends AppCompatActivity {
         lay.addView(histBar);
 
         CheckBox fallbackCheck = new CheckBox(this);
-        fallbackCheck.setText("🔄 Fallback: bei Fehler automatisch anderen Provider mit API-Key versuchen");
+        fallbackCheck.setText("🔄 Ausweichen (Fallback): bei Fehler/fehlendem Key automatisch andere Provider versuchen. AUS = Fehler mit echter Ursache direkt anzeigen");
         fallbackCheck.setChecked(prefs.getFallbackEnabled());
         lay.addView(fallbackCheck);
+
+        // 🧪 Provider-Test-Suite: Vorab Manifest speichern → alle testen → nur positive anzeigen
+        Button testAllBtn = new Button(this);
+        testAllBtn.setText("🧪 Alle Provider & Modelle testen (Manifest speichern + Ping je Provider)");
+        testAllBtn.setOnClickListener(v -> runAllProviderTests());
+        lay.addView(testAllBtn);
+
+        CheckBox onlyTestedCheck = new CheckBox(this);
+        onlyTestedCheck.setText("✅ Nur positiv getestete Provider/Modelle im Dropdown anzeigen");
+        onlyTestedCheck.setChecked(prefs.isShowOnlyTested());
+        lay.addView(onlyTestedCheck);
 
         CheckBox darkCheck = new CheckBox(this);
         darkCheck.setText("🌙 Dark Mode: dunkles Farbschema");
@@ -722,6 +749,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setAutoRoute(autoRouteCheck.isChecked());
                     prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
                     prefs.setCleanView(cleanViewCheck.isChecked());
+                    prefs.setShowOnlyTested(onlyTestedCheck.isChecked());
                     prefs.setFontSize(sizeBar.getProgress() + 10);
                     chatAdapter.setFontSize(prefs.getFontSize());
                     prefs.setAutoDeleteDays(delBar.getProgress());
@@ -818,6 +846,20 @@ public class MainActivity extends AppCompatActivity {
         }
 
         final EditText keyField = keyInput;
+
+        // 🧪 Einzel-Test: speichern + Ping mit hinterlegtem Key – zeigt den echten Root-Cause
+        // (z.B. Z.ai: "token expired or incorrect") statt stiller Fallbacks.
+        Button testBtn = new Button(this);
+        testBtn.setText("🧪 Provider testen (speichern + Ping)");
+        testBtn.setOnClickListener(v -> {
+            if (keyField != null) prefs.setApiKey(prov, keyField.getText().toString().trim());
+            prefs.setProviderUrl(prov, urlInput.getText().toString().trim());
+            prefs.setProviderModel(prov, modelInput.getText().toString().trim());
+            Toast.makeText(this, "🧪 Teste " + prov + " …", Toast.LENGTH_SHORT).show();
+            runSingleProviderTest(prov);
+        });
+        lay.addView(testBtn);
+
         ScrollView sc = new ScrollView(this);
         sc.addView(lay);
         new AlertDialog.Builder(this)
@@ -833,6 +875,133 @@ public class MainActivity extends AppCompatActivity {
                 .setNeutralButton("Zurück", (d, w) -> showProviderPicker())
                 .setNegativeButton("Abbrechen", null)
                 .show();
+    }
+
+    // ===================== 🧪 Provider-Test-Suite =====================
+
+    /** Einzel-Test eines Providers (Thread → classify → speichern → Root-Cause-Dialog). */
+    private void runSingleProviderTest(String prov) {
+        new Thread(() -> {
+            ProviderTester.TestEntry t = testProviderNow(prov);
+            upsertTestResult(t);
+            runOnUiThread(() -> {
+                String msg;
+                switch (t.status) {
+                    case ProviderTester.OK:
+                        msg = "✅ " + prov + " OK\n" + t.model + " · " + t.latencyMs + " ms"; break;
+                    case ProviderTester.LIMIT:
+                        msg = "⏳ " + prov + " limitiert (Key/Route funktioniert, Kontingent aufgebraucht):\n" + t.detail; break;
+                    case ProviderTester.NO_KEY:
+                        msg = "⏳ " + prov + " ohne Key – Test nicht möglich\nKey hinterlegen und erneut testen"; break;
+                    default:
+                        msg = "❌ " + prov + " FEHLER:\n" + t.detail + "\n\n↳ Das ist die echte Ursache (kein stiller Ausweich).";
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("🧪 Test: " + prov)
+                        .setMessage(msg)
+                        .setPositiveButton("OK", null)
+                        .show();
+            });
+        }, "provider-test-" + prov).start();
+    }
+
+    /** Testet einen Provider JETZT (Ping über callSingle mit hinterlegtem Key bzw. keyless). */
+    private ProviderTester.TestEntry testProviderNow(String prov) {
+        long start = System.currentTimeMillis();
+        String model = "";
+        try {
+            ModelCatalog.ModelEntry first = null;
+            for (ModelCatalog.ModelEntry e : ModelCatalog.getAll())
+                if (e.provider.equals(prov)) { first = e; break; }
+            model = prefs.getProviderModel(prov);
+            if (model == null || model.isEmpty()) model = first != null ? first.modelId : "";
+            ApiClient.Result r = ApiClient.callSingle(ApiClient.getProviderInfo(prov, prefs), prefs,
+                    new ArrayList<>(), "ping", null);
+            long latency = System.currentTimeMillis() - start;
+            String status = ProviderTester.classify(r.isError, r.text);
+            String detail = r.isError ? (r.text == null ? "" : r.text) : ("Antwort: " + (r.text == null ? "" : r.text));
+            if (detail.length() > 300) detail = detail.substring(0, 300) + " …";
+            return new ProviderTester.TestEntry(prov, status, detail, latency, model, System.currentTimeMillis());
+        } catch (Exception e) {
+            return new ProviderTester.TestEntry(prov, ProviderTester.ERROR,
+                    "Test-Fehler: " + (e.getMessage() == null ? e.toString() : e.getMessage()),
+                    System.currentTimeMillis() - start, model, System.currentTimeMillis());
+        }
+    }
+
+    /** Testergebnis in Prefs mergen (Einzel-Test). */
+    private void upsertTestResult(ProviderTester.TestEntry t) {
+        try {
+            JSONArray arr = new JSONArray(prefs.getTestResults());
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < arr.length(); i++)
+                if (!prov(arr.getJSONObject(i)).equals(t.provider)) out.put(arr.get(i));
+            out.put(new JSONObject()
+                    .put("provider", t.provider).put("status", t.status).put("ok", t.ok())
+                    .put("detail", t.detail == null ? "" : t.detail).put("latencyMs", t.latencyMs)
+                    .put("model", t.model == null ? "" : t.model).put("testedAt", t.testedAt));
+            prefs.setTestResults(out.toString(2));
+        } catch (Exception ignored) { }
+    }
+
+    private static String prov(JSONObject o) { return o == null ? "" : o.optString("provider"); }
+
+    /** Suite: VORAB Manifest aller Provider+Modelle speichern, dann ALLE testen, Ergebnisse speichern. */
+    private void runAllProviderTests() {
+        List<String> custom = new ArrayList<>();
+        for (com.fullaicontr.CustomProvider cp : prefs.getCustomProviders()) custom.add(cp.name);
+        // 1) VORAB: Manifest aller Provider + Modelle speichern
+        prefs.setTestManifest(ProviderTester.buildManifest(ModelCatalog.getAll(), custom));
+
+        List<String> providers = new ArrayList<>(ApiClient.getAllProviderNames(prefs));
+        java.util.Collections.sort(providers, String.CASE_INSENSITIVE_ORDER);
+        List<String> fProviders = providers;
+
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        lay.setPadding(pad, pad, pad, pad);
+        TextView log = new TextView(this);
+        log.setTextSize(12);
+        log.setText("Speichere Manifest (" + fProviders.size() + " Provider + Modelle) …\nHinweis: echte Mini-Anfragen (keyless brauchen 45 s Abstand).\n");
+        ScrollView sc = new ScrollView(this);
+        sc.addView(lay);
+        lay.addView(log);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("🧪 Provider-Test (" + fProviders.size() + " Provider)")
+                .setView(sc)
+                .setNegativeButton("Fenster schließen", null)
+                .show();
+
+        new Thread(() -> {
+            List<ProviderTester.TestEntry> results = new ArrayList<>();
+            int ok = 0, err = 0, nokey = 0, lim = 0;
+            for (String p : fProviders) {
+                if (isFinishing() || dlg.isShowing() == false) break;
+                ProviderTester.TestEntry t = testProviderNow(p);
+                results.add(t);
+                switch (t.status) {
+                    case ProviderTester.OK: ok++; break;
+                    case ProviderTester.ERROR: err++; break;
+                    case ProviderTester.NO_KEY: nokey++; break;
+                    default: lim++; break;
+                }
+                String icon = t.status.equals(ProviderTester.OK) ? "✅" : t.status.equals(ProviderTester.ERROR) ? "❌"
+                        : t.status.equals(ProviderTester.NO_KEY) ? "⏳" : "🚦";
+                String line = icon + " " + t.provider + " · " + t.status
+                        + (t.status.equals(ProviderTester.OK) ? " (" + t.latencyMs + " ms)" : "")
+                        + (t.status.equals(ProviderTester.ERROR) && !t.detail.isEmpty() ? " – " + cut60(t.detail) : "") + "\n";
+                runOnUiThread(() -> log.append(line));
+            }
+            prefs.setTestResults(ProviderTester.buildResultsJson(results));
+            final String summary = "\n─────\n✅ OK: " + ok + "  ·  ❌ Fehler: " + err + "  ·  🚦 limitiert: " + lim
+                    + "  ·  ⏳ ohne Key: " + nokey
+                    + "\nErgebnisse gespeichert. ⚙️ „✅ Nur positiv getestete anzeigen\" filtert das Dropdown.";
+            runOnUiThread(() -> {
+                log.append(summary);
+                refreshModels(currentFilter());
+            });
+        }, "provider-test-suite").start();
     }
 
     private void showModelCatalog() {

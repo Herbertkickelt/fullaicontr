@@ -212,6 +212,20 @@ public class Prefs {
     public String getRawPref(String key) { return sp.getString(key, ""); }
     public void setRawPref(String key, String v) { sp.edit().putString(key, v == null ? "" : v).apply(); }
 
+    // ---- Provider-Test-Suite: Vorab-Manifest + Ergebnisse + Dropdown-Filter ----
+
+    /** Vor dem Test gespeicherten Snapshot aller Provider+Modelle. */
+    public String getTestManifest() { return sp.getString("provider_test_manifest", "[]"); }
+    public void setTestManifest(String v) { sp.edit().putString("provider_test_manifest", v == null ? "[]" : v).apply(); }
+
+    /** Test-Ergebnisse (JSON von ProviderTester.buildResultsJson). */
+    public String getTestResults() { return sp.getString("provider_test_results", "[]"); }
+    public void setTestResults(String v) { sp.edit().putString("provider_test_results", v == null ? "[]" : v).apply(); }
+
+    /** ✅ Nur positiv getestete Provider/Modelle im Dropdown anzeigen (default false). */
+    public boolean isShowOnlyTested() { return sp.getBoolean("show_only_tested", false); }
+    public void setShowOnlyTested(boolean v) { sp.edit().putBoolean("show_only_tested", v).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;
