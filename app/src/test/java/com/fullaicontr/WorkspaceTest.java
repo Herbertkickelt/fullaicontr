@@ -6,6 +6,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 import static org.junit.Assert.*;
 
@@ -162,5 +163,100 @@ public class WorkspaceTest {
         assertFalse(dir.exists());
         // fehlende Datei -> IOException
         assertThrows(IOException.class, () -> ws.deleteFile(ws.resolve("gibtsnicht.txt")));
+    }
+
+    // ===================== Projekte (Arbeits-Ordner) =====================
+
+    @Test public void createAndListProjects() {
+        ws.createProject("Projekt A");
+        ws.createProject("proj-b");
+        // CASE_INSENSITIVE_ORDER: "proj-b" kommt vor "Projekt A" ('-' < 'e' im Vergleich)
+        assertEquals(Arrays.asList("proj-b", "Projekt A"), ws.listProjects());
+        assertTrue(Workspace.isValidProjectName("Mein App (v2)"));
+        assertTrue(Workspace.isValidProjectName("  trim  "));
+        assertFalse(Workspace.isValidProjectName(""));
+        assertFalse(Workspace.isValidProjectName("  "));
+        assertFalse(Workspace.isValidProjectName(null));
+        assertFalse(Workspace.isValidProjectName("../evil"));
+        assertFalse(Workspace.isValidProjectName("a/b"));
+        assertFalse(Workspace.isValidProjectName("a..b"));
+        assertFalse(Workspace.isValidProjectName("."));
+    }
+
+    @Test public void duplicateProjectNameFails() {
+        ws.createProject("X");
+        assertThrows(IllegalStateException.class, () -> ws.createProject("X"));
+        assertThrows(IllegalStateException.class, () -> ws.createProject("  X  "));   // trim-normalisiert
+    }
+
+    @Test public void activeProjectBecomesWorkingRoot() throws Exception {
+        ws.createProject("alpha");
+        ws.setActiveProject("alpha");
+        assertEquals("alpha", ws.getActiveProject());
+        assertEquals(new File(ws.getWorkspaceRoot(), "projects/alpha"), ws.getRoot());
+        // resolve liefert Pfade INNERHALB des Projekts
+        File f = ws.resolve("src/Main.java");
+        assertTrue(f.getAbsolutePath().startsWith(new File(ws.getWorkspaceRoot(), "projects/alpha").getAbsolutePath()));
+        // Schreiben/Lesen im Projekt
+        ws.writeFile(f, "hallo");
+        assertEquals("hallo", ws.readFile(f));
+        // tree() zeigt nur das Projekt
+        String t = ws.tree();
+        assertTrue(t, t.contains("alpha/"));
+        assertTrue(t, t.contains("src/"));
+        assertFalse(t, t.contains("projects/"));
+    }
+
+    @Test public void projectContainmentBlocksEscape() throws Exception {
+        ws.createProject("jail");
+        ws.setActiveProject("jail");
+        // Escape aus dem Projekt blockiert ...
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("../outside.txt"));
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("../../root.txt"));
+        // ... auch absolute Pfade
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("/etc/passwd"));
+        // INSIDE das Projekt geht – auch via "."
+        ws.writeFile(ws.resolve("./a/b.txt"), "x");
+        assertTrue(ws.resolve("a/b.txt").exists());
+    }
+
+    @Test public void otherProjectsAreInvisibleWhileJailed() throws Exception {
+        ws.createProject("a");
+        ws.createProject("b");
+        ws.setActiveProject("a");
+        ws.writeFile(ws.resolve("in-a.txt"), "a");
+        ws.setActiveProject("b");
+        // Sicht in Projekt b: a nicht erreichbar (Traversal blockiert) und nicht im Baum
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("../a/in-a.txt"));
+        assertFalse(ws.tree().contains("in-a.txt"));
+    }
+
+    @Test public void clearProjectRestoresWorkspaceRoot() throws Exception {
+        ws.createProject("tmp");
+        ws.setActiveProject("tmp");
+        ws.clearActiveProject();
+        assertNull(ws.getActiveProject());
+        assertEquals(ws.getWorkspaceRoot(), ws.getRoot());
+        // kein Projekt: workspace-root als Arbeits-Ordner, Escape weiterhin blockiert
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("../../etc"));
+    }
+
+    @Test public void setActiveProjectRequiresExistingProject() {
+        assertThrows(IllegalStateException.class, () -> ws.setActiveProject("gibtsnicht"));
+        assertThrows(IllegalArgumentException.class, () -> ws.setActiveProject("../evil"));
+        ws.setActiveProject("");          // leer = abwählen, kein Fehler
+        assertNull(ws.getActiveProject());
+        ws.setActiveProject(null);
+        assertNull(ws.getActiveProject());
+    }
+
+    @Test public void deleteProjectRemovesFolderAndDeselects() throws Exception {
+        ws.createProject("gone");
+        ws.setActiveProject("gone");
+        ws.writeFile(ws.resolve("f.txt"), "x");
+        ws.deleteProject("gone");
+        assertFalse(new File(ws.getWorkspaceRoot(), "projects/gone").exists());
+        assertNull(ws.getActiveProject());
+        assertThrows(IOException.class, () -> ws.deleteProject("gone"));
     }
 }

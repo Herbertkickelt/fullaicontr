@@ -95,6 +95,16 @@ public class MainActivity extends AppCompatActivity {
         chatRecycler.setLayoutManager(new LinearLayoutManager(this));
         chatRecycler.setAdapter(chatAdapter);
 
+        // Aktives Projekt aus Prefs im Workspace aktivieren (Agent + Explorer arbeiten nur darin)
+        Workspace appWs = Workspace.forContext(this);
+        try { appWs.setActiveProject(prefs.getActiveProject()); }
+        catch (Exception e) { appWs.clearActiveProject(); prefs.setActiveProject(""); }
+
+        // Umschaltbare Ansichten (Agent-Events / Subagenten / nur Antworten) – nur im Agent-Modus sichtbar
+        View chipsBar = findViewById(R.id.viewChipsBar);
+        chipsBar.setVisibility(prefs.isAgentMode() ? View.VISIBLE : View.GONE);
+        setupViewChips(chipsBar);
+
         if (!prefs.getCopyButton()) copyButton.setVisibility(View.GONE);
 
         // FIX: beschriftete Dropdown-Eintraege - vorher nur "No Filter"/"Filtered" ohne Erklaerung
@@ -182,6 +192,26 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Umschaltbare Ansichten: Alle / Agent-Events / Subagenten / nur Antworten (DESIGN.md §12-Erweiterung). */
+    private void setupViewChips(View chipsBar) {
+        Button bAll = chipsBar.findViewById(R.id.viewBtnAll);
+        Button bAgent = chipsBar.findViewById(R.id.viewBtnAgent);
+        Button bSubs = chipsBar.findViewById(R.id.viewBtnSubs);
+        Button bText = chipsBar.findViewById(R.id.viewBtnText);
+        View[] buttons = {bAll, bAgent, bSubs, bText};
+        int[] modes = {ChatAdapter.VIEW_ALL, ChatAdapter.VIEW_AGENT, ChatAdapter.VIEW_SUBS, ChatAdapter.VIEW_TEXT};
+        View.OnClickListener click = v -> {
+            int mode = ChatAdapter.VIEW_ALL;
+            for (int i = 0; i < buttons.length; i++)
+                if (buttons[i] == v) { mode = modes[i]; buttons[i].setAlpha(1f); }
+                else buttons[i].setAlpha(0.5f);
+            chatAdapter.setViewMode(mode);
+            if (prefs.getAutoScroll()) scrollToBottom();
+        };
+        for (View b : buttons) { b.setAlpha(0.5f); b.setOnClickListener(click); }
+        bAll.setAlpha(1f);   // Start-Ansicht: Alle
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.main_menu, menu);
@@ -195,6 +225,8 @@ public class MainActivity extends AppCompatActivity {
             sw.setChecked(prefs.isAgentMode());   // vor dem Listener setzen (kein Feedback-Loop)
             sw.setOnCheckedChangeListener((b, checked) -> {
                 prefs.setAgentMode(checked);
+                View chipsBar = findViewById(R.id.viewChipsBar);
+                if (chipsBar != null) chipsBar.setVisibility(checked ? View.VISIBLE : View.GONE);
                 Toast.makeText(this, checked
                         ? "🤖 Agent-Modus AN – Tools & Workspace aktiv"
                         : "💬 Agent-Modus AUS – normaler Chat", Toast.LENGTH_SHORT).show();
@@ -1023,6 +1055,9 @@ public class MainActivity extends AppCompatActivity {
         final ModelCatalog.ModelEntry entry = currentEntry;
         final Engine engine = ApiClient.engineFor(entry, prefs);
         final Workspace ws = Workspace.forContext(this);   // gleiche Instanz wie FileExplorerActivity
+        // Arbeits-Ordner = aktives Projekt (nur darin darf der Agent arbeiten); falls es geloescht wurde: abwählen
+        try { ws.setActiveProject(prefs.getActiveProject()); }
+        catch (Exception e) { ws.clearActiveProject(); prefs.setActiveProject(""); }
         final AgentConfig cfg = AgentConfig.fromPrefs(prefs, null);
         final long start = System.currentTimeMillis();
         final String provider = entry != null ? entry.provider : currentProvider;

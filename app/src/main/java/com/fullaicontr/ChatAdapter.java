@@ -30,6 +30,12 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** Tool-Karte des Agent-Modus (DESIGN.md §12) – ViewType passt zu ChatMessage.TYPE_TOOL. */
     public static final int TYPE_TOOL = 3;
 
+    // ---- Ansichten (umschaltbar): was ist im Chat sichtbar ----
+    public static final int VIEW_ALL = 0;    // alles (Standard)
+    public static final int VIEW_AGENT = 1;  // Agent-Loop: Tool-Karten + Agent-Endtexte
+    public static final int VIEW_SUBS = 2;   // nur Subagent-Aufrufe (task) + Agent-Endtexte
+    public static final int VIEW_TEXT = 3;   // nur Antworten (keine Tool-Karten)
+
     /** Cap für den Detail-Text einer Tool-Karte (beim Setzen abgeschnitten). */
     static final int TOOL_DETAIL_CAP = 4000;
     /** Cap für gerenderte Diff-Zeilen (danach "… (gekürzt)"). */
@@ -45,9 +51,20 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         public String toolName, toolArgsSummary, toolDetail, toolDiff;
         public int toolStatus;          // 0=running, 1=ok, 2=fail
         public boolean toolExpanded;    // Klick-Zustand der Karte (überlebt RecyclerView-Recycling)
+        /** true für Tool-Karten und Agent-Endtexte – Grundlage der Ansichts-Filter. */
+        public boolean agentEvent;
+        /** true nur bei task-Tool-Karten (Subagent-Delegation). */
+        public boolean subagentEvent;
 
         public DisplayMessage(int type, String text, String meta, boolean isError) {
             this.type = type; this.text = text; this.meta = meta; this.isError = isError;
+            classify();
+        }
+
+        /** Agent-/Subagent-Markierung ableiten (Tool-Karten immer; Bot-Texte über Meta "Agent · …"/"Agent · N Tools"). */
+        private void classify() {
+            agentEvent = type == TYPE_TOOL || (meta != null && meta.startsWith("Agent"));
+            subagentEvent = type == TYPE_TOOL && "task".equals(toolName);
         }
 
         /** Neue Tool-Karte im Zustand "läuft"; Status/Detail/Diff setzt MainActivity per onToolResult. */
@@ -56,11 +73,15 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             m.toolName = toolName;
             m.toolArgsSummary = argsSummary;
             m.toolStatus = 0;
+            m.classify();
             return m;
         }
     }
 
     private final List<DisplayMessage> items = new ArrayList<>();
+    /** Sichtbare Indizes in items, je nach viewMode gefiltert. */
+    private final List<Integer> visible = new ArrayList<>();
+    private int viewMode = VIEW_ALL;
     private float fontSizeSp = 15f;   // Einstellung "Schriftgröße im Chat" (vorher gespeichert, aber nie angewendet)
 
     public void setFontSize(float sp) {
@@ -70,16 +91,43 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (changed) notifyDataSetChanged();
     }
 
+    /** Ansicht umschalten (VIEW_ALL / VIEW_AGENT / VIEW_SUBS / VIEW_TEXT). */
+    public void setViewMode(int mode) {
+        if (mode == viewMode) return;
+        viewMode = mode;
+        rebuildVisible();
+        notifyDataSetChanged();
+    }
+
+    public int getViewMode() { return viewMode; }
+
+    /** Sichtbar-Liste neu aufbauen (nach jeder Mutation oder Filter-Wechsel). */
+    private void rebuildVisible() {
+        visible.clear();
+        for (int i = 0; i < items.size(); i++) {
+            DisplayMessage m = items.get(i);
+            boolean show;
+            switch (viewMode) {
+                case VIEW_AGENT: show = m.agentEvent; break;
+                case VIEW_SUBS:  show = m.subagentEvent || (m.agentEvent && m.type != TYPE_TOOL); break;
+                case VIEW_TEXT:  show = m.type != TYPE_TOOL; break;
+                default:         show = true; break;
+            }
+            if (show) visible.add(i);
+        }
+    }
+
     public void add(DisplayMessage m) {
         items.add(m);
-        notifyItemInserted(items.size() - 1);
+        rebuildVisible();
+        notifyDataSetChanged();
     }
 
     public void removeLast() {
         if (!items.isEmpty()) {
-            int idx = items.size() - 1;
-            items.remove(idx);
-            notifyItemRemoved(idx);
+            items.remove(items.size() - 1);
+            rebuildVisible();
+            notifyDataSetChanged();
         }
     }
 
@@ -87,10 +135,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return items.isEmpty() ? null : items.get(items.size() - 1);
     }
 
-    /** Direkter Zugriff für Updates (z.B. Tool-Karte nach onToolResult fertigstellen). */
+    /** Direkter Zugriff für Updates (z.B. Tool-Karte nach onToolResult fertigstellen). Position ist Index in ALLEN items. */
     public DisplayMessage get(int position) { return items.get(position); }
 
-    /** Index der letzten Tool-Karte mit gleichem Namen im Zustand "läuft" (0), sonst -1. */
+    /** Index der letzten Tool-Karte mit gleichem Namen im Zustand "läuft" (0) in ALLEN items, sonst -1. */
     public int findLastRunningTool(String toolName) {
         for (int i = items.size() - 1; i >= 0; i--) {
             DisplayMessage m = items.get(i);
@@ -102,26 +150,24 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** FIX (Review): alle noch laufenden Tool-Karten (Status 0) auf fehlgeschlagen (2) stellen – z.B. nach Stop. */
     public void finalizeRunningTools() {
-        for (int i = 0; i < items.size(); i++) {
-            DisplayMessage m = items.get(i);
-            if (m.type == TYPE_TOOL && m.toolStatus == 0) {
-                m.toolStatus = 2;
-                notifyItemChanged(i);
-            }
+        boolean any = false;
+        for (DisplayMessage m : items) {
+            if (m.type == TYPE_TOOL && m.toolStatus == 0) { m.toolStatus = 2; any = true; }
         }
+        if (any) notifyDataSetChanged();
     }
 
     public void clear() {
-        int n = items.size();
         items.clear();
-        notifyItemRangeRemoved(0, n);
+        rebuildVisible();
+        notifyDataSetChanged();
     }
 
     public int size() { return items.size(); }
 
     @Override
     public int getItemViewType(int position) {
-        return items.get(position).type;
+        return items.get(visible.get(position)).type;
     }
 
     @NonNull
@@ -138,7 +184,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        DisplayMessage m = items.get(position);
+        DisplayMessage m = items.get(visible.get(position));
         Context ctx = holder.itemView.getContext();
 
         if (holder instanceof ToolViewHolder) {
@@ -341,7 +387,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public int getItemCount() {
-        return items.size();
+        return visible.size();
     }
 
     static class MessageViewHolder extends RecyclerView.ViewHolder {

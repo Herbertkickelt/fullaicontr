@@ -63,13 +63,16 @@ public class FileExplorerActivity extends AppCompatActivity {
         prefs = new Prefs(this);
         if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         ws = Workspace.forContext(this);
+        // Zuletzt gewähltes Projekt aktivieren (Agent arbeitet danach nur darin)
+        try { ws.setActiveProject(prefs.getActiveProject()); }
+        catch (Exception e) { ws.clearActiveProject(); prefs.setActiveProject(""); }
         setContentView(R.layout.activity_file_explorer);
 
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setSubtitle(ws.getRoot().getAbsolutePath());
+            updateSubtitle();
         }
         toolbar.setNavigationOnClickListener(v -> finish());
 
@@ -82,6 +85,15 @@ public class FileExplorerActivity extends AppCompatActivity {
         rebuild();
     }
 
+    /** Untertitel = aktives Projekt bzw. Workspace-Root. */
+    private void updateSubtitle() {
+        String proj = ws.getActiveProject();
+        if (getSupportActionBar() != null)
+            getSupportActionBar().setSubtitle(proj == null
+                    ? "Workspace (kein Projekt)"
+                    : "📁 Projekt: " + proj + "  (Arbeits-Ordner)");
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.file_explorer_menu, menu);
@@ -92,8 +104,122 @@ public class FileExplorerActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.action_new_folder) { showCreateDialog(false); return true; }
+        if (id == R.id.action_projects) { showProjectsDialog(); return true; }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
+    }
+
+    // =====================================================================================
+    // Projekte: auswählen / anlegen / löschen – der Agent darf NUR im aktiven Projekt arbeiten
+    // =====================================================================================
+
+    private void showProjectsDialog() {
+        List<String> projects = ws.listProjects();
+        String active = ws.getActiveProject();
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        lay.setPadding(pad, pad, pad, pad);
+
+        TextView hint = new TextView(this);
+        hint.setText("Antippen = Projekt als Arbeits-Ordner aktivieren (Agent + Datei-Tools arbeiten danach NUR darin).\nLong-Click = löschen.");
+        hint.setTextSize(12);
+        lay.addView(hint);
+
+        TextView none = new TextView(this);
+        none.setText("🈳 Kein Projekt (Workspace-Root als Arbeits-Ordner)");
+        none.setPadding(0, pad, 0, pad / 2);
+        none.setTextIsSelectable(false);
+        if (active == null) none.setText("✅ " + none.getText());
+        none.setOnClickListener(v -> {
+            ws.clearActiveProject();
+            prefs.setActiveProject("");
+            updateSubtitle(); rebuild();
+            toast("Arbeits-Ordner: Workspace-Root");
+        });
+        lay.addView(none);
+
+        for (String p : projects) {
+            TextView tv = new TextView(this);
+            tv.setTextSize(16);
+            tv.setPadding(0, pad / 2, 0, pad / 2);
+            tv.setText((p.equals(active) ? "✅ 📁 " : "📁 ") + p);
+            tv.setOnClickListener(v -> switchProject(p));
+            tv.setOnLongClickListener(v -> { confirmDeleteProject(p); return true; });
+            lay.addView(tv);
+        }
+        if (projects.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("  (noch keine Projekte – unten anlegen)");
+            empty.setTextSize(12);
+            lay.addView(empty);
+        }
+
+        Button newBtn = new Button(this);
+        newBtn.setText("➕ Neues Projekt");
+        newBtn.setOnClickListener(v -> showNewProjectDialog());
+        lay.addView(newBtn);
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(lay);
+        new AlertDialog.Builder(this)
+                .setTitle("🗂️ Projekte")
+                .setView(sc)
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void showNewProjectDialog() {
+        EditText input = new EditText(this);
+        input.setHint("z.B. Meine App");
+        input.setText("Projekt");
+        new AlertDialog.Builder(this)
+                .setTitle("➕ Neues Projekt anlegen")
+                .setMessage("Ordner: " + Workspace.PROJECTS_DIR + "/<Name>. Der Name darf Buchstaben, Ziffern, Leerzeichen und _ - . () enthalten.")
+                .setView(input)
+                .setPositiveButton("Anlegen", (d, w) -> {
+                    try {
+                        String name = Workspace.normalizeProjectName(input.getText().toString());
+                        ws.createProject(name);
+                        switchProject(name);
+                        toast("✅ Projekt angelegt: " + name);
+                    } catch (Exception e) {
+                        toast("❌ " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void switchProject(String name) {
+        try {
+            ws.setActiveProject(name);
+            prefs.setActiveProject(name);
+            updateSubtitle();
+            rebuild();
+            toast("📁 Arbeits-Ordner: " + name + " – Agent arbeitet nur darin");
+        } catch (Exception e) {
+            toast("❌ " + e.getMessage());
+        }
+    }
+
+    private void confirmDeleteProject(String name) {
+        new AlertDialog.Builder(this)
+                .setTitle("🗑️ Projekt löschen")
+                .setMessage("Projekt \"" + name + "\" inkl. aller Dateien endgültig löschen?")
+                .setPositiveButton("Löschen", (d, w) -> {
+                    try {
+                        ws.deleteProject(name);
+                        prefs.setActiveProject(ws.getActiveProject() == null ? "" : ws.getActiveProject());
+                        updateSubtitle();
+                        rebuild();
+                        toast("🗑️ Projekt gelöscht: " + name);
+                    } catch (Exception e) {
+                        toast("❌ " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
     }
 
     // =====================================================================================

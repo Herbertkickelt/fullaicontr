@@ -149,6 +149,10 @@ public class Prefs {
                 || getModelFilterFilterless() || getModelFilterUncensored();
     }
 
+    /** Aktives Projekt im Datei-Explorer/Workspace ("" = kein Projekt, Arbeits-Root = Workspace-Root). */
+    public String getActiveProject() { return sp.getString("workspace_active_project", ""); }
+    public void setActiveProject(String v) { sp.edit().putString("workspace_active_project", v == null ? "" : v).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;

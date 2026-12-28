@@ -110,6 +110,54 @@
             android:paddingTop="8dp"
             android:paddingBottom="8dp"/>
 
+    <!-- Umschaltbare Ansichten (Agent/Subagenten/Text) – sichtbar nur bei aktivem Agent-Modus -->
+    <LinearLayout
+            android:id="@+id/viewChipsBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone">
+
+        <Button
+                android:id="@+id/viewBtnAll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:textSize="12sp"
+                android:text="Alle"/>
+
+        <Button
+                android:id="@+id/viewBtnAgent"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:textSize="12sp"
+                android:text="🛠 Agent"/>
+
+        <Button
+                android:id="@+id/viewBtnSubs"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:textSize="12sp"
+                android:text="🤖 Subagenten"/>
+
+        <Button
+                android:id="@+id/viewBtnText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="12sp"
+                android:text="💬 Antworten"/>
+    </LinearLayout>
+
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
