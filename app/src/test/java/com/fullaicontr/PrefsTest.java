@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

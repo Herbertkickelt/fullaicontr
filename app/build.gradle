@@ -8,10 +8,10 @@ def vName = vParts.length > 0 ? vParts[0].trim() : '1'
 def vCode = vParts.length > 1 ? vParts[1].trim().toInteger() : 1
 
 android {
-    namespace 'com.ghostmax'
+    namespace 'com.fullaicontr'
     compileSdk 34
     defaultConfig {
-        applicationId "com.ghostmax"
+        applicationId "com.fullaicontr"
         minSdk 26
         targetSdk 34
         versionCode vCode

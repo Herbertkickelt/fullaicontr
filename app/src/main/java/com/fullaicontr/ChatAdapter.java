@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;

@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -822,13 +822,13 @@ public class MainActivity extends AppCompatActivity {
 
     // FIX: App-eigener externer Speicher statt oeffentlichem Pictures-Ordner - braucht auf Android 10+
     // (Scoped Storage) keine zusaetzliche Permission und schlaegt daher nicht zur Laufzeit fehl.
-    // Erreichbar ueber einen Dateimanager unter Android/data/com.ghostmax/files/Pictures.
+    // Erreichbar ueber einen Dateimanager unter Android/data/com.fullaicontr/files/Pictures.
     private String saveImageToDownloads(byte[] bytes) {
         try {
             File dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
             if (dir == null) return null;
             if (!dir.exists()) dir.mkdirs();
-            File out = new File(dir, "ghostmax_" + System.currentTimeMillis() + ".png");
+            File out = new File(dir, "fullaicontr_" + System.currentTimeMillis() + ".png");
             try (FileOutputStream fos = new FileOutputStream(out)) {
                 fos.write(bytes);
             }

@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import okhttp3.*;
 import org.json.JSONArray;

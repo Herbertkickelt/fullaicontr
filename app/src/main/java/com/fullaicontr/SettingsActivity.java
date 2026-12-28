@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 import android.os.Bundle;
 import androidx.appcompat.app.AppCompatActivity;
 public class SettingsActivity extends AppCompatActivity {

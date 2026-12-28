@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 import java.util.Date;
 public class ChatMessage {
     public static final int TYPE_USER = 0, TYPE_ASSISTANT = 1, TYPE_SYSTEM = 2;

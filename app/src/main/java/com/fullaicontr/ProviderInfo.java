@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 /**
  * Beschreibt einen Provider: Endpunkt, Standard-Modell, Protokoll-Typ und wie man an einen Key kommt.

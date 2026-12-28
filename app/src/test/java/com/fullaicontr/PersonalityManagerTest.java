@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import org.json.JSONObject;
 import org.junit.Test;

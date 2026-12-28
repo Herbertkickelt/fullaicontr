@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -18,7 +18,7 @@ public class Prefs {
         try {
             sp = CryptoHelper.getEncryptedPrefs(ctx);
         } catch (Exception e) {
-            sp = ctx.getSharedPreferences("ghostmax_fallback", Context.MODE_PRIVATE);
+            sp = ctx.getSharedPreferences("fullaicontr_fallback", Context.MODE_PRIVATE);
             plaintextFallback = true;
         }
         // FIX: Secret-Modus ueberlebt jetzt den App-Neustart (vorher nur im RAM)

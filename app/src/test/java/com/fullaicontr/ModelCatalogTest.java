@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 
 import org.junit.Test;
 import java.util.*;

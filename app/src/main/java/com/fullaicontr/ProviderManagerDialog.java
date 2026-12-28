@@ -1,4 +1,4 @@
-package com.ghostmax;
+package com.fullaicontr;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.widget.ArrayAdapter;
