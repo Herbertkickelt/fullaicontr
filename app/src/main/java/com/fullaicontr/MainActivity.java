@@ -856,6 +856,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void confirmClearChat() {
+        // FIX (Review): Beim Leeren während einer laufenden Anfrage kann der Hintergrund-Thread
+        // in die soeben geleerte Liste schreiben (ConcurrentModificationException). Erst stoppen.
+        if (isProcessing.get()) {
+            Toast.makeText(this, "Bitte erst Stoppen", Toast.LENGTH_SHORT).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Chat leeren?")
                 .setMessage("Der gesamte sichtbare Verlauf wird gelöscht.")
@@ -950,6 +956,7 @@ public class MainActivity extends AppCompatActivity {
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
         ApiClient.cancelActiveCall();     // FIX #11: HTTP-Request wirklich abbrechen (interrupt() wirkt bei OkHttp nicht)
         if (currentThread != null) currentThread.interrupt();
+        chatAdapter.finalizeRunningTools();   // FIX (Review): hängende "läuft"-Tool-Karten auf ❌ stellen
         stopButton.setEnabled(false);
         stopButton.setAlpha(0.4f);
         sendButton.setEnabled(true);
@@ -1026,7 +1033,12 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         });
-        currentThread = new Thread(() -> loop.run(history, userText));
+        // FIX (Review): history enthält die neue User-Message bereits (sendMessage legt sie vor dem
+        // Agent-Start ab) und AgentLoop.run hängt userText zusätzlich an – daher hier eine Kopie
+        // OHNE den letzten Eintrag übergeben, sonst steht die Nachricht doppelt im Prompt.
+        final java.util.List<ChatMessage> historyForAgent = new ArrayList<>(history);
+        if (!historyForAgent.isEmpty()) historyForAgent.remove(historyForAgent.size() - 1);
+        currentThread = new Thread(() -> loop.run(historyForAgent, userText));
         currentThread.start();
     }
 

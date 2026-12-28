@@ -22,6 +22,8 @@ import java.util.List;
 public class Workspace {
 
     private final File root;
+    /** Kanonischer Root (Symlinks aufgelöst), gecacht für den Containment-Check in resolve(). */
+    private final File rootCanonical;
 
     /** App-weite Singleton-Instanz (FileExplorerActivity + AgentLoop nutzen denselben Root), thread-safe. */
     private static volatile Workspace shared;
@@ -42,6 +44,9 @@ public class Workspace {
     public Workspace(File root) {
         this.root = root;
         if (!root.exists()) root.mkdirs();
+        File c;
+        try { c = root.getCanonicalFile(); } catch (IOException e) { c = root.getAbsoluteFile(); }
+        this.rootCanonical = c;
     }
 
     /** App-Workspace: getExternalFilesDir(null)/workspace, Fallback getFilesDir(). */
@@ -91,6 +96,15 @@ public class Workspace {
         String rr = root.getAbsolutePath();
         if (!rp.equals(rr) && !rp.startsWith(rr + File.separator)) throw new IllegalArgumentException(
                 "Pfad verlässt den Workspace-Root: \"" + relPath + "\" – nur Pfade innerhalb des Workspace sind erlaubt.");
+        // FIX: Containment zusätzlich über CanonicalFile – erkannt damit auch Symlink-Escapes
+        try {
+            File cr = result.getCanonicalFile();
+            if (!cr.equals(rootCanonical) && !cr.getPath().startsWith(rootCanonical.getPath() + File.separator))
+                throw new IllegalArgumentException(
+                        "Pfad verlässt den Workspace-Root: \"" + relPath + "\" – nur Pfade innerhalb des Workspace sind erlaubt.");
+        } catch (IOException notResolvable) {
+            // Canonical nicht auflösbar -> der AbsolutePath-Vergleich oben genügt
+        }
         return result;
     }
 

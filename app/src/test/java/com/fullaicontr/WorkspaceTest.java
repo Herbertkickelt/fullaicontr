@@ -51,6 +51,34 @@ public class WorkspaceTest {
         assertEquals(new File(r, "x.txt").getAbsolutePath(), ws.resolve("x.txt").getAbsolutePath());
     }
 
+    /** FIX: "./sub/../../x" verlässt den Root -> blockiert; "sub/../x" bleibt und wird normalisiert. */
+    @Test
+    public void resolveWithLeadingDotSlashBlocksEscapeAndNormalizesInside() {
+        File r = ws.getRoot();
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("./sub/../../x"));
+        assertEquals(new File(r, "x").getAbsolutePath(), ws.resolve("./sub/../x").getAbsolutePath());
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("./../../x"));
+    }
+
+    /** FIX: Containment auch über CanonicalFile – Symlink-Escape wird erkannt (falls FS Symlinks hat). */
+    @Test
+    public void resolveBlocksEscapeViaSymlink() throws Exception {
+        // Workspace in Unterordner, damit das Symlink-Ziel (tmp/raus) außerhalb des Roots liegt
+        File wsRoot = new File(tmp.getRoot(), "ws");
+        Workspace w = new Workspace(wsRoot);
+        File outside = tmp.newFolder("raus");
+        File link = new File(wsRoot, "link");
+        try {
+            java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath());
+        } catch (UnsupportedOperationException | IOException notSupported) {
+            return;   // Dateisystem ohne Symlink-Support: Canonical-Check allein ist dort nicht prüfbar
+        }
+        assertThrows(IllegalArgumentException.class, () -> w.resolve("link"));
+        assertThrows(IllegalArgumentException.class, () -> w.resolve("link/geheim.txt"));
+        // normaler Pfad innerhalb des Roots funktioniert weiter
+        assertEquals(new File(wsRoot, "x.txt").getAbsolutePath(), w.resolve("x.txt").getAbsolutePath());
+    }
+
     @Test
     public void rootConstructorCreatesMissingDirectory() {
         File missing = new File(tmp.getRoot(), "neu/unter");

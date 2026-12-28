@@ -65,6 +65,7 @@ public class SubagentManager {
             messages.put(new JSONObject().put("role", "user").put("content", prompt));
             String protocol = engine.protocol();
             for (int iter = 0; iter < MAX_ITER; iter++) {
+                if (AgentLoop.CANCELLED) return ToolResult.fail("(Abgebrochen)");   // FIX: Stop auch im Subagent-Loop
                 JSONObject resp = engine.call(messages, ToolRegistry.schemasJson());
                 if (resp != null && resp.has("_error")) {
                     return ToolResult.fail("Subagent-Fehler: " + resp.optString("_error", "unbekannt"));
@@ -86,6 +87,9 @@ public class SubagentManager {
             return ToolResult.fail("Subagent-Fehler: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
         } finally {
             DEPTH.set(d);
+            if (d == 0) DEPTH.remove();   // Hygiene: Top-Level-Task hinterlässt keinen ThreadLocal-Eintrag;
+                                          // bei d>0 nur zuruecksetzen (remove() wuerde die Eltern-Tiefe loeschen,
+                                          // Geschwister-Tasks liefen dann mit Tiefe 0 statt d)
         }
     }
 

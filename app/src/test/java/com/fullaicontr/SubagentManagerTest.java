@@ -107,6 +107,55 @@ public class SubagentManagerTest {
     }
 
     @Test
+    public void siblingTaskAfterNestedTaskKeepsParentDepth() throws Exception {
+        // Regression: Der verschachtelte Task (d=1) entfernte die DEPTH-Markierung im finally
+        // komplett – ein Geschwister-Task sah danach Tiefe 0 statt 1 (Verschachtelungs-Limit aufweichend).
+        java.util.List<Integer> depthsAtEngineCall = new java.util.ArrayList<>();
+        FakeEngine engine = new FakeEngine("openai",
+                // #1 (aeußerer Subagent, Tiefe 1): delegiert an verschachtelten Task
+                () -> { depthsAtEngineCall.add(SubagentManager.DEPTH.get()); return toolCallResp("n1", taskArgs("explorer", "verschachtelt")); },
+                // #2 (verschachtelter Task, Tiefe 2): liefert Finaltext
+                () -> { depthsAtEngineCall.add(SubagentManager.DEPTH.get()); return openAiText("INNER"); },
+                // #3 (aeußerer Subagent wieder, Tiefe 1): startet Geschwister-Task
+                () -> { depthsAtEngineCall.add(SubagentManager.DEPTH.get()); return toolCallResp("s1", taskArgs("explorer", "geschwister")); },
+                // #4 (Geschwister-Task): MUSS Tiefe 1 sehen (im Kontext des aeuseren Subagents)
+                () -> { depthsAtEngineCall.add(SubagentManager.DEPTH.get()); return openAiText("PROBE"); },
+                // #5 (aeußerer Subagent): Abschluss
+                () -> { depthsAtEngineCall.add(SubagentManager.DEPTH.get()); return openAiText("OUTER"); });
+        ToolResult r = SubagentManager.runTask("planner", "top", engine, null, null, null, ws);
+        assertTrue(r.success);
+        assertTrue(r.output, r.output.contains("OUTER"));
+        // Erwartete Tiefen pro Engine-Call: [1, 2, 1, 2, 1]
+        //  #1 aeusserer Subagent = 1, #2 verschachtelt = 2, #3 aeusserer wieder = 1,
+        //  #4 Geschwister = 2 (BUG vorher: 0 bzw. 1 – remove() loeschte die Eltern-Tiefe), #5 aeusserer = 1
+        assertEquals(1, depthsAtEngineCall.get(0).intValue());
+        assertEquals(2, depthsAtEngineCall.get(1).intValue());
+        assertEquals("Nach verschachteltem Task muss der Eltern-Loop wieder Tiefe 1 sehen",
+                1, depthsAtEngineCall.get(2).intValue());
+        assertEquals("Geschwister-Task nach verschachteltem Task muss als Tiefe-2-Nested gelten",
+                2, depthsAtEngineCall.get(3).intValue());
+        assertEquals(1, depthsAtEngineCall.get(4).intValue());
+        assertEquals(0, SubagentManager.DEPTH.get().intValue());
+    }
+
+    private static JSONObject taskArgs(String role, String prompt) {
+        try { return new JSONObject().put("role", role).put("prompt", prompt); }
+        catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    // Exakt die getestete Struktur aus AgentLoopTest.openAiToolCall (openai-Format)
+    private static JSONObject toolCallResp(String id, JSONObject args) {
+        try {
+            return new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                    .put("message", new JSONObject()
+                            .put("tool_calls", new JSONArray().put(new JSONObject()
+                                    .put("id", id).put("type", "function")
+                                    .put("function", new JSONObject().put("name", "task")
+                                            .put("arguments", args.toString())))))));
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    @Test
     public void nullEngineFailsCleanly() throws Exception {
         ToolResult r = SubagentManager.runTask("explorer", "x", null, null, null, null, ws);
         assertFalse(r.success);
@@ -139,6 +188,30 @@ public class SubagentManagerTest {
         assertTrue(msgs.getJSONObject(0).optString("content").contains("Workspace:"));
         assertEquals("Liste den Workspace", msgs.getJSONObject(1).optString("content"));
         assertEquals("tool", msgs.getJSONObject(3).optString("role"));
+    }
+
+    /** FIX: Abbruch-Flag wird am Schleifenkopf geprüft – engine wird höchstens 1× gerufen. */
+    @Test
+    public void runTaskAbortsWhenCancelledAtLoopHead() throws Exception {
+        ws.writeFile(ws.resolve("a.txt"), "x");
+        JSONObject callResp = new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                .put("message", new JSONObject().put("tool_calls", new JSONArray().put(new JSONObject()
+                        .put("id", "c1").put("type", "function")
+                        .put("function", new JSONObject().put("name", "list_files")
+                                .put("arguments", new JSONObject().put("path", ".").toString())))))));
+        FakeEngine engine = new FakeEngine("openai", () -> {
+            AgentLoop.CANCELLED = true;   // erster call setzt das Abbruch-Flag
+            return callResp;
+        });
+        try {
+            ToolResult r = SubagentManager.runTask("explorer", "Liste den Workspace", engine, null,
+                    new AgentConfig(), null, ws);
+            assertFalse(r.success);
+            assertEquals("(Abgebrochen)", r.output);
+            assertTrue("engine zu oft gerufen: " + engine.calls, engine.calls <= 1);
+        } finally {
+            AgentLoop.CANCELLED = false;   // Test-Cleanup
+        }
     }
 
     @Test

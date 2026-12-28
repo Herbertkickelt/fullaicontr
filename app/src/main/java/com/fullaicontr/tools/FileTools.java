@@ -64,6 +64,10 @@ public class FileTools {
             File f = ws.resolve(path);
             if (!f.isFile()) return ToolResult.fail("Datei nicht gefunden: " + path);
             String[] lines = linesOf(ws.readFile(f));
+            // FIX: offset hinter dem Dateiende ist ein Fehler statt einer stillen Leer-Antwort
+            if (offset > lines.length) {
+                return ToolResult.fail("offset über Dateiende (Datei hat " + lines.length + " Zeilen)");
+            }
             StringBuilder sb = new StringBuilder();
             boolean truncated = false;
             int end = Math.min(lines.length, offset - 1 + limit);
@@ -149,6 +153,8 @@ public class FileTools {
             if (args == null || !args.has("path")) return ToolResult.fail("Parameter 'path' fehlt");
             String path = args.getString("path");
             File f = ws.resolve(path);
+            // FIX: Workspace-Root ("." oder "") darf nie gelöscht werden
+            if (f.equals(ws.getRoot())) return ToolResult.fail("Workspace-Root kann nicht gelöscht werden");
             if (!f.exists()) return ToolResult.fail("Nicht gefunden: " + path);
             ws.deleteFile(f);
             return ToolResult.ok("Gelöscht: " + path);

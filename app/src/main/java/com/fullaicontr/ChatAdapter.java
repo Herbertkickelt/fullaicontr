@@ -100,6 +100,17 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return -1;
     }
 
+    /** FIX (Review): alle noch laufenden Tool-Karten (Status 0) auf fehlgeschlagen (2) stellen – z.B. nach Stop. */
+    public void finalizeRunningTools() {
+        for (int i = 0; i < items.size(); i++) {
+            DisplayMessage m = items.get(i);
+            if (m.type == TYPE_TOOL && m.toolStatus == 0) {
+                m.toolStatus = 2;
+                notifyItemChanged(i);
+            }
+        }
+    }
+
     public void clear() {
         int n = items.size();
         items.clear();

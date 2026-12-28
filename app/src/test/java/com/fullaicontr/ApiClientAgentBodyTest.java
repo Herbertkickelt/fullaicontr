@@ -1,9 +1,12 @@
 package com.fullaicontr;
 
+import com.fullaicontr.tools.ToolCall;
 import com.fullaicontr.tools.ToolRegistry;
+import com.fullaicontr.tools.ToolResult;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
+import java.util.Collections;
 import static org.junit.Assert.*;
 
 /** Agent-Body-Builder: tools korrekt eingebettet, system-Move bei Anthropic, functionDeclarations bei Gemini. */
@@ -107,6 +110,34 @@ public class ApiClientAgentBodyTest {
         JSONObject gen = body.optJSONObject("generationConfig");
         assertEquals(0.5, gen.optDouble("temperature"), 1e-9);
         assertEquals(4096, gen.optInt("maxOutputTokens"));
+    }
+
+    /** FIX: Tool-Runden (parts mit functionCall/functionResponse) dürfen im Body nicht zu Text schrumpfen. */
+    @Test
+    public void geminiBodyKeepsFunctionCallAndResponsePartsFromToolRounds() throws Exception {
+        JSONArray messages = new JSONArray()
+                .put(new JSONObject().put("role", "user").put("content", "Liste den Workspace"));
+        ToolCall call = new ToolCall("g1", "list_files", new JSONObject().put("path", ".").toString());
+        ToolResult result = ToolResult.ok("a.txt\nsrc/");
+        SubagentManager.appendToolResults("gemini", messages,
+                Collections.singletonList(call), Collections.singletonList(result));
+
+        JSONObject body = ApiClient.buildGeminiAgentBody(messages, null, 0.5, 100);
+        JSONArray contents = body.optJSONArray("contents");
+        assertEquals(3, contents.length());
+
+        // 2. Content (model): functionCall-Part ist erhalten
+        JSONObject modelContent = contents.getJSONObject(1);
+        assertEquals("model", modelContent.optString("role"));
+        assertEquals("list_files", modelContent.getJSONArray("parts").getJSONObject(0)
+                .getJSONObject("functionCall").optString("name"));
+
+        // 3. Content (user): functionResponse-Part mit dem Result-Text
+        JSONObject userContent = contents.getJSONObject(2);
+        assertEquals("user", userContent.optString("role"));
+        JSONObject fr = userContent.getJSONArray("parts").getJSONObject(0).getJSONObject("functionResponse");
+        assertEquals("list_files", fr.optString("name"));
+        assertEquals("a.txt\nsrc/", fr.getJSONObject("response").optString("result"));
     }
 
     @Test

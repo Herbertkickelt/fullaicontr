@@ -91,6 +91,16 @@ public class FileToolsTest {
         assertFalse(FileTools.readFile(ws, new JSONObject().put("path", "nope.txt")).success);
     }
 
+    /** FIX: offset hinter dem Dateiende ist ein Fehler statt einer stillen Leer-Antwort. */
+    @Test
+    public void readFileOffsetBeyondEndFails() throws Exception {
+        ws.writeFile(ws.resolve("klein.txt"), "eins\nzwei");
+        ToolResult r = FileTools.readFile(ws, new JSONObject().put("path", "klein.txt").put("offset", 10));
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("offset über Dateiende"));
+        assertTrue(r.output, r.output.contains("2"));   // Zeilenzahl wird genannt
+    }
+
     // ---------- write_file ----------
 
     @Test
@@ -176,6 +186,23 @@ public class FileToolsTest {
     }
 
     // ---------- delete_file ----------
+
+    /** FIX: Workspace-Root ("." oder "") darf nicht gelöscht werden. */
+    @Test
+    public void deleteFileRefusesWorkspaceRoot() throws Exception {
+        ws.writeFile(ws.resolve("behalt.txt"), "x");
+        ToolResult dot = FileTools.deleteFile(ws, new JSONObject().put("path", "."));
+        assertFalse(dot.success);
+        assertTrue(dot.output, dot.output.contains("Workspace-Root"));
+
+        ToolResult empty = FileTools.deleteFile(ws, new JSONObject().put("path", ""));
+        assertFalse(empty.success);
+        assertTrue(empty.output, empty.output.contains("Workspace-Root"));
+
+        // Root (und Inhalt) überlebt den Versuch
+        assertTrue(ws.getRoot().isDirectory());
+        assertTrue(ws.resolve("behalt.txt").isFile());
+    }
 
     @Test
     public void deleteExistingFileAndMissingFile() throws Exception {

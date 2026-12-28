@@ -974,8 +974,15 @@ public class ApiClient {
                 sys.append(m.optString("content", ""));
                 continue;
             }
-            contents.put(new JSONObject().put("role", "assistant".equals(role) ? "model" : "user")
-                    .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content", "")))));
+            // FIX: Message mit "parts" (functionCall/functionResponse aus Tool-Runden) direkt
+            // übernehmen – nur das content-Feld zu lesen würde die Parts verlieren. Rolle der
+            // Tool-Runden ("model"/"user") ist bereits gemappt und wird unverändert genutzt.
+            if (m.has("parts")) {
+                contents.put(new JSONObject().put("role", role).put("parts", m.getJSONArray("parts")));
+            } else {
+                contents.put(new JSONObject().put("role", "assistant".equals(role) ? "model" : "user")
+                        .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content", "")))));
+            }
         }
         body.put("contents", contents);
         if (sys.length() > 0) body.put("system_instruction", new JSONObject()
@@ -1143,10 +1150,16 @@ public class ApiClient {
     }
 
     /** Fließtext-Antwort -> {"content": t}; Fehlermeldungen der Chat-Pfade werden zu _error. */
-    private static JSONObject textResult(String t) {
+    static JSONObject textResult(String t) {
         if (t == null) return agentError("Keine Antwort vom Modell");
-        if (t.startsWith("Fehler") || t.startsWith("Verbindungsfehler") || t.startsWith("Proxy nicht")
-                || t.startsWith("Lokaler Fehler") || t.startsWith("Kein ") || t.startsWith("Parsing-Fehler")
+        // FIX: nur die GENAUEN eigenen Fehler-Präfixe – "Kein " allein false-positive bei
+        // echten Antworten wie "Kein Problem, ...". Eigene Formate: "Kein API-Key für X",
+        // "Kein gueltiger Key: ...", "Fehler ...", "Verbindungsfehler: ...",
+        // "Proxy nicht erreichbar: ...", "Lokaler Fehler: ...", "Parsing-Fehler: ...",
+        // "Unbekannter Fehler".
+        if (t.startsWith("Fehler") || t.startsWith("Verbindungsfehler") || t.startsWith("Proxy nicht erreichbar")
+                || t.startsWith("Lokaler Fehler") || t.startsWith("Kein API-Key für ")
+                || t.startsWith("Kein gueltiger Key: ") || t.startsWith("Parsing-Fehler")
                 || t.startsWith("Unbekannter Fehler")) {
             return agentError(t);
         }

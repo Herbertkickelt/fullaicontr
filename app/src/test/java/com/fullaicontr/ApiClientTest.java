@@ -13,6 +13,27 @@ public class ApiClientTest {
 
     // ---------- normalizeUrl ----------
 
+    // ---------- textResult (Fehler-Erkennung im Agent-Text-Fallback) ----------
+
+    /** FIX: echte Modell-Antworten mit "Kein Problem, ..." dürfen nicht als Fehler gelten. */
+    @Test public void textResultTreatsNormalAnswerAsContent() {
+        JSONObject r = ApiClient.textResult("Kein Problem, hier ist die Lösung");
+        assertFalse("Echte Antwort wurde als Fehler markiert", r.has("_error"));
+        assertEquals("Kein Problem, hier ist die Lösung", r.optString("content"));
+    }
+
+    /** Die eigenen, exakt erzeugten Fehlerformate bleiben Fehler. */
+    @Test public void textResultRecognisesOwnErrorPrefixes() {
+        assertTrue(ApiClient.textResult("Kein API-Key für Anthropic").has("_error"));
+        assertTrue(ApiClient.textResult("Kein gueltiger Key: token expired").has("_error"));
+        assertTrue(ApiClient.textResult("Fehler 500: boom").has("_error"));
+        assertTrue(ApiClient.textResult("Verbindungsfehler: timeout").has("_error"));
+        assertTrue(ApiClient.textResult("Proxy nicht erreichbar: 127.0.0.1:8118").has("_error"));
+        assertTrue(ApiClient.textResult("Parsing-Fehler: bad json").has("_error"));
+    }
+
+    // ---------- textResult Ende ----------
+
     @Test public void openaiBaseGetsEndpointAppended() {
         assertEquals("https://api.example.com/v1/chat/completions", ApiClient.normalizeUrl("https://api.example.com/v1", "openai"));
         assertEquals("https://api.example.com/v1/chat/completions", ApiClient.normalizeUrl("https://api.example.com/v1/", "openai"));

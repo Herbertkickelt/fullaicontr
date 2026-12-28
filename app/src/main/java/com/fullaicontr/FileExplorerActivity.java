@@ -248,28 +248,34 @@ public class FileExplorerActivity extends AppCompatActivity {
                 .setPositiveButton("Umbenennen", (d, w) -> {
                     String name = input.getText().toString().trim();
                     if (name.isEmpty() || name.equals(f.getName())) return;
-                    File parent = f.getParentFile() != null ? f.getParentFile() : ws.getRoot();
-                    File target = new File(parent, name);
-                    // Containment: Ziel muss unter dem Workspace-Root bleiben
-                    if (!target.getAbsolutePath().startsWith(ws.getRoot().getAbsolutePath() + File.separator)) {
-                        toast("❌ Ziel liegt außerhalb des Workspace");
+                    // FIX: Namen validieren – keine Pfade/Traversal-Segmente als neuer Name
+                    if (name.contains("/") || name.contains(File.separator) || name.contains("\\")
+                            || name.contains("..") || ".".equals(name)) {
+                        toast("❌ Ungültiger Name: kein '/', kein '..'");
                         return;
                     }
-                    if (target.exists()) { toast("❌ Existiert bereits: " + name); return; }
-                    if (f.renameTo(target)) {
-                        toast("✅ Umbenannt: " + name);
-                        rebuild();
-                    } else {
-                        // Fallback: read + write + delete (renameTo schlägt z.B. bei Dateisystem-Grenzen fehl)
-                        try {
-                            String content = ws.readFile(f);
-                            ws.writeFile(target, content);
-                            ws.deleteFile(f);
+                    File parent = f.getParentFile() != null ? f.getParentFile() : ws.getRoot();
+                    try {
+                        // FIX: Containment über ws.resolve statt String-Präfix-Vergleich
+                        File target = ws.resolve(ws.relPath(parent) + "/" + name);
+                        if (target.exists()) { toast("❌ Existiert bereits: " + name); return; }
+                        if (f.renameTo(target)) {
                             toast("✅ Umbenannt: " + name);
                             rebuild();
-                        } catch (IOException e) {
-                            toast("❌ Umbenennen fehlgeschlagen: " + e.getMessage());
+                        } else {
+                            // Fallback: read + write + delete (renameTo schlägt z.B. bei Dateisystem-Grenzen fehl)
+                            try {
+                                String content = ws.readFile(f);
+                                ws.writeFile(target, content);
+                                ws.deleteFile(f);
+                                toast("✅ Umbenannt: " + name);
+                                rebuild();
+                            } catch (IOException e) {
+                                toast("❌ Umbenennen fehlgeschlagen: " + e.getMessage());
+                            }
                         }
+                    } catch (IllegalArgumentException e) {
+                        toast("❌ Ziel liegt außerhalb des Workspace");
                     }
                 })
                 .setNegativeButton("Abbrechen", null)
