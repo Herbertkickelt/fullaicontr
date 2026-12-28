@@ -13,8 +13,11 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fullaicontr.tools.ToolCall;
+import com.fullaicontr.tools.ToolResult;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.net.InetSocketAddress;
@@ -184,12 +187,26 @@ public class MainActivity extends AppCompatActivity {
         getMenuInflater().inflate(R.menu.main_menu, menu);
         MenuItem secretItem = menu.findItem(R.id.action_secret);
         if (secretItem != null) secretItem.setTitle(secretMode ? "🕵️✔️ Geheim-Modus (aktiv)" : "🕵️ Geheim-Modus");
+        // Agent-Modus-Schalter (DESIGN.md §13): Zustand aus Prefs, Toggle schreibt Prefs.
+        MenuItem agentItem = menu.findItem(R.id.action_agent_mode);
+        if (agentItem != null && agentItem.getActionView() instanceof SwitchCompat) {
+            SwitchCompat sw = (SwitchCompat) agentItem.getActionView();
+            sw.setText("🤖 Agent");
+            sw.setChecked(prefs.isAgentMode());   // vor dem Listener setzen (kein Feedback-Loop)
+            sw.setOnCheckedChangeListener((b, checked) -> {
+                prefs.setAgentMode(checked);
+                Toast.makeText(this, checked
+                        ? "🤖 Agent-Modus AN – Tools & Workspace aktiv"
+                        : "💬 Agent-Modus AUS – normaler Chat", Toast.LENGTH_SHORT).show();
+            });
+        }
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
+        if (id == R.id.action_files) { startActivity(new Intent(this, FileExplorerActivity.class)); return true; }
         if (id == R.id.action_settings) { showSettingsDialog(); return true; }
         if (id == R.id.action_add_provider) { ProviderManagerDialog.show(this, prefs, () -> refreshModels(currentFilter())); return true; }
         if (id == R.id.action_catalog) { showModelCatalog(); return true; }
@@ -878,12 +895,13 @@ public class MainActivity extends AppCompatActivity {
         inputText.setText("");
         addMessage(userText, true, null);
         history.add(new ChatMessage(ChatMessage.TYPE_USER, userText, false));
-        addSystemMessage("⏳ Antwort wird geladen...");
+        addSystemMessage(prefs.isAgentMode() ? "⏳ Agent arbeitet ..." : "⏳ Antwort wird geladen...");
         isProcessing.set(true);
         sendButton.setEnabled(false);
         stopButton.setEnabled(true);
         stopButton.setAlpha(1.0f);
         final int gen = ++currentRequestGen;   // FIX #2
+        if (prefs.isAgentMode()) { runAgent(userText, gen); return; }   // DESIGN.md §13
         currentThread = new Thread(() -> {
             try {
                 final ModelCatalog.ModelEntry entry = currentEntry;
@@ -929,6 +947,7 @@ public class MainActivity extends AppCompatActivity {
     private void stopProcessing() {
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
+        AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
         ApiClient.cancelActiveCall();     // FIX #11: HTTP-Request wirklich abbrechen (interrupt() wirkt bei OkHttp nicht)
         if (currentThread != null) currentThread.interrupt();
         stopButton.setEnabled(false);
@@ -936,6 +955,113 @@ public class MainActivity extends AppCompatActivity {
         sendButton.setEnabled(true);
         removeLastSystemMessage();
         addSystemMessage("⏹ Anfrage abgebrochen.");
+    }
+
+    private boolean stale(int gen) {
+        return gen != currentRequestGen || !isProcessing.get();   // FIX #2: veraltete Antworten verwerfen
+    }
+
+    // =====================================================================================
+    // Agent-Modus (DESIGN.md §13): AgentLoop + Tool-Karten im Chat. Bestehende Chat-Pfade
+    // bleiben unverändert, wenn der Modus aus ist (SendMessage verzweigt vorher).
+    // =====================================================================================
+
+    private void runAgent(String userText, int gen) {
+        final ModelCatalog.ModelEntry entry = currentEntry;
+        final Engine engine = ApiClient.engineFor(entry, prefs);
+        final Workspace ws = Workspace.forContext(this);   // gleiche Instanz wie FileExplorerActivity
+        final AgentConfig cfg = AgentConfig.fromPrefs(prefs, null);
+        final long start = System.currentTimeMillis();
+        final String provider = entry != null ? entry.provider : currentProvider;
+        AgentLoop loop = new AgentLoop(engine, ws, cfg, prefs, entry, new AgentLoop.Listener() {
+            @Override public void onToolCall(ToolCall c) {
+                runOnUiThread(() -> {
+                    if (stale(gen)) return;
+                    chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
+                    if (prefs.getAutoScroll()) scrollToBottom();
+                });
+            }
+            @Override public void onToolResult(ToolCall c, ToolResult r) {
+                runOnUiThread(() -> {
+                    if (stale(gen)) return;
+                    // Die zugehörige "läuft"-Karte (gleicher Tool-Name) fertigstellen
+                    int idx = chatAdapter.findLastRunningTool(c.name);
+                    ChatAdapter.DisplayMessage tm;
+                    if (idx >= 0) {
+                        tm = chatAdapter.get(idx);
+                    } else {
+                        tm = ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c));
+                        chatAdapter.add(tm);
+                    }
+                    tm.toolStatus = r.success ? 1 : 2;
+                    tm.toolDetail = buildToolDetail(c, r);
+                    tm.toolDiff = r.diff;
+                    if (idx >= 0) chatAdapter.notifyItemChanged(idx);
+                    if (prefs.getAutoScroll()) scrollToBottom();
+                });
+            }
+            @Override public void onDone(String finalText, int toolCalls, int iterations) {
+                runOnUiThread(() -> {
+                    if (stale(gen)) return;
+                    removeLastSystemMessage();
+                    long ms = System.currentTimeMillis() - start;
+                    String meta = "Agent · " + toolCalls + " Tools · " + iterations + " Iterationen · "
+                            + provider + " · " + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
+                    if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
+                    addMessage(finalText, false, meta);
+                    // Nur der finale Text geht in die gespeicherte Historie (Tool-Karten sind reine UI)
+                    history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, finalText, false));
+                    finishProcessingUI();
+                    saveHistory();
+                });
+            }
+            @Override public void onError(String msg) {
+                runOnUiThread(() -> {
+                    if (stale(gen)) return;
+                    removeLastSystemMessage();
+                    addMessage("❌ Fehler: " + msg, false, null);
+                    history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, "Fehler: " + msg, true));
+                    finishProcessingUI();
+                    saveHistory();
+                });
+            }
+        });
+        currentThread = new Thread(() -> loop.run(history, userText));
+        currentThread.start();
+    }
+
+    private void finishProcessingUI() {
+        isProcessing.set(false);
+        sendButton.setEnabled(true);
+        stopButton.setEnabled(false);
+        stopButton.setAlpha(0.4f);
+    }
+
+    /** Kurze args-Zusammenfassung für den Tool-Karten-Kopf: primary-Arg (path/query/role) gekürzt. */
+    private static String buildArgsSummary(ToolCall c) {
+        String summary = null;
+        try {
+            org.json.JSONObject args = new org.json.JSONObject(c.argsJson == null ? "{}" : c.argsJson);
+            if (args.has("path")) summary = "path=" + cut60(args.optString("path"));
+            else if (args.has("query")) summary = "query=" + cut60(args.optString("query"));
+            else if (args.has("role")) summary = "role=" + args.optString("role") + ": " + cut60(args.optString("prompt"));
+        } catch (Exception ignored) { }
+        if (summary == null || summary.isEmpty()) summary = cut60(c.argsJson == null ? "" : c.argsJson);
+        return summary;
+    }
+
+    /** Detail-Text der Tool-Karte: args + Tool-Output (Cap 4000 macht der ChatAdapter beim Setzen). */
+    private static String buildToolDetail(ToolCall c, ToolResult r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("args: ").append(c.argsJson == null ? "{}" : c.argsJson);
+        sb.append("\n────\n");
+        sb.append(r.output == null ? "" : r.output);
+        return sb.toString();
+    }
+
+    private static String cut60(String s) {
+        if (s == null) return "";
+        return s.length() <= 60 ? s : s.substring(0, 60) + "…";
     }
 
     private void addMessage(String text, boolean isUser, String meta) {
@@ -984,6 +1110,7 @@ public class MainActivity extends AppCompatActivity {
                     ChatMessage cm = new ChatMessage(type, text, err);
                     long ts = obj.optLong("timestamp", 0);          // FIX #1: echten Zeitstempel wiederherstellen
                     if (ts > 0) cm.timestamp = new Date(ts);
+                    if (type == ChatMessage.TYPE_TOOL) continue;   // Tool-Karten sind reine UI (nicht persistiert)
                     history.add(cm);
                     if (type == ChatMessage.TYPE_USER) addMessage(text, true, null);
                     else if (type == ChatMessage.TYPE_ASSISTANT) addMessage(text, false, null);
@@ -1000,6 +1127,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             org.json.JSONArray arr = new org.json.JSONArray();
             for (ChatMessage m : history) {
+                if (m.type == ChatMessage.TYPE_TOOL) continue;   // Agent-Tool-Karten NICHT speichern (nur finaler Text)
                 org.json.JSONObject o = new org.json.JSONObject();
                 o.put("type", m.type);
                 o.put("text", m.text);

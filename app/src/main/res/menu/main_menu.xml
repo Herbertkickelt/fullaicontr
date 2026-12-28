@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/action_files" android:title="📂 Dateien" app:showAsAction="always"/>
+    <item android:id="@+id/action_agent_mode" android:title="Agent"
+        app:showAsAction="always" app:actionViewClass="androidx.appcompat.widget.SwitchCompat"/>
     <item android:id="@+id/action_settings" android:title="⚙️ Einstellungen" app:showAsAction="never"/>
     <item android:id="@+id/action_add_provider" android:title="➕ Provider hinzufügen" app:showAsAction="never"/>
     <item android:id="@+id/action_catalog" android:title="📚 KI-Katalog" app:showAsAction="never"/>

@@ -5,6 +5,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.graphics.Typeface;
@@ -26,6 +27,13 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     public static final int TYPE_USER = 0;
     public static final int TYPE_BOT = 1;
     public static final int TYPE_SYSTEM = 2;
+    /** Tool-Karte des Agent-Modus (DESIGN.md §12) – ViewType passt zu ChatMessage.TYPE_TOOL. */
+    public static final int TYPE_TOOL = 3;
+
+    /** Cap für den Detail-Text einer Tool-Karte (beim Setzen abgeschnitten). */
+    static final int TOOL_DETAIL_CAP = 4000;
+    /** Cap für gerenderte Diff-Zeilen (danach "… (gekürzt)"). */
+    static final int DIFF_LINE_CAP = 2000;
 
     public static class DisplayMessage {
         public int type;
@@ -33,8 +41,22 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         public String meta;
         public boolean isError;
 
+        // Agent-Modus (nur bei type == TYPE_TOOL gesetzt)
+        public String toolName, toolArgsSummary, toolDetail, toolDiff;
+        public int toolStatus;          // 0=running, 1=ok, 2=fail
+        public boolean toolExpanded;    // Klick-Zustand der Karte (überlebt RecyclerView-Recycling)
+
         public DisplayMessage(int type, String text, String meta, boolean isError) {
             this.type = type; this.text = text; this.meta = meta; this.isError = isError;
+        }
+
+        /** Neue Tool-Karte im Zustand "läuft"; Status/Detail/Diff setzt MainActivity per onToolResult. */
+        public static DisplayMessage tool(String toolName, String argsSummary) {
+            DisplayMessage m = new DisplayMessage(TYPE_TOOL, null, null, false);
+            m.toolName = toolName;
+            m.toolArgsSummary = argsSummary;
+            m.toolStatus = 0;
+            return m;
         }
     }
 
@@ -65,6 +87,19 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return items.isEmpty() ? null : items.get(items.size() - 1);
     }
 
+    /** Direkter Zugriff für Updates (z.B. Tool-Karte nach onToolResult fertigstellen). */
+    public DisplayMessage get(int position) { return items.get(position); }
+
+    /** Index der letzten Tool-Karte mit gleichem Namen im Zustand "läuft" (0), sonst -1. */
+    public int findLastRunningTool(String toolName) {
+        for (int i = items.size() - 1; i >= 0; i--) {
+            DisplayMessage m = items.get(i);
+            if (m.type == TYPE_TOOL && m.toolStatus == 0
+                    && m.toolName != null && m.toolName.equals(toolName)) return i;
+        }
+        return -1;
+    }
+
     public void clear() {
         int n = items.size();
         items.clear();
@@ -84,16 +119,22 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         int layoutRes;
         if (viewType == TYPE_USER) layoutRes = R.layout.item_message_user;
         else if (viewType == TYPE_BOT) layoutRes = R.layout.item_message_bot;
+        else if (viewType == TYPE_TOOL) layoutRes = R.layout.item_tool_call;
         else layoutRes = R.layout.item_message_system;
         View v = LayoutInflater.from(parent.getContext()).inflate(layoutRes, parent, false);
-        return new MessageViewHolder(v);
+        return viewType == TYPE_TOOL ? new ToolViewHolder(v) : new MessageViewHolder(v);
     }
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         DisplayMessage m = items.get(position);
+        Context ctx = holder.itemView.getContext();
+
+        if (holder instanceof ToolViewHolder) {
+            bindToolCard((ToolViewHolder) holder, m, ctx);
+            return;
+        }
         MessageViewHolder h = (MessageViewHolder) holder;
-        Context ctx = h.itemView.getContext();
 
         if (m.type == TYPE_BOT) {
             h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
@@ -183,6 +224,110 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return span;
     }
 
+    // =====================================================================================
+    // Tool-Karten (Agent-Modus, DESIGN.md §12)
+    // =====================================================================================
+
+    private void bindToolCard(ToolViewHolder h, DisplayMessage m, Context ctx) {
+        h.tvToolName.setText("🛠 " + (m.toolName == null ? "?" : m.toolName));
+        h.tvToolStatus.setText(m.toolStatus == 1 ? "✅" : m.toolStatus == 2 ? "❌" : "⏳");
+
+        // Diff-Kurzform in der Kopfzeile ("+12 −3"), leer ohne Diff
+        CharSequence stat = diffStat(m.toolDiff);
+        h.tvToolDiffStat.setText(stat);
+        h.tvToolDiffStat.setVisibility(stat.length() > 0 ? View.VISIBLE : View.GONE);
+
+        // args-Zusammenfassung (klein, grau)
+        h.tvToolArgsSummary.setText(m.toolArgsSummary == null ? "" : m.toolArgsSummary);
+        h.tvToolArgsSummary.setVisibility(m.toolArgsSummary == null || m.toolArgsSummary.isEmpty()
+                ? View.GONE : View.VISIBLE);
+
+        // Detail: args + output, Cap 4000 Zeichen beim Setzen
+        String detail = m.toolDetail == null ? "" : m.toolDetail;
+        if (detail.length() > TOOL_DETAIL_CAP) detail = detail.substring(0, TOOL_DETAIL_CAP) + " …";
+        h.tvToolDetail.setText(detail);
+        h.tvToolDetail.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+
+        // Diff-Block (dunkler Hintergrund, +/- Zeilen farbig), Cap 2000 Zeilen
+        CharSequence diff = renderDiff(m.toolDiff);
+        h.tvToolDiff.setText(diff);
+        h.tvToolDiff.setVisibility(diff.length() > 0 ? View.VISIBLE : View.GONE);
+
+        // Schriftgröße wirkt auch auf die Tool-Karten (Detail/Diff etwas kleiner)
+        h.tvToolName.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+        h.tvToolStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+        h.tvToolArgsSummary.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(9f, fontSizeSp - 3f));
+        h.tvToolDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(9f, fontSizeSp - 3f));
+        h.tvToolDiff.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.max(9f, fontSizeSp - 3f));
+
+        applyToolExpanded(h, m);
+        h.headerRow.setOnClickListener(v -> {
+            m.toolExpanded = !m.toolExpanded;
+            applyToolExpanded(h, m);
+        });
+    }
+
+    private void applyToolExpanded(ToolViewHolder h, DisplayMessage m) {
+        h.contentContainer.setVisibility(m.toolExpanded ? View.VISIBLE : View.GONE);
+        // tvToolDetail: eingeklappt maxLines=0 (versteckt), ausgeklappt vollständig
+        h.tvToolDetail.setMaxLines(m.toolExpanded ? Integer.MAX_VALUE : 0);
+    }
+
+    /** Diff-Kurzform "+X −Y" mit grünen/roten Spans; "" wenn kein Diff oder nur Kontextzeilen. */
+    static CharSequence diffStat(String diff) {
+        if (diff == null || diff.isEmpty()) return "";
+        int add = 0, del = 0;
+        for (String line : diff.split("\n")) {
+            if (line.startsWith("+++")) continue;
+            if (line.startsWith("+")) add++;
+            else if (line.startsWith("---")) continue;
+            else if (line.startsWith("-")) del++;
+        }
+        if (add == 0 && del == 0) return "";
+        String a = "+" + add;
+        String d = "−" + del;
+        SpannableString sp = new SpannableString(a + " " + d);
+        sp.setSpan(new ForegroundColorSpan(SyntaxHighlighter.COLOR_DIFF_ADD), 0, a.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sp.setSpan(new ForegroundColorSpan(SyntaxHighlighter.COLOR_DIFF_DEL), a.length() + 1, sp.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sp;
+    }
+
+    /** Diff als Spannable: "+"-Zeilen grün, "-"-Zeilen rot, "@@"-Zeilen grau fett; Cap 2000 Zeilen. */
+    static CharSequence renderDiff(String diff) {
+        if (diff == null || diff.isEmpty()) return "";
+        String[] lines = diff.replace("\r", "").split("\n", -1);
+        boolean truncated = lines.length > DIFF_LINE_CAP;
+        int shown = truncated ? DIFF_LINE_CAP : lines.length;
+        StringBuilder text = new StringBuilder();
+        List<int[]> add = new ArrayList<>(), del = new ArrayList<>(), hunk = new ArrayList<>();
+        for (int i = 0; i < shown; i++) {
+            String line = lines[i];
+            if (text.length() > 0) text.append('\n');
+            int start = text.length();
+            text.append(line);
+            int end = text.length();
+            if (line.startsWith("+++")) { hunk.add(new int[]{start, end}); continue; }   // Datei-Header
+            if (line.startsWith("---")) { hunk.add(new int[]{start, end}); continue; }
+            if (line.startsWith("+")) { add.add(new int[]{start, end}); continue; }
+            if (line.startsWith("-")) { del.add(new int[]{start, end}); continue; }
+            if (line.startsWith("@@")) hunk.add(new int[]{start, end});
+        }
+        if (truncated) {
+            if (text.length() > 0) text.append('\n');
+            int start = text.length();
+            text.append("… (gekürzt)");
+            hunk.add(new int[]{start, text.length()});
+        }
+        SpannableString sp = new SpannableString(text);
+        for (int[] r : add) sp.setSpan(new ForegroundColorSpan(SyntaxHighlighter.COLOR_DIFF_ADD), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        for (int[] r : del) sp.setSpan(new ForegroundColorSpan(SyntaxHighlighter.COLOR_DIFF_DEL), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        for (int[] r : hunk) {
+            sp.setSpan(new ForegroundColorSpan(SyntaxHighlighter.COLOR_DIFF_HUNK), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new StyleSpan(Typeface.BOLD), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sp;
+    }
+
     @Override
     public int getItemCount() {
         return items.size();
@@ -197,6 +342,23 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             tvText = itemView.findViewById(R.id.tvText);
             tvMeta = itemView.findViewById(R.id.tvMeta);
             contentContainer = itemView.findViewById(R.id.contentContainer);
+        }
+    }
+
+    static class ToolViewHolder extends RecyclerView.ViewHolder {
+        LinearLayout headerRow;
+        LinearLayout contentContainer;
+        TextView tvToolName, tvToolStatus, tvToolDiffStat, tvToolArgsSummary, tvToolDetail, tvToolDiff;
+        ToolViewHolder(View itemView) {
+            super(itemView);
+            headerRow = itemView.findViewById(R.id.headerRow);
+            contentContainer = itemView.findViewById(R.id.contentContainer);
+            tvToolName = itemView.findViewById(R.id.tvToolName);
+            tvToolStatus = itemView.findViewById(R.id.tvToolStatus);
+            tvToolDiffStat = itemView.findViewById(R.id.tvToolDiffStat);
+            tvToolArgsSummary = itemView.findViewById(R.id.tvToolArgsSummary);
+            tvToolDetail = itemView.findViewById(R.id.tvToolDetail);
+            tvToolDiff = itemView.findViewById(R.id.tvToolDiff);
         }
     }
 }

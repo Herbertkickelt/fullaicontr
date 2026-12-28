@@ -23,6 +23,21 @@ public class Workspace {
 
     private final File root;
 
+    /** App-weite Singleton-Instanz (FileExplorerActivity + AgentLoop nutzen denselben Root), thread-safe. */
+    private static volatile Workspace shared;
+
+    /** Liefert die gemeinsame Workspace-Instanz der App (cached, thread-safe, Application-Context). */
+    public static Workspace forContext(Context ctx) {
+        Workspace s = shared;
+        if (s == null) {
+            synchronized (Workspace.class) {
+                if (shared == null) shared = new Workspace(ctx.getApplicationContext());
+                s = shared;
+            }
+        }
+        return s;
+    }
+
     /** Legt den Workspace ueber ein direktes Root-Verzeichnis (wird angelegt, falls fehlend). */
     public Workspace(File root) {
         this.root = root;

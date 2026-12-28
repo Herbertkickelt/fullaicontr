@@ -1,0 +1,388 @@
+package com.fullaicontr;
+
+import android.app.AlertDialog;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.widget.Toolbar;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.annotation.NonNull;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Datei-Browser für den Agent-Workspace (DESIGN.md §11): RecyclerView-Baum mit ein/ausklappbaren
+ * Verzeichnissen, Viewer/Editor-Dialog (SyntaxHighlighter-Vorschau, Bearbeiten-Toggle, Speichern
+ * mit Verwerfen-Bestätigung), neue Datei (FAB), neuer Ordner, Löschen und Umbenennen
+ * (Long-Click) – alles über die Workspace-Methoden mit Pfad-Traversal-Schutz.
+ */
+public class FileExplorerActivity extends AppCompatActivity {
+
+    private Prefs prefs;
+    private Workspace ws;
+    private FileAdapter adapter;
+    private final List<Entry> entries = new ArrayList<>();
+    private final Set<File> expandedDirs = new HashSet<>();
+
+    /** Ein Eintrag der flachen Baum-Liste. */
+    private static class Entry {
+        final File file;
+        final int depth;
+        final boolean isDir;
+        Entry(File file, int depth, boolean isDir) { this.file = file; this.depth = depth; this.isDir = isDir; }
+    }
+
+    private static class EntryViewHolder extends RecyclerView.ViewHolder {
+        final TextView tvName;
+        EntryViewHolder(TextView tv) {
+            super(tv);
+            tvName = tv;
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new Prefs(this);
+        if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        ws = Workspace.forContext(this);
+        setContentView(R.layout.activity_file_explorer);
+
+        Toolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setSubtitle(ws.getRoot().getAbsolutePath());
+        }
+        toolbar.setNavigationOnClickListener(v -> finish());
+
+        RecyclerView recycler = findViewById(R.id.fileRecycler);
+        recycler.setLayoutManager(new LinearLayoutManager(this));
+        adapter = new FileAdapter();
+        recycler.setAdapter(adapter);
+
+        findViewById(R.id.fabNewFile).setOnClickListener(v -> showCreateDialog(true));
+        rebuild();
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.file_explorer_menu, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.action_new_folder) { showCreateDialog(false); return true; }
+        if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
+    // =====================================================================================
+    // Baum-Liste: flache Entry-Liste, Dirs toggeln ihre Kinder
+    // =====================================================================================
+
+    private void rebuild() {
+        entries.clear();
+        walk(ws.getRoot(), 0);
+        adapter.notifyDataSetChanged();
+    }
+
+    private void walk(File dir, int depth) {
+        List<File> children = ws.listFiles(dir, false, 500);
+        for (File f : children) {
+            boolean isDir = f.isDirectory();
+            entries.add(new Entry(f, depth, isDir));
+            if (isDir && expandedDirs.contains(f)) walk(f, depth + 1);
+        }
+    }
+
+    private void toggleDir(File dir) {
+        if (expandedDirs.contains(dir)) expandedDirs.remove(dir);
+        else expandedDirs.add(dir);
+        rebuild();
+    }
+
+    // =====================================================================================
+    // Viewer/Editor-Dialog: Vorschau mit Highlighting, Toggle "Bearbeiten", Speichern
+    // =====================================================================================
+
+    private void openViewer(File f) {
+        String content;
+        try { content = ws.readFile(f); }
+        catch (IOException e) { toast("❌ Lesen fehlgeschlagen: " + e.getMessage()); return; }
+        final String original = content;
+        String lang = langOf(f.getName());
+
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(12);
+        lay.setPadding(pad, pad, pad, pad);
+
+        TextView tvPreview = new TextView(this);
+        tvPreview.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tvPreview.setTextSize(12);
+        tvPreview.setTextIsSelectable(true);
+        tvPreview.setMaxLines(500);
+        tvPreview.setText(SyntaxHighlighter.highlight(content, lang));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(tvPreview);
+
+        EditText edEdit = new EditText(this);
+        edEdit.setTypeface(android.graphics.Typeface.MONOSPACE);
+        edEdit.setTextSize(12);
+        edEdit.setMinLines(6);
+        edEdit.setGravity(android.view.Gravity.TOP);
+        edEdit.setVisibility(View.GONE);
+
+        lay.addView(sc);
+        lay.addView(edEdit);
+
+        final boolean[] editing = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("📄 " + ws.relPath(f))
+                .setView(lay)
+                .setPositiveButton("💾 Speichern", (d, w) -> {
+                    try {
+                        ws.writeFile(f, edEdit.getText().toString());
+                        toast("✅ Gespeichert: " + ws.relPath(f));
+                        rebuild();
+                    } catch (IOException e) {
+                        toast("❌ Schreiben fehlgeschlagen: " + e.getMessage());
+                    }
+                })
+                .setNeutralButton("✏️ Bearbeiten", null)   // wird unten über onShow überschrieben (Dialog bleibt offen)
+                .setNegativeButton("✖ Schließen", null)    // ebenso (Verwerfen-Bestätigung)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            Button toggleBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            Button closeBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            toggleBtn.setOnClickListener(v -> {
+                editing[0] = !editing[0];
+                if (editing[0]) {
+                    edEdit.setText(original);
+                    sc.setVisibility(View.GONE);
+                    edEdit.setVisibility(View.VISIBLE);
+                    toggleBtn.setText("👁 Vorschau");
+                } else {
+                    // Vorschau mit dem (evtl. geänderten) Editor-Stand neu highlighten
+                    tvPreview.setText(SyntaxHighlighter.highlight(edEdit.getText().toString(), lang));
+                    edEdit.setVisibility(View.GONE);
+                    sc.setVisibility(View.VISIBLE);
+                    toggleBtn.setText("✏️ Bearbeiten");
+                }
+            });
+            closeBtn.setOnClickListener(v -> {
+                boolean changed = editing[0] && !edEdit.getText().toString().equals(original);
+                if (!changed) { dialog.dismiss(); return; }
+                new AlertDialog.Builder(this)
+                        .setTitle("Ungespeicherte Änderungen")
+                        .setMessage("Ungespeicherte Änderungen verwerfen?")
+                        .setPositiveButton("Verwerfen", (d2, w2) -> dialog.dismiss())
+                        .setNegativeButton("Weiter bearbeiten", null)
+                        .show();
+            });
+        });
+        dialog.show();
+    }
+
+    // =====================================================================================
+    // Löschen / Umbenennen (Long-Click), Erstellen (FAB/Menu)
+    // =====================================================================================
+
+    private void showEntryOptions(Entry e) {
+        new AlertDialog.Builder(this)
+                .setTitle((e.isDir ? "📁 " : "📄 ") + e.file.getName())
+                .setItems(new String[]{"🗑️ Löschen", "✏️ Umbenennen"}, (d, which) -> {
+                    if (which == 0) confirmDelete(e.file);
+                    else renameDialog(e.file);
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void confirmDelete(File f) {
+        new AlertDialog.Builder(this)
+                .setTitle("Löschen?")
+                .setMessage(ws.relPath(f) + (f.isDirectory() ? " (inkl. Inhalt)" : "") + " wird gelöscht.")
+                .setPositiveButton("Löschen", (d, w) -> {
+                    try {
+                        ws.deleteFile(f);
+                        toast("🗑️ Gelöscht: " + ws.relPath(f));
+                        rebuild();
+                    } catch (IOException e) {
+                        toast("❌ Löschen fehlgeschlagen: " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void renameDialog(File f) {
+        EditText input = new EditText(this);
+        input.setText(f.getName());
+        input.setSelection(f.getName().length());
+        new AlertDialog.Builder(this)
+                .setTitle("✏️ Umbenennen")
+                .setView(input)
+                .setPositiveButton("Umbenennen", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty() || name.equals(f.getName())) return;
+                    File parent = f.getParentFile() != null ? f.getParentFile() : ws.getRoot();
+                    File target = new File(parent, name);
+                    // Containment: Ziel muss unter dem Workspace-Root bleiben
+                    if (!target.getAbsolutePath().startsWith(ws.getRoot().getAbsolutePath() + File.separator)) {
+                        toast("❌ Ziel liegt außerhalb des Workspace");
+                        return;
+                    }
+                    if (target.exists()) { toast("❌ Existiert bereits: " + name); return; }
+                    if (f.renameTo(target)) {
+                        toast("✅ Umbenannt: " + name);
+                        rebuild();
+                    } else {
+                        // Fallback: read + write + delete (renameTo schlägt z.B. bei Dateisystem-Grenzen fehl)
+                        try {
+                            String content = ws.readFile(f);
+                            ws.writeFile(target, content);
+                            ws.deleteFile(f);
+                            toast("✅ Umbenannt: " + name);
+                            rebuild();
+                        } catch (IOException e) {
+                            toast("❌ Umbenennen fehlgeschlagen: " + e.getMessage());
+                        }
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Neue Datei (isFile=true, FAB) oder neuer Ordner (Menu). */
+    private void showCreateDialog(final boolean isFile) {
+        EditText input = new EditText(this);
+        input.setHint(isFile ? "z.B. src/Main.java" : "z.B. src/neu");
+        new AlertDialog.Builder(this)
+                .setTitle(isFile ? "➕ Neue Datei" : "📁 Neuer Ordner")
+                .setMessage("Relativer Pfad im Workspace:")
+                .setView(input)
+                .setPositiveButton(isFile ? "Erstellen" : "Anlegen", (d, w) -> {
+                    String path = input.getText().toString().trim();
+                    if (path.isEmpty()) { toast("Bitte Pfad angeben"); return; }
+                    try {
+                        File f = ws.resolve(path);
+                        if (f.exists()) { toast("❌ Existiert bereits: " + ws.relPath(f)); return; }
+                        if (isFile) {
+                            ws.writeFile(f, "");
+                        } else {
+                            if (!f.mkdirs()) { toast("❌ Ordner konnte nicht angelegt werden"); return; }
+                        }
+                        toast("✅ Angelegt: " + ws.relPath(f));
+                        // Eltern-Ordner aufklappen, damit der neue Eintrag sichtbar ist
+                        File parent = f.getParentFile();
+                        while (parent != null && !parent.equals(ws.getRoot())) { expandedDirs.add(parent); parent = parent.getParentFile(); }
+                        rebuild();
+                    } catch (IllegalArgumentException e) {
+                        toast("❌ " + e.getMessage());
+                    } catch (IOException e) {
+                        toast("❌ Anlegen fehlgeschlagen: " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    // =====================================================================================
+    // Adapter
+    // =====================================================================================
+
+    private class FileAdapter extends RecyclerView.Adapter<EntryViewHolder> {
+
+        @NonNull
+        @Override
+        public EntryViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            TextView tv = new TextView(FileExplorerActivity.this);
+            tv.setTextSize(15);
+            tv.setPadding(dp(16), dp(8), dp(12), dp(8));
+            tv.setTextIsSelectable(false);
+            return new EntryViewHolder(tv);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull EntryViewHolder h, int position) {
+            Entry e = entries.get(position);
+            String icon = iconFor(e);
+            String name = e.file.getName() + (e.isDir ? "/" : "") + (e.isDir || expandedDirs.contains(e.file) ? "" : "  " + sizeLabel(e.file.length()));
+            h.tvName.setText(icon + "  " + name);
+            int padStart = dp(16 + e.depth * 18);
+            h.tvName.setPadding(padStart, dp(8), dp(12), dp(8));
+            h.tvName.setTypeface(android.graphics.Typeface.MONOSPACE);
+
+            h.itemView.setOnClickListener(v -> {
+                if (e.isDir) toggleDir(e.file);
+                else openViewer(e.file);
+            });
+            h.itemView.setOnLongClickListener(v -> { showEntryOptions(e); return true; });
+        }
+
+        @Override
+        public int getItemCount() { return entries.size(); }
+    }
+
+    /** Icon nach Typ/Endung (dirs: 📁/📂, files nach Extension, default 📄). */
+    private String iconFor(Entry e) {
+        if (e.isDir) return expandedDirs.contains(e.file) ? "📂" : "📁";
+        switch (extOf(e.file.getName())) {
+            case "java": case "txt": return "📄";
+            case "py": return "🐍";
+            case "js": case "ts": return "🟨";
+            case "html": return "🌐";
+            case "md": return "📝";
+            case "xml": return "🧩";
+            case "json": return "🧾";
+            default: return "📄";
+        }
+    }
+
+    private static String extOf(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return "";
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** Sprache für SyntaxHighlighter.highlight – Endungs-Aliase wie in HighlightRules.canonical. */
+    private static String langOf(String name) {
+        return HighlightRules.canonical(extOf(name));
+    }
+
+    private static String sizeLabel(long bytes) {
+        if (bytes < 1024) return "(" + bytes + " B)";
+        if (bytes < 1024 * 1024) return String.format(Locale.GERMAN, "(%.1f KB)", bytes / 1024.0);
+        return String.format(Locale.GERMAN, "(%.1f MB)", bytes / (1024.0 * 1024.0));
+    }
+
+    private void toast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
+
+    private int dp(int value) {
+        float density = getResources().getDisplayMetrics().density;
+        return Math.round(value * density);
+    }
+}

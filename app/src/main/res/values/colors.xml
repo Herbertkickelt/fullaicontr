@@ -10,4 +10,13 @@
     <color name="bubble_system_bg">#E3E7ED</color>
     <color name="bubble_system_text">#5A6472</color>
     <color name="input_bar_bg">#FFFFFF</color>
+
+    <!-- Syntax-Highlighting + Diff-Farben (gespiegelt in SyntaxHighlighter.java) -->
+    <color name="syntaxKeyword">#CC7832</color>
+    <color name="syntaxString">#6A8759</color>
+    <color name="syntaxComment">#808080</color>
+    <color name="syntaxNumber">#6897BB</color>
+    <color name="diffAdd">#6A8759</color>
+    <color name="diffDel">#BC3F3C</color>
+    <color name="diffBg">#1E1E1E</color>
 </resources>
