@@ -153,6 +153,14 @@ public class Prefs {
     public String getActiveProject() { return sp.getString("workspace_active_project", ""); }
     public void setActiveProject(String v) { sp.edit().putString("workspace_active_project", v == null ? "" : v).apply(); }
 
+    /** Automatischer IP-Wechsel bei aufgebrauchten Anfragen pro IP (default true). */
+    public boolean isIpAutoRotate() { return sp.getBoolean("ip_auto_rotate", true); }
+    public void setIpAutoRotate(boolean v) { sp.edit().putBoolean("ip_auto_rotate", v).apply(); }
+
+    /** Eigene Rotations-Proxys, CSV "host:port:type(=socks5|http)" (zusätzlich zu direct/Tor). */
+    public String getRotateProxies() { return sp.getString("ip_rotate_proxies", ""); }
+    public void setRotateProxies(String v) { sp.edit().putString("ip_rotate_proxies", v == null ? "" : v.trim()).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;

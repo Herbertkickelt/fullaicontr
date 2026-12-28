@@ -18,6 +18,7 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 🤖 **Subagenten (Task-Tool)**: Rollen `planner`/`explorer`/`coder`/`reviewer` mit eigenen Kontexten (max. Rekursionstiefe 2), Ergebnis fließt als Tool-Result zurück
 - 📊 **Agent-Timeline-UI**: jeder Tool-Call als kollabierbare Karte (Status ⏳/✅/❌, Args-Zusammenfassung, Output, **Unified Diff** mit +grün/−rot, `+X −Y`-Statistik im Kopf)
 - 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
+- 🔄 **Automatischer IP-Wechsel** (optional, Einstellungen): bei aufgebrauchten Anfragen pro IP (ZeroGPU-Kontingent des anonymen HF-Space, 429/Rate-Limit) wechselt die App zyklisch den Pfad direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys und versucht es erneut (HF-Space: 1 Retry, Fallback-Ketten: Rotation vor dem nächsten Kandidaten) – nur bei keyless-Providern, da Key-Provider Account-Limits haben
 - ⏹️ **Stop** bricht Loop **und** laufende HTTP-Requests ab (Generation-Guard + OkHttp-Cancel)
 - 🔒 Sicherheit: API-Keys in `EncryptedSharedPreferences`, nur relative Pfade innerhalb des App-Workspaces
 

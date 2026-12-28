@@ -589,6 +589,20 @@ public class MainActivity extends AppCompatActivity {
         filterHint.setTextColor(0xFF666666);
         lay.addView(filterHint);
 
+        // ---- IP-Rotation (Anfragen pro IP aufgebraucht) ----
+        CheckBox ipRotateCheck = new CheckBox(this);
+        ipRotateCheck.setText("🌐 Automatischer IP-Wechsel bei aufgebrauchten Anfragen pro IP (anonymes HF-Space: ZeroGPU-Kontingent · 429/Rate-Limit). Wechselt zyklisch: direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys. Nur bei keyless-Providern sinnvoll.");
+        ipRotateCheck.setChecked(prefs.isIpAutoRotate());
+        lay.addView(ipRotateCheck);
+
+        TextView ipProxiesLabel = new TextView(this);
+        ipProxiesLabel.setText("🌐 Eigene Rotations-Proxys (kommagetrennt, Format host:port:typ – z.B. 10.0.0.5:8080:http,192.168.1.7:1080:socks5):");
+        lay.addView(ipProxiesLabel);
+        EditText ipProxiesInput = new EditText(this);
+        ipProxiesInput.setText(prefs.getRotateProxies());
+        ipProxiesInput.setHint("leer = nur direkt/Tor");
+        lay.addView(ipProxiesInput);
+
         TextView sizeLabel = new TextView(this);
         sizeLabel.setText("🔤 Schriftgröße im Chat: " + prefs.getFontSize());
         lay.addView(sizeLabel);
@@ -646,6 +660,8 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setModelFilterAnonym(fAnonymCheck.isChecked());
                     prefs.setModelFilterFilterless(fFilterlessCheck.isChecked());
                     prefs.setModelFilterUncensored(fUncensoredCheck.isChecked());
+                    prefs.setIpAutoRotate(ipRotateCheck.isChecked());
+                    prefs.setRotateProxies(ipProxiesInput.getText().toString());
                     prefs.setFontSize(sizeBar.getProgress() + 10);
                     chatAdapter.setFontSize(prefs.getFontSize());
                     prefs.setAutoDeleteDays(delBar.getProgress());

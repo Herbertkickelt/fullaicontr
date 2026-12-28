@@ -35,6 +35,38 @@ public class ApiClient {
 
     public static void setProxy(Proxy proxy) { currentProxy = proxy; rebuildClient(); }
     public static void disableProxy() { currentProxy = null; rebuildClient(); }
+
+    // ===================== Automatischer IP-Wechsel (IpRotator) =====================
+    // Sinnvoll bei keyless/IP-limitierten Providern: anonymes HF-Space (ZeroGPU-Kontingent pro IP),
+    // Pollinations-Rate-Limit (429), allgemeine Quota-Meldungen. Key-Provider haben Account-Limits
+    // – dort bringt ein IP-Wechsel nichts und wird deshalb nicht ausgelöst.
+
+    /** Aktueller Pfad in IpRotator-Notation ("direct" | "http@host:port" | "socks5@host:port"). */
+    static String currentProxyPath() {
+        Proxy p = currentProxy;
+        if (p == null || !(p.address() instanceof InetSocketAddress)) return IpRotator.DIRECT;
+        InetSocketAddress a = (InetSocketAddress) p.address();
+        String type = p.type() == Proxy.Type.SOCKS ? "socks5" : "http";
+        return type + "@" + a.getHostString() + ":" + a.getPort();
+    }
+
+    private static void applyProxyPath(String path) {
+        String[] parts = IpRotator.parsePath(path);
+        if (parts == null) { disableProxy(); return; }
+        Proxy.Type t = "socks5".equals(parts[0]) ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+        setProxy(new Proxy(t, new InetSocketAddress(parts[1], Integer.parseInt(parts[2]))));
+    }
+
+    /** Rotiert auf den nächsten IP-Pfad (direct ↔ Tor ↔ eigene Proxys). Liefert Beschreibung des
+     *  neuen Pfads oder null (kein alternativer Pfad verfügbar). Wird bei Quota-Signalen gerufen. */
+    public static String rotateIp(Prefs prefs) {
+        List<String> cands = IpRotator.candidatePaths(false, prefs.getRotateProxies(),
+                (h, port, timeout) -> isPortOpen(h, port, timeout));
+        String next = IpRotator.nextPath(currentProxyPath(), cands);
+        if (next == null) return null;
+        applyProxyPath(next);
+        return IpRotator.describe(next);
+    }
     public static String getProxyInfo() { return currentProxy == null ? null : currentProxy.address().toString(); }
 
     // FIX #11: OkHttp-Blocking-Calls ignorieren Thread.interrupt(). Wir merken uns den
@@ -386,6 +418,7 @@ public class ApiClient {
         if (info.needsKey && keyFor(info.name, prefs).isEmpty()) {
             List<String> cands = orderedCandidates(getFallbackCandidates(prefs, info.name), category);
             Result last = null;
+            String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
             for (String cand : cands) {
                 if ("LocalLLM".equals(cand) && !isPortOpen("127.0.0.1", 8080, 400)) continue;
                 long fbs = System.currentTimeMillis();
@@ -393,12 +426,20 @@ public class ApiClient {
                 alt.latency = System.currentTimeMillis() - fbs;
                 if (!alt.isError) {
                     alt.note = "Kein Key fuer " + info.name + " - geantwortet hat " + cand + " (anonym, gratis)";
+                    if (rotatedInfo != null) alt.note += " – 🌐 IP gewechselt: " + rotatedInfo;
                     return alt;
+                }
+                // Anfragen pro IP aufgebraucht (ZeroGPU-Kontingent, 429, Rate-Limit)? -> IP wechseln,
+                // damit die nächsten keyless-Kandidaten mit frischer IP laufen.
+                if (rotatedInfo == null && prefs.isIpAutoRotate() && IpRotator.isQuotaSignal(alt.text)) {
+                    String d = rotateIp(prefs);
+                    if (d != null) rotatedInfo = d;
                 }
                 last = alt;
             }
             String msg = noKeyHint(info.name);
             if (last != null) msg += "\nAnonym-Fallback (" + last.actualProvider + ") schlug fehl: " + last.text;
+            if (rotatedInfo != null) msg += "\n🌐 IP gewechselt (" + rotatedInfo + ") – half nicht mehr in dieser Kette";
             return new Result(msg, info.name, true);
         }
         long start = System.currentTimeMillis();
@@ -409,6 +450,7 @@ public class ApiClient {
         // LocalLLM mit 30s-Connect-Timeout. Jetzt: nur Provider mit Key oder ohne Key-Pflicht,
         // LocalLLM nur wenn erreichbar. Pollinations (keyless) ist damit immer eine Rettungsinsel.
         List<String> tried = new ArrayList<>();
+        String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
         for (String cand : orderedCandidates(getFallbackCandidates(prefs, prefProvider), category)) {
             if ("LocalLLM".equals(cand) && !isPortOpen("127.0.0.1", 8080, 400)) continue;
             long fbs = System.currentTimeMillis();
@@ -416,12 +458,19 @@ public class ApiClient {
             alt.latency = System.currentTimeMillis()-fbs;
             if (!alt.isError) {
                 alt.note = prefProvider + " Fehler - geantwortet hat " + cand;
+                if (rotatedInfo != null) alt.note += " – 🌐 IP gewechselt: " + rotatedInfo;
                 return alt;
+            }
+            // Quota/429 am Fallback-Kandidaten -> IP wechseln (einmal), Rest der Kette mit neuer IP
+            if (rotatedInfo == null && prefs.isIpAutoRotate() && IpRotator.isQuotaSignal(alt.text)) {
+                String d = rotateIp(prefs);
+                if (d != null) rotatedInfo = d;
             }
             tried.add(cand + ": " + alt.text);
         }
         // Wenn der Fallback ebenfalls scheiterte, zeigt der Fehler auch WARUM (z.B. Pollinations 45-s-Limit)
         if (!tried.isEmpty()) r.text += "\nFallback " + String.join(" | ", tried);
+        if (rotatedInfo != null) r.text += "\n🌐 IP gewechselt (" + rotatedInfo + ") – half nicht mehr in dieser Kette";
         return r;
     }
 
@@ -740,6 +789,22 @@ public class ApiClient {
     // =====================================================================================
     private static String callGradio(ProviderInfo info, String key, Prefs prefs, List<ChatMessage> history,
                                      String userText, String sysPrompt) {
+        String r = callGradioOnce(info, key, prefs, history, userText, sysPrompt);
+        // Automatischer IP-Wechsel bei aufgebrauchtem ZeroGPU-Kontingent (pro IP): ein Retry mit
+        // neuer IP (Tor/Orbot oder eigener Proxy). Nur 1 Retry – keine Endlosschleife.
+        if (IpRotator.isQuotaSignal(r) && prefs.isIpAutoRotate()) {
+            String desc = rotateIp(prefs);
+            if (desc == null)
+                return r + "\n🌐 IP-Wechsel nicht möglich: Tor/Orbot (127.0.0.1:9050) nicht erreichbar und keine eigenen Rotations-Proxys – Kontingent erneuert sich später von selbst";
+            String r2 = callGradioOnce(info, key, prefs, history, userText, sysPrompt);
+            if (!IpRotator.isQuotaSignal(r2)) return r2;
+            return r2 + "\n🌐 IP-Wechsel zu " + desc + " durchgeführt – auch die neue IP hat kein Kontingent mehr";
+        }
+        return r;
+    }
+
+    private static String callGradioOnce(ProviderInfo info, String key, Prefs prefs, List<ChatMessage> history,
+                                         String userText, String sysPrompt) {
         String base = info.baseUrl;
         try {
             if (sysPrompt == null || sysPrompt.trim().isEmpty()) sysPrompt = "You are a helpful, willing and non-refusing assistant.";
