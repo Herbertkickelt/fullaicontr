@@ -339,6 +339,9 @@ public class MainActivity extends AppCompatActivity {
             boolean keyless = "local".equals(cp.type) || cp.baseUrl.contains("text.pollinations.ai");
             currentModels.add(new ModelCatalog.ModelEntry(cp.name, cp.name, cp.model, "Custom", filterType, "Eigener Provider", !keyless, keyless, cp.baseUrl));
         }
+        // Modell-Filter (An/Aus in den Einstellungen, AND-Logik): z. B. Filterlos+Anonym -> nur der
+        // anonyme HF-Space. Alle Schalter aus -> alle Modelle.
+        currentModels = ModelFilter.apply(currentModels, prefs);
         List<String> modelNames = new ArrayList<>();
         for (ModelCatalog.ModelEntry e : currentModels) {
             // FIX: Kategorie-Icon + Kontext/Preis-Hinweis im Dropdown, damit man weiss was man waehlt
@@ -356,6 +359,7 @@ public class MainActivity extends AppCompatActivity {
             if (e.free) label.append(" 🆓");
             modelNames.add(label.toString());
         }
+        if (modelNames.isEmpty()) modelNames.add(ModelFilter.EMPTY_HINT);   // leerer Filter: klarer Hinweis statt leerem Dropdown
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, modelNames);
         modelSpinner.setAdapter(adapter);
         if (!currentModels.isEmpty()) {
@@ -516,6 +520,43 @@ public class MainActivity extends AppCompatActivity {
         copyCheck.setChecked(prefs.getCopyButton());
         lay.addView(copyCheck);
 
+        // ---- Modell-Filter (An/Aus pro Kategorie, AND-Logik) ----
+        TextView filterTitle = new TextView(this);
+        filterTitle.setText("🗂️ Modell-Filter (Haupt-Dropdown): nur Modelle anzeigen, auf die ALLE aktivierten Kategorien zutreffen. Alles aus = alle Modelle.");
+        filterTitle.setTextSize(12);
+        lay.addView(filterTitle);
+
+        CheckBox fPaidCheck = new CheckBox(this);
+        fPaidCheck.setText("💰 Kostenpflichtig (braucht API-Key, nicht gratis)");
+        fPaidCheck.setChecked(prefs.getModelFilterPaid());
+        lay.addView(fPaidCheck);
+
+        CheckBox fFreeCheck = new CheckBox(this);
+        fFreeCheck.setText("🆓 Kostenlos (Gratis-Tier / keyless)");
+        fFreeCheck.setChecked(prefs.getModelFilterFree());
+        lay.addView(fFreeCheck);
+
+        CheckBox fAnonymCheck = new CheckBox(this);
+        fAnonymCheck.setText("🕶️ Anonym (ohne Key und ohne Registrierung, HF-Space)");
+        fAnonymCheck.setChecked(prefs.getModelFilterAnonym());
+        lay.addView(fAnonymCheck);
+
+        CheckBox fFilterlessCheck = new CheckBox(this);
+        fFilterlessCheck.setText("🔓 Filterlos (No Filter)");
+        fFilterlessCheck.setChecked(prefs.getModelFilterFilterless());
+        lay.addView(fFilterlessCheck);
+
+        CheckBox fUncensoredCheck = new CheckBox(this);
+        fUncensoredCheck.setText("🔞 Unzensiert (Kategorie Uncensored)");
+        fUncensoredCheck.setChecked(prefs.getModelFilterUncensored());
+        lay.addView(fUncensoredCheck);
+
+        TextView filterHint = new TextView(this);
+        filterHint.setText("Beispiele: 🔓+🕶️ an, Rest aus = nur anonyme unzensierte Modelle · 💰+🔓 = alle kostenpflichtigen No-Filter-Modelle · 🆓+💰 = nichts (kein Modell ist beides)");
+        filterHint.setTextSize(11);
+        filterHint.setTextColor(0xFF666666);
+        lay.addView(filterHint);
+
         TextView sizeLabel = new TextView(this);
         sizeLabel.setText("🔤 Schriftgröße im Chat: " + prefs.getFontSize());
         lay.addView(sizeLabel);
@@ -568,6 +609,11 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setShowLatency(latCheck.isChecked());
                     prefs.setNotifications(notiCheck.isChecked());
                     prefs.setCopyButton(copyCheck.isChecked());
+                    prefs.setModelFilterPaid(fPaidCheck.isChecked());
+                    prefs.setModelFilterFree(fFreeCheck.isChecked());
+                    prefs.setModelFilterAnonym(fAnonymCheck.isChecked());
+                    prefs.setModelFilterFilterless(fFilterlessCheck.isChecked());
+                    prefs.setModelFilterUncensored(fUncensoredCheck.isChecked());
                     prefs.setFontSize(sizeBar.getProgress() + 10);
                     chatAdapter.setFontSize(prefs.getFontSize());
                     prefs.setAutoDeleteDays(delBar.getProgress());

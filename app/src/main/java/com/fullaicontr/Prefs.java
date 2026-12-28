@@ -132,6 +132,23 @@ public class Prefs {
     public boolean isAgentAutoApprove() { return sp.getBoolean("agent_auto_approve", true); }
     public void setAgentAutoApprove(boolean v) { sp.edit().putBoolean("agent_auto_approve", v).apply(); }
 
+    // ---- Modell-Filter (An/Aus pro Kategorie, AND-Logik; alle aus = alle Modelle anzeigen) ----
+    public boolean getModelFilterPaid() { return sp.getBoolean("model_filter_paid", false); }
+    public void setModelFilterPaid(boolean v) { sp.edit().putBoolean("model_filter_paid", v).apply(); }
+    public boolean getModelFilterFree() { return sp.getBoolean("model_filter_free", false); }
+    public void setModelFilterFree(boolean v) { sp.edit().putBoolean("model_filter_free", v).apply(); }
+    public boolean getModelFilterAnonym() { return sp.getBoolean("model_filter_anonym", false); }
+    public void setModelFilterAnonym(boolean v) { sp.edit().putBoolean("model_filter_anonym", v).apply(); }
+    public boolean getModelFilterFilterless() { return sp.getBoolean("model_filter_filterless", false); }
+    public void setModelFilterFilterless(boolean v) { sp.edit().putBoolean("model_filter_filterless", v).apply(); }
+    public boolean getModelFilterUncensored() { return sp.getBoolean("model_filter_uncensored", false); }
+    public void setModelFilterUncensored(boolean v) { sp.edit().putBoolean("model_filter_uncensored", v).apply(); }
+
+    public boolean anyModelFilterActive() {
+        return getModelFilterPaid() || getModelFilterFree() || getModelFilterAnonym()
+                || getModelFilterFilterless() || getModelFilterUncensored();
+    }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;
