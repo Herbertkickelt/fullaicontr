@@ -1,0 +1,138 @@
+package com.fullaicontr;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import static org.junit.Assert.*;
+
+/** Workspace: Pfad-Containment, Sortierung, Baum-Cap und read/write round-trip. */
+public class WorkspaceTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private Workspace ws;
+
+    @Before
+    public void setUp() {
+        ws = new Workspace(tmp.getRoot());
+    }
+
+    // ---------- resolve / Traversal-Schutz ----------
+
+    @Test
+    public void traversalViaDotDotIsBlocked() {
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("../outside.txt"));
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("a/../../b"));
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve(".."));
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("sub/../../../x"));
+    }
+
+    @Test
+    public void absolutePathOutsideRootIsBlocked() {
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("/etc/passwd"));
+        assertThrows(IllegalArgumentException.class, () -> ws.resolve("/.."));
+        // "/" ist laut Spezifikation das Root selbst (kein Fehler)
+        assertSame(ws.getRoot(), ws.resolve("/"));
+    }
+
+    @Test
+    public void resolveNormalizesDotSegments() {
+        File r = ws.getRoot();
+        assertEquals(new File(r, "a/c").getAbsolutePath(), ws.resolve("a/./b/../c").getAbsolutePath());
+        assertEquals(r.getAbsolutePath(), ws.resolve("a/b/../../").getAbsolutePath());
+        assertEquals(r.getAbsolutePath(), ws.resolve("").getAbsolutePath());
+        assertSame(r, ws.resolve("."));
+        assertSame(r, ws.resolve("/"));
+        assertEquals(new File(r, "x.txt").getAbsolutePath(), ws.resolve("x.txt").getAbsolutePath());
+    }
+
+    @Test
+    public void rootConstructorCreatesMissingDirectory() {
+        File missing = new File(tmp.getRoot(), "neu/unter");
+        assertFalse(missing.exists());
+        Workspace w = new Workspace(missing);
+        assertTrue(missing.isDirectory());
+        assertEquals(missing, w.getRoot());
+    }
+
+    // ---------- listFiles ----------
+
+    @Test
+    public void listFilesSortsDirsFirstThenFiles() throws Exception {
+        ws.writeFile(ws.resolve("z.txt"), "z");
+        ws.writeFile(ws.resolve("a.txt"), "a");
+        ws.writeFile(ws.resolve("adir/inner.txt"), "i");
+        new File(ws.getRoot(), "bdir").mkdirs();
+
+        List<File> flat = ws.listFiles(ws.getRoot(), false, 100);
+        assertEquals(4, flat.size());   // 2 Dirs + 2 Dateien
+        assertEquals("adir", flat.get(0).getName());
+        assertEquals("bdir", flat.get(1).getName());
+        assertEquals("a.txt", flat.get(2).getName());
+        assertEquals("z.txt", flat.get(3).getName());
+
+        List<File> rec = ws.listFiles(ws.getRoot(), true, 100);
+        assertEquals(5, rec.size());
+        assertEquals("adir", rec.get(0).getName());
+        assertEquals("inner.txt", rec.get(1).getName());
+        assertEquals("bdir", rec.get(2).getName());
+        assertEquals("a.txt", rec.get(3).getName());
+        assertEquals("z.txt", rec.get(4).getName());
+    }
+
+    @Test
+    public void listFilesCapsEntries() throws Exception {
+        for (int i = 0; i < 8; i++) ws.writeFile(ws.resolve("f" + i + ".txt"), "x");
+        assertEquals(3, ws.listFiles(ws.getRoot(), false, 3).size());
+        assertEquals(8, ws.listFiles(ws.getRoot(), false, 100).size());
+        assertEquals(0, ws.listFiles(ws.getRoot(), false, 0).size());
+    }
+
+    // ---------- tree ----------
+
+    @Test
+    public void treeUsesAsciiBranchesAndDirSlash() throws Exception {
+        ws.writeFile(ws.resolve("a.txt"), "a");
+        ws.writeFile(ws.resolve("src/Main.java"), "class Main {}");
+        String tree = ws.tree();
+        assertTrue(tree, tree.contains("├── src/"));
+        assertTrue(tree, tree.contains("│   └── Main.java"));
+        assertTrue(tree, tree.contains("└── a.txt"));
+    }
+
+    @Test
+    public void treeCapsLinesWithMarker() throws Exception {
+        for (int i = 0; i < 10; i++) ws.writeFile(ws.resolve("datei" + i + ".txt"), "x");
+        String capped = ws.tree(3);
+        assertTrue(capped, capped.contains("gekürzt"));
+        // Root-Zeile + 2 Einträge (Cap 3 gesamt) + Marker
+        assertEquals(4, capped.split("\n").length);
+        assertEquals(11, ws.tree().split("\n").length);
+    }
+
+    // ---------- read/write/delete ----------
+
+    @Test
+    public void writeReadRoundTripWithUmlautsAndSubdirs() throws Exception {
+        String content = "Hällö Wörld\nZeile 2 ✓\n";
+        File f = ws.resolve("tief/verschachtelt/datei.txt");
+        ws.writeFile(f, content);
+        assertEquals(content, ws.readFile(f));
+        assertTrue(f.isFile());
+    }
+
+    @Test
+    public void deleteFileRemovesDirectoriesRecursively() throws Exception {
+        ws.writeFile(ws.resolve("ordner/sub/x.txt"), "x");
+        File dir = ws.resolve("ordner");
+        ws.deleteFile(dir);
+        assertFalse(dir.exists());
+        // fehlende Datei -> IOException
+        assertThrows(IOException.class, () -> ws.deleteFile(ws.resolve("gibtsnicht.txt")));
+    }
+}

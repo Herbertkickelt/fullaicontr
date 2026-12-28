@@ -117,6 +117,21 @@ public class Prefs {
         } catch (JSONException ignored) {}
     }
 
+    // =====================================================================================
+    // Agent-Modus (DESIGN.md §15): Modus-Schalter, Iterationen und Approval-Verhalten.
+    // =====================================================================================
+    /** Agent-Modus ein/aus (default true) – anstatt Plain-Chat startet sendMessage den AgentLoop. */
+    public boolean isAgentMode() { return sp.getBoolean("agent_mode_enabled", true); }
+    public void setAgentMode(boolean v) { sp.edit().putBoolean("agent_mode_enabled", v).apply(); }
+
+    /** Maximale Agent-Iterationen pro Aufgabe (default 12). */
+    public int getAgentMaxIter() { return sp.getInt("agent_max_iter", 12); }
+    public void setAgentMaxIter(int v) { sp.edit().putInt("agent_max_iter", v).apply(); }
+
+    /** Auto-Approve: Schreib-Tools ohne Bestätigung ausführen (default true). */
+    public boolean isAgentAutoApprove() { return sp.getBoolean("agent_auto_approve", true); }
+    public void setAgentAutoApprove(boolean v) { sp.edit().putBoolean("agent_auto_approve", v).apply(); }
+
     // statisch: reine JSON-Logik ohne SharedPreferences - damit unit-testbar (#16)
     public static JSONArray filterHistoryByAge(JSONArray arr, int maxAgeDays) {
         if (maxAgeDays <= 0) return arr;

@@ -1,0 +1,268 @@
+package com.fullaicontr;
+
+import com.fullaicontr.tools.ToolCall;
+import com.fullaicontr.tools.ToolResult;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.util.Arrays;
+import java.util.Collections;
+import static org.junit.Assert.*;
+
+/** Rollen-Prompts, Verschachtelungs-Limit (DEPTH), extractFinalText, appendToolResults. */
+public class SubagentManagerTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private Workspace ws;
+
+    private static class FakeEngine implements Engine {
+        private final java.util.function.Supplier<JSONObject>[] suppliers;
+        private final String protocol;
+        JSONArray lastMessages;
+        int calls = 0;
+
+        @SafeVarargs
+        FakeEngine(String protocol, java.util.function.Supplier<JSONObject>... suppliers) {
+            this.protocol = protocol;
+            this.suppliers = suppliers;
+        }
+
+        @Override
+        public JSONObject call(JSONArray messages, JSONArray tools) {
+            lastMessages = messages;
+            calls++;
+            return suppliers[Math.min(calls - 1, suppliers.length - 1)].get();
+        }
+
+        @Override
+        public String protocol() { return protocol; }
+    }
+
+    private static JSONObject openAiText(String text) {
+        try {
+            return new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                    .put("message", new JSONObject().put("content", text))));
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    private static JSONObject openAiError(String msg) {
+        try { return new JSONObject().put("_error", msg); } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    @Before
+    public void setUp() throws Exception {
+        ws = new Workspace(tmp.getRoot());
+        SubagentManager.DEPTH.set(0);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        SubagentManager.DEPTH.set(0);
+    }
+
+    // ---------- Rollen ----------
+
+    @Test
+    public void rolePromptsAreNonEmptyAndRoleSpecific() throws Exception {
+        String planner = SubagentManager.rolePrompt("planner");
+        String explorer = SubagentManager.rolePrompt("explorer");
+        String coder = SubagentManager.rolePrompt("coder");
+        String reviewer = SubagentManager.rolePrompt("reviewer");
+        assertTrue(planner, planner.contains("nummerierte"));
+        assertTrue(planner, planner.contains("KEINE Dateien"));
+        assertTrue(explorer, explorer.contains("list_files"));
+        assertTrue(coder, coder.contains("write_file"));
+        assertTrue(reviewer, reviewer.contains("Befunde"));
+        // Unbekannte Rolle: kein Crash, generischer Prompt
+        assertFalse(SubagentManager.rolePrompt("chef").isEmpty());
+        assertFalse(SubagentManager.rolePrompt(null).isEmpty());
+    }
+
+    // ---------- Verschachtelungs-Limit ----------
+
+    @Test
+    public void depthLimitBlocksNestedTasks() throws Exception {
+        SubagentManager.DEPTH.set(2);
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("darf nie gefragt werden"));
+        ToolResult r = SubagentManager.runTask("explorer", "x", engine, null, null, null, ws);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("zu tief"));
+        assertEquals(0, engine.calls);
+        assertEquals(2, SubagentManager.DEPTH.get().intValue());   // nicht dekrementiert (nicht inkrementiert)
+    }
+
+    @Test
+    public void depthIsRestoredAfterRun() throws Exception {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("Ergebnis"));
+        ToolResult r = SubagentManager.runTask("explorer", "Analysiere", engine, null, null, null, ws);
+        assertTrue(r.success);
+        assertEquals("Ergebnis", r.output);
+        assertEquals(0, SubagentManager.DEPTH.get().intValue());
+    }
+
+    @Test
+    public void nullEngineFailsCleanly() throws Exception {
+        ToolResult r = SubagentManager.runTask("explorer", "x", null, null, null, null, ws);
+        assertFalse(r.success);
+    }
+
+    // ---------- eigener Loop ----------
+
+    @Test
+    public void runTaskExecutesToolCallsAndReturnsFinalText() throws Exception {
+        ws.writeFile(ws.resolve("a.txt"), "x");
+        // 1. Antwort: list_files-Call, 2. Antwort: Finaltext
+        JSONObject callResp = new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                .put("message", new JSONObject().put("tool_calls", new JSONArray().put(new JSONObject()
+                        .put("id", "c1").put("type", "function")
+                        .put("function", new JSONObject().put("name", "list_files")
+                                .put("arguments", new JSONObject().put("path", ".").toString())))))));
+        FakeEngine engine = new FakeEngine("openai", () -> callResp, () -> openAiText("2 Einträge gefunden: a.txt"));
+
+        ToolResult r = SubagentManager.runTask("explorer", "Liste den Workspace", engine, null,
+                new AgentConfig(), null, ws);
+        assertTrue(r.success);
+        assertTrue(r.output, r.output.contains("a.txt"));
+        assertEquals(2, engine.calls);
+        assertEquals(0, SubagentManager.DEPTH.get().intValue());
+
+        // Systemprompt des Subagenten enthält Rolle + Workspace-Baum; Tool-Ergebnis wurde angehängt
+        JSONArray msgs = engine.lastMessages;
+        assertEquals("system", msgs.getJSONObject(0).optString("role"));
+        assertTrue(msgs.getJSONObject(0).optString("content").contains("Recherche-Subagent"));
+        assertTrue(msgs.getJSONObject(0).optString("content").contains("Workspace:"));
+        assertEquals("Liste den Workspace", msgs.getJSONObject(1).optString("content"));
+        assertEquals("tool", msgs.getJSONObject(3).optString("role"));
+    }
+
+    @Test
+    public void runTaskErrorBodyFails() throws Exception {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiError("HTTP 401"));
+        ToolResult r = SubagentManager.runTask("explorer", "x", engine, null, null, null, ws);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("HTTP 401"));
+    }
+
+    @Test
+    public void resultIsCappedAt4000Chars() {
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 6000; i++) big.append('x');
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText(big.toString()));
+        ToolResult r = SubagentManager.runTask("explorer", "x", engine, null, null, null, ws);
+        assertTrue(r.success);
+        assertTrue(r.output.length() <= SubagentManager.MAX_RESULT_CHARS + 20);
+    }
+
+    // ---------- extractFinalText ----------
+
+    @Test
+    public void extractFinalTextForAllProtocols() throws Exception {
+        JSONObject openai = new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                .put("message", new JSONObject().put("content", "OpenAI-Antwort"))));
+        assertEquals("OpenAI-Antwort", SubagentManager.extractFinalText("openai", openai));
+
+        JSONObject anthropic = new JSONObject().put("content", new JSONArray()
+                .put(new JSONObject().put("type", "text").put("text", "A"))
+                .put(new JSONObject().put("type", "tool_use").put("id", "t").put("name", "n").put("input", new JSONObject()))
+                .put(new JSONObject().put("type", "text").put("text", "B")));
+        assertEquals("AB", SubagentManager.extractFinalText("anthropic", anthropic));
+
+        JSONObject gemini = new JSONObject().put("candidates", new JSONArray().put(new JSONObject()
+                .put("content", new JSONObject().put("parts", new JSONArray()
+                        .put(new JSONObject().put("text", "Gemini-"))
+                        .put(new JSONObject().put("text", "Antwort"))))));
+        assertEquals("Gemini-Antwort", SubagentManager.extractFinalText("gemini", gemini));
+
+        assertEquals("Text", SubagentManager.extractFinalText("text", new JSONObject().put("content", "Text")));
+        assertEquals("", SubagentManager.extractFinalText("openai", new JSONObject()));
+        assertEquals("", SubagentManager.extractFinalText("openai", null));
+    }
+
+    // ---------- appendToolResults ----------
+
+    @Test
+    public void appendOpenAiProducesToolMessagesWithCallIds() throws Exception {
+        JSONArray messages = new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi"));
+        ToolCall call = new ToolCall("c9", "read_file", new JSONObject().put("path", "a.txt").toString());
+        ToolResult result = ToolResult.ok("1→x");
+
+        JSONArray out = SubagentManager.appendToolResults("openai", messages, Collections.singletonList(call),
+                Collections.singletonList(result));
+        assertSame(messages, out);
+        assertEquals(3, out.length());
+
+        JSONObject assistant = out.getJSONObject(1);
+        assertEquals("assistant", assistant.optString("role"));
+        assertEquals("c9", assistant.getJSONArray("tool_calls").getJSONObject(0).optString("id"));
+        assertEquals("function", assistant.getJSONArray("tool_calls").getJSONObject(0).optString("type"));
+        assertEquals("read_file", assistant.getJSONArray("tool_calls").getJSONObject(0)
+                .getJSONObject("function").optString("name"));
+
+        JSONObject toolMsg = out.getJSONObject(2);
+        assertEquals("tool", toolMsg.optString("role"));
+        assertEquals("c9", toolMsg.optString("tool_call_id"));
+        assertTrue(toolMsg.optString("content").contains("1→x"));
+    }
+
+    @Test
+    public void appendAnthropicProducesToolResultBlocks() throws Exception {
+        JSONArray messages = new JSONArray();
+        ToolCall call = new ToolCall("tu1", "list_files", "{}");
+        JSONArray out = SubagentManager.appendToolResults("anthropic", messages,
+                Collections.singletonList(call), Collections.singletonList(ToolResult.ok("a.txt")));
+        JSONObject assistant = out.getJSONObject(0);
+        assertEquals("assistant", assistant.optString("role"));
+        assertEquals("tool_use", assistant.getJSONArray("content").getJSONObject(0).optString("type"));
+        JSONObject user = out.getJSONObject(1);
+        assertEquals("user", user.optString("role"));
+        assertEquals("tool_result", user.getJSONArray("content").getJSONObject(0).optString("type"));
+        assertEquals("tu1", user.getJSONArray("content").getJSONObject(0).optString("tool_use_id"));
+    }
+
+    @Test
+    public void appendGeminiProducesFunctionResponseParts() throws Exception {
+        JSONArray messages = new JSONArray();
+        ToolCall call = new ToolCall("g0", "list_files", new JSONObject().put("path", ".").toString());
+        JSONArray out = SubagentManager.appendToolResults("gemini", messages,
+                Collections.singletonList(call), Collections.singletonList(ToolResult.ok("a.txt")));
+        JSONObject model = out.getJSONObject(0);
+        assertEquals("model", model.optString("role"));
+        assertEquals("list_files", model.getJSONArray("parts").getJSONObject(0)
+                .getJSONObject("functionCall").optString("name"));
+        JSONObject user = out.getJSONObject(1);
+        assertEquals("user", user.optString("role"));
+        assertEquals("list_files", user.getJSONArray("parts").getJSONObject(0)
+                .getJSONObject("functionResponse").optString("name"));
+        assertEquals("a.txt", user.getJSONArray("parts").getJSONObject(0)
+                .getJSONObject("functionResponse").getJSONObject("response").optString("result"));
+    }
+
+    @Test
+    public void appendTextProducesFenceAndToolResultsBlock() throws Exception {
+        JSONArray messages = new JSONArray();
+        ToolCall call = new ToolCall("t0", "read_file", "{}");
+        JSONArray out = SubagentManager.appendToolResults("text", messages,
+                Collections.singletonList(call), Collections.singletonList(ToolResult.ok("inhalt")));
+        assertTrue(out.getJSONObject(0).optString("content").startsWith("```json"));
+        String userContent = out.getJSONObject(1).optString("content");
+        assertTrue(userContent, userContent.startsWith("TOOL RESULTS:"));
+        assertTrue(userContent, userContent.contains("read_file"));
+        assertTrue(userContent, userContent.contains("inhalt"));
+    }
+
+    @Test
+    public void appendDiffIsIncludedInToolContent() throws Exception {
+        JSONArray messages = new JSONArray();
+        ToolCall call = new ToolCall("c1", "write_file", "{}");
+        ToolResult result = ToolResult.ok("Geschrieben: f.txt (+1 −1)", "--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-a\n+b");
+        JSONArray out = SubagentManager.appendToolResults("openai", messages,
+                Collections.singletonList(call), Collections.singletonList(result));
+        assertTrue(out.getJSONObject(1).optString("content").contains("--- a/f.txt"));
+    }
+}

@@ -843,6 +843,316 @@ public class ApiClient {
         }
     }
 
+    // =====================================================================================
+    // AGENT-MODUS (DESIGN.md §8): roher JSON-Aufruf mit Tool-Schemata – kein UI-Bezug,
+    // von AgentLoop und SubagentManager über Engine genutzt. Nutzt bewusst dieselbe
+    // execute()/ACTIVE_CALL-Registrierung wie der Chat, damit der Stop-Button auch
+    // Agent-Anfragen wirklich abbricht. HTTP-/Protokollfehler kommen als {"_error": ...}
+    // zurück (niemals als Exception).
+    // =====================================================================================
+    /** max_tokens für Agent-Anfragen (unabhängig vom Chat-Limit). */
+    static final int AGENT_MAX_TOKENS = 4096;
+
+    private static JSONObject agentError(String msg) {
+        try { return new JSONObject().put("_error", msg == null ? "Unbekannter Fehler" : msg); }
+        catch (JSONException e) { return new JSONObject(); }
+    }
+
+    /** OkHttp-Cancel erkennen (Sonderfall, damit der Stop-Button nicht als Fehler erscheint). */
+    private static boolean isCancel(IOException e) {
+        String m = e.getMessage();
+        return m != null && m.toLowerCase(Locale.GERMAN).contains("cancel");
+    }
+
+    private static JSONObject cancelOrIo(IOException e) {
+        return agentError(isCancel(e) ? "Abgebrochen" : ioError(e));
+    }
+
+    /** Protokoll-Mapping für den Agent: openai->"openai", anthropic/gemini nativ, Rest (uai/gradio/local) -> "text"-Fallback. */
+    static String agentProtocol(String type) {
+        if ("openai".equals(type) || "anthropic".equals(type) || "gemini".equals(type)) return type;
+        return "text";
+    }
+
+    /** Engine für AgentLoop/SubagentManager: callSingleRaw + feste Protokoll-Kennung. */
+    public static Engine engineFor(ModelCatalog.ModelEntry entry, Prefs prefs) {
+        ProviderInfo info = infoForEntry(entry, prefs);
+        final String protocol = agentProtocol(info == null ? "openai" : info.type);
+        return new Engine() {
+            @Override public JSONObject call(JSONArray messages, JSONArray tools) {
+                return callSingleRaw(entry, prefs, messages, tools);
+            }
+            @Override public String protocol() { return protocol; }
+        };
+    }
+
+    /**
+     * Eine Agent-Anfrage: messages im offenen {role,content}-Format + tools als OpenAI-Schemata.
+     * Antwort: kompletter Antwort-Body als JSONObject; Fehler als {"_error": "..."}.
+     */
+    public static JSONObject callSingleRaw(ModelCatalog.ModelEntry entry, Prefs prefs, JSONArray messages, JSONArray tools) {
+        ProviderInfo info = infoForEntry(entry, prefs);
+        if (info == null) return agentError("Provider nicht gefunden: " + (entry == null ? "?" : entry.provider));
+        String key = keyFor(info.name, prefs);
+        if (info.needsKey && key.isEmpty()) return agentError("Kein API-Key für " + info.name);
+        JSONArray msgs = messages == null ? new JSONArray() : messages;
+        String type = info.type;
+        try {
+            if ("gemini".equals(type)) return callGeminiAgent(info, key, msgs, tools, prefs);
+            if ("anthropic".equals(type)) return callAnthropicAgent(info, key, msgs, tools, prefs);
+            if ("local".equals(type)) return callLocalAgent(info, prefs, msgs);
+            if ("uai".equals(type)) return callUaiAgent(info, key, prefs, msgs);
+            if ("gradio".equals(type)) return callGradioAgent(info, key, prefs, msgs);
+            return callOpenAIAgent(info, key, msgs, tools, prefs);
+        } catch (Exception e) {
+            return agentError("Agent-Aufruf fehlgeschlagen: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+    }
+
+    // ---- package-private Body-Builder (reine JSON-Logik, damit JVM-Tests die Struktur prüfen) ----
+
+    /** openai-kompatibel: {model, messages, temperature, max_tokens, tools}. */
+    static JSONObject buildOpenAIAgentBody(String model, JSONArray messages, JSONArray tools, double temp, int maxTokens) throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("model", model == null ? "" : model);
+        body.put("messages", messages);
+        body.put("temperature", temp);
+        body.put("max_tokens", maxTokens);
+        if (tools != null && tools.length() > 0) body.put("tools", tools);
+        return body;
+    }
+
+    /** anthropic: system-Zeilen wandern ins "system"-Feld, tools als {name, description, input_schema}. */
+    static JSONObject buildAnthropicAgentBody(String model, JSONArray messages, JSONArray tools, double temp, int maxTokens) throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("model", model == null ? "" : model);
+        body.put("max_tokens", maxTokens);
+        body.put("temperature", Math.max(0, Math.min(1, temp)));   // Anthropic erlaubt nur 0..1
+        StringBuilder sys = new StringBuilder();
+        JSONArray msgs = new JSONArray();
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject m = messages.optJSONObject(i);
+            if (m == null) continue;
+            if ("system".equals(m.optString("role"))) {
+                if (sys.length() > 0) sys.append("\n\n");
+                sys.append(m.optString("content", ""));
+            } else {
+                msgs.put(m);
+            }
+        }
+        if (sys.length() > 0) body.put("system", sys.toString());
+        body.put("messages", msgs);
+        if (tools != null && tools.length() > 0) {
+            JSONArray t = new JSONArray();
+            for (int i = 0; i < tools.length(); i++) {
+                JSONObject tool = tools.optJSONObject(i);
+                if (tool == null) continue;
+                JSONObject fn = tool.optJSONObject("function");
+                if (fn == null) fn = tool;   // tolerant gegen bereits abgeflachte Schemata
+                JSONObject params = fn.optJSONObject("parameters");
+                if (params == null) params = new JSONObject().put("type", "object").put("properties", new JSONObject());
+                t.put(new JSONObject().put("name", fn.optString("name"))
+                        .put("description", fn.optString("description", ""))
+                        .put("input_schema", params));
+            }
+            body.put("tools", t);
+        }
+        return body;
+    }
+
+    /** gemini: messages -> contents (user/model), system -> system_instruction, tools als functionDeclarations. */
+    static JSONObject buildGeminiAgentBody(JSONArray messages, JSONArray tools, double temp, int maxTokens) throws JSONException {
+        JSONObject body = new JSONObject();
+        JSONArray contents = new JSONArray();
+        StringBuilder sys = new StringBuilder();
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject m = messages.optJSONObject(i);
+            if (m == null) continue;
+            String role = m.optString("role");
+            if ("system".equals(role)) {
+                if (sys.length() > 0) sys.append("\n\n");
+                sys.append(m.optString("content", ""));
+                continue;
+            }
+            contents.put(new JSONObject().put("role", "assistant".equals(role) ? "model" : "user")
+                    .put("parts", new JSONArray().put(new JSONObject().put("text", m.optString("content", "")))));
+        }
+        body.put("contents", contents);
+        if (sys.length() > 0) body.put("system_instruction", new JSONObject()
+                .put("parts", new JSONArray().put(new JSONObject().put("text", sys.toString()))));
+        if (tools != null && tools.length() > 0) {
+            JSONArray decls = new JSONArray();
+            for (int i = 0; i < tools.length(); i++) {
+                JSONObject tool = tools.optJSONObject(i);
+                if (tool == null) continue;
+                JSONObject fn = tool.optJSONObject("function");
+                if (fn == null) fn = tool;
+                JSONObject params = fn.optJSONObject("parameters");
+                if (params == null) params = new JSONObject().put("type", "object").put("properties", new JSONObject());
+                decls.put(new JSONObject().put("name", fn.optString("name"))
+                        .put("description", fn.optString("description", ""))
+                        .put("parameters", params));
+            }
+            body.put("tools", new JSONArray().put(new JSONObject().put("functionDeclarations", decls)));
+        }
+        body.put("generationConfig", new JSONObject().put("temperature", temp).put("maxOutputTokens", maxTokens));
+        return body;
+    }
+
+    // ---- protokollspezifische Agent-Aufrufe ----
+
+    private static JSONObject callOpenAIAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {
+        String url = info.baseUrl;
+        try {
+            JSONObject body = buildOpenAIAgentBody(info.model, messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
+            Request.Builder b = new Request.Builder().url(url);
+            if (key != null && !key.isEmpty()) b.addHeader("Authorization", "Bearer " + key);
+            b.post(RequestBody.create(MediaType.parse("application/json"), body.toString()));
+            try (Response r = execute(clientFor(url).newCall(b.build()))) {
+                String json = r.body().string();
+                if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
+                JSONObject obj = new JSONObject(json);
+                if (obj.has("error") && !obj.has("choices")) return agentError(String.valueOf(obj.get("error")));
+                return obj;
+            }
+        } catch (IOException e) {
+            return cancelOrIo(e);
+        } catch (Exception e) {
+            return agentError("Parsing-Fehler: " + e.getMessage());
+        }
+    }
+
+    private static JSONObject callAnthropicAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {
+        try {
+            JSONObject body = buildAnthropicAgentBody(info.model, messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
+            Request req = new Request.Builder().url(info.baseUrl)
+                    .addHeader("x-api-key", key)
+                    .addHeader("anthropic-version", "2023-06-01")
+                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
+            try (Response r = execute(clientFor(info.baseUrl).newCall(req))) {
+                String json = r.body().string();
+                if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
+                return new JSONObject(json);
+            }
+        } catch (IOException e) {
+            return cancelOrIo(e);
+        } catch (Exception e) {
+            return agentError("Anthropic Fehler: " + e.getMessage());
+        }
+    }
+
+    private static JSONObject callGeminiAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {
+        try {
+            String url = info.baseUrl.replace("{model}", info.model == null || info.model.isEmpty() ? "gemini-2.5-flash" : info.model);
+            JSONObject body = buildGeminiAgentBody(messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
+            Request req = new Request.Builder().url(url).addHeader("x-goog-api-key", key)
+                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
+            try (Response r = execute(clientFor(url).newCall(req))) {
+                String json = r.body().string();
+                if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
+                return new JSONObject(json);
+            }
+        } catch (IOException e) {
+            return cancelOrIo(e);
+        } catch (Exception e) {
+            return agentError("Parsing-Fehler: " + e.getMessage());
+        }
+    }
+
+    /** llama.cpp (lokal): kein messages-Format – Fließtext-Fallback OHNE tools, Protokoll "text". */
+    private static JSONObject callLocalAgent(ProviderInfo info, Prefs prefs, JSONArray messages) {
+        try {
+            StringBuilder prompt = new StringBuilder();
+            for (int i = 0; i < messages.length(); i++) {
+                JSONObject m = messages.optJSONObject(i);
+                if (m == null) continue;
+                String role = m.optString("role");
+                String content = m.optString("content", "");
+                if ("system".equals(role)) prompt.append(content).append("\n\n");
+                else if ("user".equals(role)) prompt.append("User: ").append(content).append("\n");
+                else prompt.append("Assistant: ").append(content).append("\n");
+            }
+            prompt.append("Assistant:");
+            JSONObject payload = new JSONObject().put("prompt", prompt.toString())
+                    .put("temperature", prefs.getTemperature()).put("n_predict", AGENT_MAX_TOKENS);
+            Request req = new Request.Builder().url(info.baseUrl)
+                    .post(RequestBody.create(MediaType.parse("application/json"), payload.toString())).build();
+            try (Response r = execute(clientFor(info.baseUrl).newCall(req))) {
+                String json = r.body().string();
+                if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
+                return textResult(new JSONObject(json).optString("content", ""));
+            }
+        } catch (IOException e) {
+            return cancelOrIo(e);
+        } catch (Exception e) {
+            return agentError("Lokaler Fehler: " + e.getMessage());
+        }
+    }
+
+    /** uncensored.ai (uai): Fließtext über die bestehende SSE-Logik, Protokoll "text". */
+    private static JSONObject callUaiAgent(ProviderInfo info, String key, Prefs prefs, JSONArray messages) {
+        try {
+            Object[] flow = toChatFlow(messages);
+            String text = callUncensoredAI(info.baseUrl, key, info.model, prefs,
+                    (List<ChatMessage>) flow[0], (String) flow[1], (String) flow[2]);
+            return textResult(text);
+        } catch (Exception e) {
+            return agentError("Fehler (Uncensored.ai): " + e.getMessage());
+        }
+    }
+
+    /** HF-Space (gradio): Fließtext über die bestehende Space-Logik, Protokoll "text". */
+    private static JSONObject callGradioAgent(ProviderInfo info, String key, Prefs prefs, JSONArray messages) {
+        try {
+            Object[] flow = toChatFlow(messages);
+            String text = callGradio(info, key, prefs, (List<ChatMessage>) flow[0], (String) flow[1], (String) flow[2]);
+            return textResult(text);
+        } catch (Exception e) {
+            return agentError("Fehler (HF Space): " + e.getMessage());
+        }
+    }
+
+    /**
+     * Interne {role,content}-Messages -> {history, userText, systemPrompt} für die
+     * Fließtext-Protokolle (uai/gradio): letzte User-Nachricht wird als userText abgetrennt.
+     */
+    private static Object[] toChatFlow(JSONArray messages) {
+        List<ChatMessage> history = new ArrayList<>();
+        StringBuilder sys = new StringBuilder();
+        String userText = "";
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject m = messages.optJSONObject(i);
+            if (m == null) continue;
+            String role = m.optString("role");
+            String content = m.optString("content", "");
+            if ("system".equals(role)) {
+                if (sys.length() > 0) sys.append("\n\n");
+                sys.append(content);
+            } else {
+                history.add(new ChatMessage("assistant".equals(role)
+                        ? ChatMessage.TYPE_ASSISTANT : ChatMessage.TYPE_USER, content, false));
+            }
+        }
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (history.get(i).type == ChatMessage.TYPE_USER) {
+                userText = history.remove(i).text;
+                break;
+            }
+        }
+        return new Object[]{history, userText, sys.toString()};
+    }
+
+    /** Fließtext-Antwort -> {"content": t}; Fehlermeldungen der Chat-Pfade werden zu _error. */
+    private static JSONObject textResult(String t) {
+        if (t == null) return agentError("Keine Antwort vom Modell");
+        if (t.startsWith("Fehler") || t.startsWith("Verbindungsfehler") || t.startsWith("Proxy nicht")
+                || t.startsWith("Lokaler Fehler") || t.startsWith("Kein ") || t.startsWith("Parsing-Fehler")
+                || t.startsWith("Unbekannter Fehler")) {
+            return agentError(t);
+        }
+        try { return new JSONObject().put("content", t); } catch (JSONException e) { return new JSONObject(); }
+    }
+
     // ---- Bildgenerierung: OpenAI DALL-E 3 UND Google Imagen 3 (Imagen war vorher nur eine Fehlermeldung) ----
 
     public static Result generateImage(String provider, Prefs prefs, String prompt) {
