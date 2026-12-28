@@ -7,6 +7,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -294,12 +297,31 @@ public class Workspace {
         }
     }
 
-    /** Schreibt eine Datei als UTF-8, fehlende Eltern-Verzeichnisse werden angelegt. */
+    /**
+     * Schreibt eine Datei als UTF-8, fehlende Eltern-Verzeichnisse werden angelegt.
+     * ATOMAR: Es wird zuerst in eine Temp-Datei im selben Verzeichnis geschrieben
+     * (Name: <datei>.tmp<nanoTime>), die dann per Files.move mit ATOMIC_MOVE ueber die
+     * Zieldatei bewegt wird (Fallback ohne ATOMIC_MOVE, wenn das Dateisystem es nicht
+     * unterstuetzt). Bei Abbruch/Crash bleibt also keine halbe Datei zurueck; die
+     * Temp-Datei wird im finally-Fall geloescht, falls sie noch existiert.
+     */
     public void writeFile(File f, String content) throws IOException {
         File parent = f.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+        File temp = new File(parent, f.getName() + ".tmp" + System.nanoTime());
+        try {
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                out.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+            }
+            try {
+                Files.move(temp.toPath(), f.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                // Dateisystem unterstuetzt kein ATOMIC_MOVE -> normaler Move reicht auch
+                Files.move(temp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            if (temp.exists() && !temp.delete()) temp.deleteOnExit();
         }
     }
 

@@ -1,7 +1,10 @@
 package com.fullaicontr;
 
 import android.app.AlertDialog;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -13,6 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
@@ -21,6 +25,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.annotation.NonNull;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +46,13 @@ public class FileExplorerActivity extends AppCompatActivity {
     private FileAdapter adapter;
     private final List<Entry> entries = new ArrayList<>();
     private final Set<File> expandedDirs = new HashSet<>();
+
+    /** SAF: "Exportieren" fragt den Ziel-Ort ab (Name vorbefüllt = aktives Projekt + ".zip"). */
+    private androidx.activity.result.ActivityResultLauncher<String> zipExportLauncher;
+    /** SAF: "Importieren" fragt die ZIP-Datei ab (auch x-zip-compressed + Wildcard). */
+    private androidx.activity.result.ActivityResultLauncher<String[]> zipImportLauncher;
+    /** Geöffneter InputStream der importierten ZIP – bleibt bis zur Namens-Bestätigung offen. */
+    private java.io.InputStream zipImportStream;
 
     /** Ein Eintrag der flachen Baum-Liste. */
     private static class Entry {
@@ -82,6 +95,12 @@ public class FileExplorerActivity extends AppCompatActivity {
         recycler.setAdapter(adapter);
 
         findViewById(R.id.fabNewFile).setOnClickListener(v -> showCreateDialog(true));
+
+        zipExportLauncher = registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"),
+                uri -> { if (uri != null) exportActiveTo(uri); });
+        zipImportLauncher = registerForActivityResult(new ActivityResultContracts.OpenDocument(),
+                uri -> { if (uri != null) askImportName(uri); });
+
         rebuild();
     }
 
@@ -92,6 +111,12 @@ public class FileExplorerActivity extends AppCompatActivity {
             getSupportActionBar().setSubtitle(proj == null
                     ? "Workspace (kein Projekt)"
                     : "📁 Projekt: " + proj + "  (Arbeits-Ordner)");
+    }
+
+    @Override
+    protected void onDestroy() {
+        closeZipImportStream();   // FIX (Review): SAF-Stream bei Zerstörung schließen (FD-Leak)
+        super.onDestroy();
     }
 
     @Override
@@ -155,18 +180,30 @@ public class FileExplorerActivity extends AppCompatActivity {
             lay.addView(empty);
         }
 
+        ScrollView sc = new ScrollView(this);
+        sc.addView(lay);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("🗂️ Projekte")
+                .setView(sc)
+                .setNegativeButton("Schließen", null)
+                .create();
+
         Button newBtn = new Button(this);
         newBtn.setText("➕ Neues Projekt");
         newBtn.setOnClickListener(v -> showNewProjectDialog());
         lay.addView(newBtn);
 
-        ScrollView sc = new ScrollView(this);
-        sc.addView(lay);
-        new AlertDialog.Builder(this)
-                .setTitle("🗂️ Projekte")
-                .setView(sc)
-                .setNegativeButton("Schließen", null)
-                .show();
+        Button exportBtn = new Button(this);
+        exportBtn.setText("📤 Projekt exportieren (ZIP)");
+        exportBtn.setOnClickListener(v -> { dlg.dismiss(); startZipExport(); });
+        lay.addView(exportBtn);
+
+        Button importBtn = new Button(this);
+        importBtn.setText("📥 Projekt importieren (ZIP)");
+        importBtn.setOnClickListener(v -> { dlg.dismiss(); startZipImport(); });
+        lay.addView(importBtn);
+
+        dlg.show();
     }
 
     private void showNewProjectDialog() {
@@ -220,6 +257,98 @@ public class FileExplorerActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
+    }
+
+    // =====================================================================================
+    // Projekt als ZIP exportieren / importieren (SAF – ProjectArchive, siehe DESIGN.md)
+    // =====================================================================================
+
+    private void startZipExport() {
+        String active = ws.getActiveProject();
+        if (active == null) { toast("Erst ein Projekt wählen"); return; }
+        zipExportLauncher.launch(active + ".zip");
+    }
+
+    /** Schreibt das aktive Projekt als ZIP in die gewählte SAF-Zieldatei. */
+    private void exportActiveTo(Uri uri) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) { toast("❌ Ziel nicht beschreibbar"); return; }
+            ProjectArchive.Stats s = ProjectArchive.exportZip(ws, out);
+            toast("✅ Export: " + s.summary());
+        } catch (Exception e) {
+            toast("❌ Export fehlgeschlagen: " + e.getMessage());
+        }
+    }
+
+    private void startZipImport() {
+        zipImportLauncher.launch(new String[]{"application/zip", "application/x-zip-compressed", "*/*"});
+    }
+
+    /** Stream öffnen und halten, dann Projektnamen abfragen (Vorbefüllung = Dateiname ohne .zip). */
+    private void askImportName(Uri uri) {
+        try { zipImportStream = getContentResolver().openInputStream(uri); }
+        catch (IOException e) { toast("❌ Öffnen fehlgeschlagen: " + e.getMessage()); return; }
+        if (zipImportStream == null) { toast("❌ Datei nicht lesbar"); return; }
+
+        String suggest = suggestNameFromUri(uri);
+        EditText input = new EditText(this);
+        input.setText(suggest);
+        input.setSelection(suggest.length());
+        new AlertDialog.Builder(this)
+                .setTitle("📥 Projekt importieren (ZIP)")
+                .setMessage("Projektname:\nDie ZIP-Struktur wird 1:1 ins neue Projekt übernommen.")
+                .setView(input)
+                .setPositiveButton("Importieren", (d, w) -> importFrom(uri, input.getText().toString()))
+                .setNegativeButton("Abbrechen", (d, w) -> closeZipImportStream())
+                .setOnCancelListener(d -> closeZipImportStream())
+                .show();
+    }
+
+    /** Importiert die gehaltene ZIP als neues Projekt; danach Projekt aktiv lassen + UI aktualisieren. */
+    private void importFrom(Uri uri, String name) {
+        try {
+            if (zipImportStream == null) zipImportStream = getContentResolver().openInputStream(uri);
+            ProjectArchive.Stats s = ProjectArchive.importZip(ws, zipImportStream, name);
+            closeZipImportStream();
+            prefs.setActiveProject(ws.getActiveProject());
+            updateSubtitle();
+            rebuild();
+            toast("✅ Import: " + s.summary());
+        } catch (IllegalStateException e) {
+            closeZipImportStream();
+            toast("❌ " + e.getMessage());
+        } catch (Exception e) {
+            closeZipImportStream();
+            toast("❌ Import fehlgeschlagen: " + e.getMessage());
+        }
+    }
+
+    private void closeZipImportStream() {
+        if (zipImportStream != null) {
+            try { zipImportStream.close(); } catch (IOException ignore) {}
+            zipImportStream = null;
+        }
+    }
+
+    /** Dateiname aus der SAF-Uri (DISPLAY_NAME, Fallback LastPathSegment), ohne ".zip", gesäubert. */
+    private String suggestNameFromUri(Uri uri) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) name = c.getString(idx);
+            }
+        } catch (Exception ignore) { }
+        if (name == null || name.trim().isEmpty()) {
+            String last = uri.getLastPathSegment();
+            name = last == null ? "Import" : last;
+        }
+        if (name.toLowerCase(Locale.ROOT).endsWith(".zip")) name = name.substring(0, name.length() - 4);
+        StringBuilder sb = new StringBuilder();
+        for (char ch : name.toCharArray())
+            if (Character.isLetterOrDigit(ch) || " _.-()".indexOf(ch) >= 0) sb.append(ch);
+        String cleaned = sb.toString().trim();
+        return cleaned.isEmpty() ? "Import" : cleaned;
     }
 
     // =====================================================================================

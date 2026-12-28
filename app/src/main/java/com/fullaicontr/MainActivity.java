@@ -17,6 +17,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.fullaicontr.tools.ToolCall;
+import com.fullaicontr.tools.ToolRegistry;
 import com.fullaicontr.tools.ToolResult;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -216,6 +217,9 @@ public class MainActivity extends AppCompatActivity {
             modelSpinner.setSelection(0);
             applyModel(currentModels.get(0));
         }
+
+        // Notification-Recht ab SDK 33 nötig, damit die Foreground-Notification des Agent-Laufs sichtbar ist
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
     }
 
     /** Umschaltbare Ansichten: Alle / Agent-Events / Subagenten / nur Antworten (DESIGN.md §12-Erweiterung). */
@@ -682,6 +686,16 @@ public class MainActivity extends AppCompatActivity {
         routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
         lay.addView(routeUnlimitedCheck);
 
+        CheckBox autoApproveCheck = new CheckBox(this);
+        autoApproveCheck.setText("🛡 Schreib-Operationen automatisch genehmigen (AUS = jeder write/edit/delete/task muss freigegeben werden)");
+        autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
+        lay.addView(autoApproveCheck);
+
+        CheckBox compressCheck = new CheckBox(this);
+        compressCheck.setText("🧠 Kontext-Kompression: älteren Verlauf automatisch zusammenfassen statt hart abzuschneiden");
+        compressCheck.setChecked(prefs.isContextCompression());
+        lay.addView(compressCheck);
+
         CheckBox cleanViewCheck = new CheckBox(this);
         cleanViewCheck.setText("🧹 Clean-Vordergrund: nur Frage/Antwort/Code/Dateien anzeigen – Agent-Events/Tool-Karten nur über die Ansicht-Buttons");
         cleanViewCheck.setChecked(prefs.isCleanView());
@@ -750,6 +764,8 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
                     prefs.setCleanView(cleanViewCheck.isChecked());
                     prefs.setShowOnlyTested(onlyTestedCheck.isChecked());
+                    prefs.setAgentAutoApprove(autoApproveCheck.isChecked());
+                    prefs.setContextCompression(compressCheck.isChecked());
                     prefs.setFontSize(sizeBar.getProgress() + 10);
                     chatAdapter.setFontSize(prefs.getFontSize());
                     prefs.setAutoDeleteDays(delBar.getProgress());
@@ -1274,6 +1290,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void stopProcessing() {
+        // FIX (Review): Stop-Pfad muss Service/WakeLock + Approval-Gate aufräumen –
+        // die Runner-Threads kehren bei Cancel mit return zurück (finishProcessingUI wird
+        // dann nicht erreicht) und die Notification/WakeLock würden sonst weiterlaufen.
+        AgentForegroundService.stop(this);
+        ToolRegistry.APPROVAL = null;
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
@@ -1301,6 +1322,9 @@ public class MainActivity extends AppCompatActivity {
         // Arbeits-Ordner = aktives Projekt (nur darin darf der Agent arbeiten); falls es geloescht wurde: abwählen
         try { ws.setActiveProject(prefs.getActiveProject()); }
         catch (Exception e) { ws.clearActiveProject(); prefs.setActiveProject(""); }
+        AgentForegroundService.start(this, userText);
+        // 🛡 Approval-Gate: nur aktiv, wenn Auto-Approve AUS (Cline-Stil: jede Schreib-Op bestätigen)
+        ToolRegistry.APPROVAL = prefs.isAgentAutoApprove() ? null : buildApprovalHandler();   // Foreground-Service + WakeLock: Lauf überlebt Hintergrund
         final AgentConfig cfg = AgentConfig.fromPrefs(prefs, null);
         final long start = System.currentTimeMillis();
 
@@ -1584,7 +1608,39 @@ public class MainActivity extends AppCompatActivity {
         autoSyncBackup();
     }
 
+    @Override
+    protected void onDestroy() {
+        AgentForegroundService.stop(this);   // falls Agent noch läuft: Notification + WakeLock sauber beenden
+        super.onDestroy();
+    }
+
+    /** 🛡 Approval-Handler: UI-Dialog pro Schreib-Operation; Worker-Thread blockiert (max. 90 s → ablehnen). */
+    private ApprovalHandler buildApprovalHandler() {
+        return (toolName, summary) -> {
+            final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            final boolean[] ok = {false};
+            runOnUiThread(() -> {
+                // FIX (Review): Dialog nur an lebender Activity zeigen (sonst BadTokenException-Crash)
+                if (isDestroyed() || isFinishing()) { latch.countDown(); return; }
+                try {
+                    new AlertDialog.Builder(this)
+                            .setTitle("🛡 Freigabe erforderlich")
+                            .setMessage("Der Agent möchte ausführen: " + toolName + "\n\n" + summary)
+                            .setPositiveButton("✅ Erlauben", (d, w) -> { ok[0] = true; latch.countDown(); })
+                            .setNegativeButton("❌ Ablehnen", (d, w) -> latch.countDown())
+                            .setOnCancelListener(d -> latch.countDown())
+                            .show();
+                } catch (Exception e) { latch.countDown(); }
+            });
+            try { latch.await(90, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            return ok[0];
+        };
+    }
+
     private void finishProcessingUI() {
+        AgentForegroundService.stop(this);
+        ToolRegistry.APPROVAL = null;   // Lauf fertig: Foreground-Notification + WakeLock beenden
         isProcessing.set(false);
         sendButton.setEnabled(true);
         stopButton.setEnabled(false);

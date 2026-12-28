@@ -1,6 +1,7 @@
 package com.fullaicontr.tools;
 
 import com.fullaicontr.AgentConfig;
+import com.fullaicontr.ApprovalHandler;
 import com.fullaicontr.Engine;
 import com.fullaicontr.ModelCatalog;
 import com.fullaicontr.Prefs;
@@ -10,7 +11,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Tool-Registry (DESIGN.md §5): Schemata im OpenAI-Format, protokollspezifisches Parsen der
@@ -21,6 +25,17 @@ public class ToolRegistry {
 
     public static final String TOOL_TASK = "task";
     public static final String TOOL_TREE = "get_workspace_tree";
+
+    /**
+     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file) und task
+     * müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
+     * null = Auto-Approve (Standard); die UI setzt den Handler je nach prefs.isAgentAutoApprove().
+     */
+    public static volatile ApprovalHandler APPROVAL;
+
+    /** Tools, die den Workspace verändern können (task indirekt via Subagent) → Approval-Gate. */
+    private static final Set<String> GATED_TOOLS =
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK));
 
     // =====================================================================================
     // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree
@@ -213,6 +228,11 @@ public class ToolRegistry {
                     return ToolResult.fail("Ungültige Tool-Argumente (kein JSON-Objekt): " + call.name);
                 }
             }
+            // Approval-Gate: schreibende Tools und task nur nach Nutzer-Freigabe ausführen
+            if (APPROVAL != null && GATED_TOOLS.contains(call.name)
+                    && !APPROVAL.approve(call.name, approvalSummary(call.name, args, call.argsJson))) {
+                return ToolResult.fail("Vom Nutzer abgelehnt: " + call.name);
+            }
             switch (call.name) {
                 case "list_files": return FileTools.listFiles(ws, args);
                 case "read_file": return FileTools.readFile(ws, args);
@@ -232,5 +252,35 @@ public class ToolRegistry {
         } catch (Exception e) {
             return ToolResult.fail(e.getMessage() != null ? e.getMessage() : e.toString());
         }
+    }
+
+    // =====================================================================================
+    // Approval-Gate: Zusammenfassung für den Bestätigungsdialog
+    // =====================================================================================
+
+    /** Menschenlesbare Kurzfassung des Calls (Pfad bzw. oldText→newText bzw. role+prompt). */
+    private static String approvalSummary(String name, JSONObject args, String argsJson) {
+        try {
+            switch (name) {
+                case "write_file":
+                case "delete_file":
+                    return "path=" + args.optString("path", "?");
+                case "edit_file":
+                    return "path=" + args.optString("path", "?")
+                            + " " + trunc(args.optString("oldText", ""), 40)
+                            + "→" + trunc(args.optString("newText", ""), 40);
+                case TOOL_TASK:
+                    return "role=" + args.optString("role", "?") + ": " + trunc(args.optString("prompt", ""), 60);
+                default:
+                    return trunc(argsJson == null ? "" : argsJson, 120);
+            }
+        } catch (Exception e) {
+            return trunc(argsJson == null ? "" : argsJson, 120);
+        }
+    }
+
+    private static String trunc(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 }

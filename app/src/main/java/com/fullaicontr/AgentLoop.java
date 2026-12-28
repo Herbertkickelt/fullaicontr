@@ -64,6 +64,14 @@ public class AgentLoop {
     /** Führt die Schleife synchron aus (Aufrufer startet den Thread). */
     public void run(List<ChatMessage> history, String userText) {
         CANCELLED = false;   // Stop-Flag beim Start zuruecksetzen
+        // Kontext-Kompression: ist der Verlauf länger als das Fenster, wird der ältere Teil
+        // still (ohne Listener-Aufrufe) zu einer Zusammenfassung verdichtet.
+        List<ChatMessage> effHistory = history;
+        if (prefs != null && prefs.isContextCompression() && history != null
+                && history.size() > Math.max(4, prefs.getHistoryWindow())) {
+            effHistory = ContextCompressor.compress(history, Math.max(4, prefs.getHistoryWindow()),
+                    joined -> summarizeWithEngine(joined));
+        }
         int toolCalls = 0;
         int iterations = 0;
         try {
@@ -72,15 +80,19 @@ public class AgentLoop {
             if (cfg != null && cfg.systemExtra != null && !cfg.systemExtra.trim().isEmpty()) sys += "\n\n" + cfg.systemExtra;
             sys += "\n\nWorkspace:\n" + (ws == null ? "" : ws.tree());
             messages.put(new JSONObject().put("role", "system").put("content", sys));
-            if (history != null) {
-                for (ChatMessage m : history) {
+            if (effHistory != null) {
+                for (ChatMessage m : effHistory) {
                     if (m == null || m.text == null || m.isError) continue;
                     if (m.type == ChatMessage.TYPE_USER) {
                         messages.put(new JSONObject().put("role", "user").put("content", m.text));
                     } else if (m.type == ChatMessage.TYPE_ASSISTANT) {
                         messages.put(new JSONObject().put("role", "assistant").put("content", m.text));
+                    } else if (ContextCompressor.isSummary(m)) {
+                        // Zusammenfassung als system-Rolle aufnehmen: die anthropic/gemini-
+                        // Body-Builder bündeln das ins "system"-Feld bzw. system_instruction.
+                        messages.put(new JSONObject().put("role", "system").put("content", m.text));
                     }
-                    // TYPE_SYSTEM steckt schon im Systemprompt, TYPE_TOOL gehört nicht in den Verlauf
+                    // sonstiges TYPE_SYSTEM steckt schon im Systemprompt, TYPE_TOOL gehört nicht in den Verlauf
                 }
             }
             messages.put(new JSONObject().put("role", "user").put("content", userText == null ? "" : userText));
@@ -117,6 +129,28 @@ public class AgentLoop {
                     toolCalls, iterations);
         } catch (Exception e) {
             listener.onError(e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+    }
+
+    /**
+     * Stille Kontext-Kompression: den älteren Verlauf vom Modell zusammenfassen lassen
+     * (keine Listener-Aufrufe, kein CANCELLED-Handling). Liefert null bei Fehler, leerem
+     * oder fehlendem Text – ContextCompressor nutzt dann seinen Fallback-Text.
+     */
+    private String summarizeWithEngine(String joined) {
+        try {
+            JSONArray messages = new JSONArray();
+            messages.put(new JSONObject().put("role", "user").put("content",
+                    "Fasse den bisherigen Gesprächsverlauf für einen Coding-Agenten zusammen: "
+                    + "getroffene Entscheidungen, geänderte/erstellte Dateien (Pfade!), offene Punkte. "
+                    + "Maximal 200 Wörter, Stichpunkte.\n\n" + joined));
+            JSONObject resp = engine.call(messages, null);
+            if (resp == null || resp.has("_error")) return null;
+            String text = SubagentManager.extractFinalText(engine.protocol(), resp);
+            if (text == null || text.trim().isEmpty()) return null;
+            return text;
+        } catch (Exception e) {
+            return null;
         }
     }
 

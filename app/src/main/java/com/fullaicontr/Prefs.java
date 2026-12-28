@@ -54,6 +54,10 @@ public class Prefs {
     public void setFallbackEnabled(boolean v) { sp.edit().putBoolean("fallback_enabled", v).apply(); }
     public int getHistoryWindow() { return sp.getInt("history_window", 8); }
     public void setHistoryWindow(int v) { sp.edit().putInt("history_window", v).apply(); }
+
+    /** Kontext-Kompression: älteren Verlauf automatisch zusammenfassen statt hart abzuschneiden (default true). */
+    public boolean isContextCompression() { return sp.getBoolean("context_compression", true); }
+    public void setContextCompression(boolean v) { sp.edit().putBoolean("context_compression", v).apply(); }
     public String getSystemPrompt() { return sp.getString("system_prompt", "Du bist ein hilfreicher KI-Assistent."); }
     public void setSystemPrompt(String v) { sp.edit().putString("system_prompt", v).apply(); }
     public boolean getAutoScroll() { return sp.getBoolean("auto_scroll", true); }

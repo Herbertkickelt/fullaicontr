@@ -5,10 +5,12 @@ import com.fullaicontr.tools.ToolRegistry;
 import com.fullaicontr.tools.ToolResult;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.*;
 
@@ -22,7 +24,93 @@ public class ToolRegistryTest {
 
     @Before
     public void setUp() throws Exception {
+        ToolRegistry.APPROVAL = null; // statisches Feld: sonst beeinflussen sich Tests gegenseitig
         ws = new Workspace(tmp.getRoot());
+    }
+
+    @After
+    public void tearDown() {
+        ToolRegistry.APPROVAL = null; // statisches Feld immer zurücksetzen
+    }
+
+    // ---------- Approval-Gate ----------
+
+    /** Engine mit Aufruf-Zähler, um zu prüfen, dass task beim Reject NICHT ausgeführt wird. */
+    private static class CountingEngine implements Engine {
+        int calls = 0;
+
+        @Override public JSONObject call(JSONArray messages, JSONArray tools) {
+            calls++;
+            return new JSONObject();
+        }
+
+        @Override public String protocol() { return "openai"; }
+    }
+
+    @Test
+    public void approvalRejectBlocksWriteFile() throws Exception {
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "write_file",
+                new JSONObject().put("path", "d.txt").put("content", "hi").toString()),
+                ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("abgelehnt"));
+        assertFalse("Datei darf bei Ablehnung nicht entstehen", ws.resolve("d.txt").exists());
+    }
+
+    @Test
+    public void approvalAcceptAllowsWriteFile() throws Exception {
+        ToolRegistry.APPROVAL = (toolName, summary) -> true;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "write_file",
+                new JSONObject().put("path", "d.txt").put("content", "hi").toString()),
+                ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertTrue(ws.resolve("d.txt").isFile());
+    }
+
+    @Test
+    public void approvalAppliesToEditAndDelete() throws Exception {
+        ws.writeFile(ws.resolve("e.txt"), "Alpha Beta");
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+
+        ToolResult edit = ToolRegistry.execute(new ToolCall("c1", "edit_file",
+                new JSONObject().put("path", "e.txt").put("oldText", "Alpha").put("newText", "Gamma").toString()),
+                ws, null, null, null, null);
+        assertFalse(edit.success);
+        assertTrue(edit.output, edit.output.contains("abgelehnt"));
+        assertEquals("Datei muss unverändert bleiben", "Alpha Beta", ws.readFile(ws.resolve("e.txt")));
+
+        ToolResult del = ToolRegistry.execute(new ToolCall("c2", "delete_file",
+                new JSONObject().put("path", "e.txt").toString()), ws, null, null, null, null);
+        assertFalse(del.success);
+        assertTrue(del.output, del.output.contains("abgelehnt"));
+        assertTrue("Datei muss bei Ablehnung erhalten bleiben", ws.resolve("e.txt").exists());
+    }
+
+    @Test
+    public void approvalSummaryContainsPath() throws Exception {
+        final List<String> seen = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(toolName + "|" + summary); return true; };
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "write_file",
+                new JSONObject().put("path", "gui/Main.java").put("content", "x").toString()),
+                ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertEquals(1, seen.size());
+        assertTrue(seen.get(0), seen.get(0).startsWith("write_file|"));
+        assertTrue(seen.get(0), seen.get(0).contains("path="));
+        assertTrue(seen.get(0), seen.get(0).contains("Main.java"));
+    }
+
+    @Test
+    public void approvalTaskGate() throws Exception {
+        CountingEngine engine = new CountingEngine();
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", ToolRegistry.TOOL_TASK,
+                new JSONObject().put("role", "coder").put("prompt", "schreibe eine Datei").toString()),
+                ws, engine, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("abgelehnt"));
+        assertEquals("Engine darf bei Ablehnung nicht aufgerufen werden", 0, engine.calls);
     }
 
     // ---------- openai ----------
