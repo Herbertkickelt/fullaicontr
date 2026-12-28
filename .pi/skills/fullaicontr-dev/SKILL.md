@@ -1,13 +1,13 @@
 ---
-name: ghostmax-dev
-description: GhostMax Android app development guide - architecture, protocols, data flow, build/test/CI commands, release checklist, and where each class lives. Use for any coding work in this repository.
+name: FullAiContr-dev
+description: FullAiContr Android app development guide - architecture, protocols, data flow, build/test/CI commands, release checklist, and where each class lives. Use for any coding work in this repository.
 ---
 
-# GhostMax Development Guide
+# FullAiContr Development Guide
 
 ## Stack
 
-Android-App (Java 8 syntax level), Single-Module `:app`, Package `com.ghostmax`, compileSdk 34, minSdk 26. Dependencies: OkHttp 4.12 (HTTP/SSE), Material 1.11, RecyclerView, AppCompat, security-crypto 1.1.0-alpha06 (EncryptedSharedPreferences). Tests: JUnit 4 + echte org.json. Gradle 8.6 über Wrapper (`sh gradlew`).
+Android-App (Java 8 syntax level), Single-Module `:app`, Package `com.fullaicontr`, compileSdk 34, minSdk 26. Dependencies: OkHttp 4.12 (HTTP/SSE), Material 1.11, RecyclerView, AppCompat, security-crypto 1.1.0-alpha06 (EncryptedSharedPreferences). Tests: JUnit 4 + echte org.json. Gradle 8.6 über Wrapper (`sh gradlew`).
 
 ## Befehle
 
@@ -64,8 +64,8 @@ Push auf alle Branches + PRs auf main + workflow_dispatch. Ablauf: verify_catalo
 
 ## Sub-Agenten (agentScope "both")
 
-`ghostmax-tester` (Tests), `ghostmax-builder` (Builds/CI), `catalog-verifier` (Katalog) — Details in `AGENTS.md`. Workflows: `/build`, `/test`, `/verify-catalog`, `/release-prep`.
+`fullaicontr-tester` (Tests), `fullaicontr-builder` (Builds/CI), `catalog-verifier` (Katalog) — Details in `AGENTS.md`. Workflows: `/build`, `/test`, `/verify-catalog`, `/release-prep`.
 
 ## Known Clutter (nicht erweitern)
 
-`d.sg`, `ghostmax_final*.sh`, `fix_cryptohelper.sh`, `move_apk.sh`, `build.log`, `-`, `app/build.gradle.bak` — Altbestand; `app/build/`-Outputs niemals committen.
+`d.sg`, `FullAiContr_final*.sh`, `fix_cryptohelper.sh`, `move_apk.sh`, `build.log`, `-`, `app/build.gradle.bak` — Altbestand; `app/build/`-Outputs niemals committen.

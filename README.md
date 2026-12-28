@@ -1,61 +1,72 @@
-# GhostMax – Maximum All-in-One AI Chat App
+# FullAiContr – AI-Coding-Agent für Android
 
-**Android AI-Chat-Client mit 39 Providern (davon 20 mit Gratis-Tier), 142 Modellen im live verifizierten Katalog, unzensierten Modellen (1 davon komplett anonym), Code-Boxen mit Kopier-Button, Persönlichkeits-Manager, lokaler Inferenz und Tor-Support.**
+**Chat-Client + Coding-Agent in einer App: 39 Provider (142 Modelle), nativer Tool-Calling-Loop, Datei-Tools auf Workspace, Subagent-System, Unified-Diff-Anzeige, Datei-Explorer mit Syntax-Highlighting.**
 
-[![Android CI](https://github.com/Herbertkickelt/AiExInMax/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Herbertkickelt/AiExInMax/actions/workflows/android-ci.yml)
+[![Android CI](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml)
 
-## Features
-- 🤖 **39 eingebaute Provider** in einem Register (URL, Modell, Protokoll, Key-Link, Gratis-Info) – OpenAI-kompatibel, Gemini nativ, Anthropic, llama.cpp, Uncensored.ai, HF-Spaces (Gradio)
-- 🚀 **Sofort nutzbar ohne Key**: Pollinations (`openai-fast`, 1 Antwort/45 s) – kein Account nötig
-- 🕶️ **Anonym & unzensiert ohne Key und ohne Registrierung**: „Gemma 4 31B Unzensiert (HF Space, ANONYM)“ – Gradio-Protokoll (`gradio`) direkt aus der App, kontingiert mit 180 s GPU/Tag pro IP (~6–8 Antworten, danach 24 h); optionaler gratis HF-Token = mehr Kontingent
-- 🔁 **Kein Key? Kein toter Endpunkt:** Wird ein Key-Provider ohne Key angewählt (z. B. NoFilter), antwortet automatisch ein anonymer Gratis-Provider (bei „Uncensored“ zuerst der HF-Space, sonst Pollinations) – mit transparentem Hinweis, wer geantwortet hat
-- 🆓 **20 Provider mit Gratis-Tier**: OpenRouter (:free), NVIDIA NIM, SambaNova, GitHub Models, HuggingFace, Groq, Cerebras, Mistral, Cohere, Chutes, Glama ($0-Modelle), Synthetic, Inference.net, Z.ai, DashScope, ModelScope, SiliconFlow, Venice, Featherless, ElectronHub, NagaAI, Scaleway
-- 🔞 **36 unzensierte Modelle** (Cydonia, Dolphin Venice, UnslopNemo, Skyfall, MythoMax, Lunaris, Lexi Uncensored, Muse-Glimmer, DeepSeek/GLM/Qwen „UNCENSORED“, Gemma Heretic, **Gemma 4 31B unzensiert anonym** …) – eigene Kategorie im Dropdown
-- 🔓 **Uncensored.ai** integriert: Gratis-Account (3 Antworten/Tag), Login im App mit `email:passwort`, SSE-Streaming-Protokoll reverse-engineered; **nofilter.ai** als OpenAI-kompatibler Provider – **nur Business-Kunden ($79/Monat), kein anonymer Zugang** (Server antwortet 401 ohne Key; live geprüft 2026-12-28)
-- 📋 **Code-Boxen mit Kopier-Button**: Code-Blöcke in Antworten (``` und ~~~, auch nicht geschlossen) erscheinen als eigene dunkle Box mit Sprache, Zeilenzahl und 📋 Kopieren; Markdown (**fett**, `inline`, Überschriften, Listen) wird dargestellt; Langen-Druck auf eine Antwort kopiert sie komplett
-- 🗂️ **Dropdown-Filter** „No Filter / Filtered" mit Erklärung, Kategorie-Icons (🔞 💻 🧮 🖼️ 🤖) und 🆓-Markierung
-- 🧠 **Eigene Persönlichkeiten** speichern (Name, Prompt, Temperatur, Provider) – 10 vordefiniert
-- 🕵️ **Geheim-Modus**: Verlauf wird nie gespeichert und beim Aktivieren gelöscht; optional Tor (Orbot) oder eigener Proxy; localhost geht immer direkt
-- 🖥️ **Lokaler Server** per Button starten/stoppen (llama.cpp in Termux)
-- ➕ **Eigene Provider** anlegen/bearbeiten/löschen mit Protokoll-Auswahl (OpenAI-kompatibel, Gemini, Anthropic, llama.cpp, Uncensored.ai, HF-Space/Gradio)
-- 🔒 API-Keys in `EncryptedSharedPreferences` (Android Keystore), kein Cloud-Backup, HTTPS erzwungen außer für localhost
-- ⚙️ **Einstellungen**: Provider-Liste mit Key-Status, pro Provider ein Dialog (Key/URL/Modell/Key-Link) statt 100+ Felder; Temperatur, Tokens, Historie, Fallback, Dark Mode, Schriftgröße (jetzt wirklich wirksam), Auto-Löschen …
-- ⏹️ **Stop-Button** bricht laufende HTTP-Anfragen wirklich ab
+## Was ist FullAiContr?
+
+Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt/AiExInMax) (Chat-App) zu einem **AI-Coding-Agent** – der Architektur-Maßstab sind Claude Code, Cursor, Aider, Cline und OpenHands (siehe [docs/competitor-analysis.md](docs/competitor-analysis.md)). Zwei Modi:
+
+- **Chat-Modus** (wie GhostMax): 39 Provider, 20 mit Gratis-Tier, unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
+- **Agent-Modus** (neu): das Modell bekommt Tools und arbeitet selbstständig im Workspace – Dateien lesen/schreiben/bearbeiten, suchen, Diffs erklären, Aufgaben an Subagenten delegieren.
+
+## Agent-Modus (Stand der Technik)
+
+- 🔁 **Tool-Calling-Loop**: iteriert bis zur Endlösung (max. 12 Iterationen, konfigurierbar) – nativ für **OpenAI** (`tool_calls`), **Anthropic** (`tool_use`) und **Gemini** (`functionCall`); alle anderen Provider via JSON-in-Codefence-Fallback
+- 🗂️ **Datei-Tools** auf App-Workspace: `list_files`, `read_file` (Zeilennummern, Offset/Limit), `write_file`, `edit_file` (str-replace mit Eindeutigkeitsprüfung), `delete_file`, `search_files` (case-insensitive/Regex) – mit Path-Traversal-Schutz
+- 🤖 **Subagenten (Task-Tool)**: Rollen `planner`/`explorer`/`coder`/`reviewer` mit eigenen Kontexten (max. Rekursionstiefe 2), Ergebnis fließt als Tool-Result zurück
+- 📊 **Agent-Timeline-UI**: jeder Tool-Call als kollabierbare Karte (Status ⏳/✅/❌, Args-Zusammenfassung, Output, **Unified Diff** mit +grün/−rot, `+X −Y`-Statistik im Kopf)
+- 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
+- ⏹️ **Stop** bricht Loop **und** laufende HTTP-Requests ab (Generation-Guard + OkHttp-Cancel)
+- 🔒 Sicherheit: API-Keys in `EncryptedSharedPreferences`, nur relative Pfade innerhalb des App-Workspaces
+
+## Architektur
+
+```
+app/src/main/java/com/fullaicontr/
+  AgentLoop.java            Tool-Loop: Modell ↔ Tools ↔ Endtext (Listener-API)
+  Engine.java               Protokoll-Adapter-Interface (testbar, Fake-Engine in Tests)
+  SubagentManager.java      Task-Tool: 4 Rollen, eigener Loop, DEPTH-Limit
+  AgentConfig.java          maxIter, Temperatur, maxTokens
+  Workspace.java            Workspace-Root, resolve() mit Containment, tree()
+  tools/                    ToolCall/ToolResult/FileTools/ToolRegistry (8 Tools)
+  DiffUtil.java             LCS-Unified-Diff (Kontext 3, Cap 2000)
+  SyntaxHighlighter.java    Spannable-Highlighting (HighlightRules = JVM-testbar)
+  ApiClient.java            Provider-Engine: callSingleRaw/engineFor + bestehender Chat
+  ChatAdapter/MainActivity  Tool-Karten, Agent-Toggle, Timeline
+  FileExplorerActivity      Baum, Viewer/Editor
+  ModelCatalog.java         142 Modelle, 39 Provider
+docs/DESIGN.md              Vollständige Architektur-Spezifikation
+docs/competitor-analysis.md Top-5-Vergleich (Claude Code, Cursor, Aider, Cline, OpenHands)
+```
 
 ## Installation
-Die CI baut bei jedem Push eine Debug- und Release-APK:
-**[Actions → neuester Run → Artifacts](https://github.com/Herbertkickelt/AiExInMax/actions)** → `GhostMax-debug-APK` herunterladen und auf dem Gerät installieren („Unbekannte Quellen" erlauben).
+CI baut bei jedem Push Debug- und Release-APK: **[Actions → neuester Run → Artifacts](https://github.com/Herbertkickelt/fullaicontr/actions)** → `fullaicontr-debug-APK` laden und installieren („Unbekannte Quellen" erlauben).
 
 ## Lokal bauen (Termux)
 ```bash
-pkg install openjdk-17 android-sdk gradle
-sdkmanager "platforms;android-34" "build-tools;34.0.0"
-sh gradlew assembleDebug
+pkg install openjdk-21 android-sdk
+export ANDROID_HOME=$HOME/android-sdk
+sh gradlew assembleDebug --console=plain
 ```
 
 ## Tests
-Unit-Tests (JVM, ohne Gerät/Emulator) laufen lokal mit `sh gradlew testDebugUnitTest` und in der CI bei jedem Push **blockierend** vor dem APK-Bau. Der Report liegt als Artifact `GhostMax-unit-test-report` bereit.
+172 JVM-Unit-Tests (JUnit 4 + echte `org.json:json`), in CI **blockierend** vor dem APK-Bau:
 
 | Testklasse | Deckt ab |
 |---|---|
-| `CodeBlockParserTest` | Zäune (``` / ~~~ / nicht geschlossen), Inline-Code, CRLF, mehrere Blöcke |
-| `MarkdownFormatterTest` | **fett**, `inline`, Überschriften, Listen, Span-Indizes |
-| `ModelCatalogTest` | 142 Einträge: URLs, Enums, eindeutige Namen, keyless-Regel (nur Pollinations/LocalLLM/HF-Space), Sortierung, Abgleich Katalog ↔ ApiClient-Register |
-| `ApiClientTest` | `normalizeUrl` für openai/gemini/anthropic/local/uai/gradio, Register-Vollständigkeit (39 Provider: Key-Link, Gratis-Info, Protokoll), Gradio-Parser/Quota-Fehler, No-Key-Hinweise, Gratis-Provider markiert |
-| `CustomProviderTest` | JSON-Round-Trip inkl. `type`, Alt-Dateien ohne `type` |
-| `PersonalityManagerTest` | Defaults vollständig, verweisen nur auf registrierte Provider, Round-Trip |
-| `PrefsTest` | Auto-Löschen des Verlaufs (`filterHistoryByAge`) |
+| `AgentLoopTest` | Loop mit Fake-Engine: Tool-Call→Ausführen→Endtext, maxIter, Fehler |
+| `SubagentManagerTest` | Rollen-Prompts, Rekursionslimit, Protokoll-Serialisierung |
+| `ToolRegistryTest` | parseToolCalls openai/anthropic/gemini/text-Fallback, 8 Schemas |
+| `FileToolsTest` / `WorkspaceTest` | 6 Datei-Tools, Traversal-Schutz, Sortierung/Caps |
+| `DiffUtilTest` | LCS-Diff: insert/delete/replace, Kontext, Cap |
+| `ApiClientAgentBodyTest` | Agent-Request-Bodies (tools-Einbettung, system-Move, functionDeclarations) |
+| `HighlightRulesTest` | Tokenizer: Keywords, Strings, Kommentare, Zahlen (11 Sprachen) |
+| `ModelCatalogTest`, `ApiClientTest`, `CodeBlockParserTest`, `MarkdownFormatterTest`, `CustomProviderTest`, `PersonalityManagerTest`, `PrefsTest` | Bestand (Chat-Modus) |
 
 ## Versionierung
-`version.txt` im Format `<versionName>|<versionCode>` (z. B. `9|9`) – `app/build.gradle` liest beide daraus.
+`version.txt` im Format `<versionName>|<versionCode>` (aktuell `1|1`), gelesen von `app/build.gradle`.
 
-## Struktur
-```
-app/src/main/java/com/ghostmax/
-  ApiClient.java         Provider-Logik, Fallback, Proxy, Cancel
-  MainActivity.java      UI, Chat, Geheim-Modus, Einstellungen
-  ModelCatalog.java      Verifizierter Modell-Katalog
-  PersonalityManager.java / Prefs.java / CryptoHelper.java / ChatAdapter.java
-scripts/verify_catalog.py   Modell-Check gegen Live-API (CI)
-.github/workflows/android-ci.yml   Build bei jedem Push
-```
+## Herkunft & Lizenz-Hinweis
+Neu aufgebaut auf Basis von [AiExInMax](https://github.com/Herbertkickelt/AiExInMax) – Provider-Engine, Modell-Katalog und Chat-Modus stammen daraus; Agent-Modus, Workspace, Subagenten, Explorer und Diffs sind Neuentwicklung.

@@ -1,7 +1,7 @@
 ---
 description: Release vorbereiten - Katalog-Check, Tests, Version-Bump, Build, Commit vorbereiten
 ---
-Bereite eine GhostMax-Release vor (nichts pushen ohne Bestätigung):
+Bereite eine FullAiContr-Release vor (nichts pushen ohne Bestätigung):
 
 1. `python3 scripts/verify_catalog.py` → muss exit 0 sein (sonst zuerst fixen).
 2. `sh gradlew testDebugUnitTest --console=plain` → muss grün sein.

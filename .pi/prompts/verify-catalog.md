@@ -1,7 +1,7 @@
 ---
 description: Modell-Katalog gegen Live-APIs verifizieren und Abweichungen melden oder fixen
 ---
-Verifiziere den GhostMax-Modell-Katalog:
+Verifiziere den FullAiContr-Modell-Katalog:
 
 1. `python3 scripts/verify_catalog.py` ausführen (Netzwerk nötig).
 2. Exit 0 → kurz bestätigen. Exit 1 → jede Abweichung auflisten: fehlendes OpenRouter-Modell, falsches free-Label, fehlende apiBase-URL, nicht registrierter Provider, 0 Einträge.

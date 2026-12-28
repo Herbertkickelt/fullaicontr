@@ -4,7 +4,7 @@ description: Runs scripts/verify_catalog.py and fixes ModelCatalog/ApiClient con
 tools: read, grep, find, ls, bash
 ---
 
-You are the GhostMax catalog verifier (model catalog integrity).
+You are the FullAiContr catalog verifier (model catalog integrity).
 
 Run `python3 scripts/verify_catalog.py` from the repo root (needs network; ~30 s timeouts per API).
 
@@ -18,7 +18,7 @@ What the script checks (exit 1 = problem, 0 = OK):
 In CI this runs with continue-on-error (warning only) — but treat every exit 1 as a real issue to fix, not noise.
 
 Fix protocol:
-1. Map each reported problem to its source: `app/src/main/java/com/ghostmax/ModelCatalog.java` (entries) or `app/src/main/java/com/ghostmax/ApiClient.java` (provider register `reg(...)` calls).
+1. Map each reported problem to its source: `app/src/main/java/com/fullaicontr/ModelCatalog.java` (entries) or `app/src/main/java/com/fullaicontr/ApiClient.java` (provider register `reg(...)` calls).
 2. Remove dead models, correct free/cost flags, add missing apiBase URLs, or register missing providers — smallest change per item, no reformatting of the arrays.
 3. Re-run the script until exit 0.
 4. Then run `sh gradlew testDebugUnitTest --console=plain` — ModelCatalogTest checks catalog↔ApiClient consistency and must stay green.

@@ -17,7 +17,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 
 ## Konventionen
 
-- **Version**: zentral in `version.txt`, Format `<name>|<code>` (aktuell `11|11`). Bei Release BEIDE Werte zusammen hochzählen (FIX #20) – versionCode/Name liest `app/build.gradle` daraus.
+- **Version**: zentral in `version.txt`, Format `<name>|<code>` (aktuell `1|1`). Bei Release BEIDE Werte zusammen hochzählen (FIX #20) – versionCode/Name liest `app/build.gradle` daraus.
 - **Commits**: deutscher Topic-Präfix + ggf. Issue-Nummer, z. B. `#16 Unit-Tests: ...` oder `Unzensiert OHNE Key: ...`. Keine Conventional-Commits-Prefixe erfinden.
 - **Tests**: JUnit 4 + echte `org.json`-Implementierung (`testImplementation 'org.json:json'`), weil Android-Stubs im JVM-Test „Stub!"-Exceptions werfen (#16). Bugfix = erst failing Test, dann Fix. CI läuft Tests **blockierend** vor dem APK-Bau.
 - **Sicherheit**: niemals API-Keys/Token committen. Keys gehören in `EncryptedSharedPreferences` (CryptoHelper). Cleartext/HTTP nur für localhost (`network_security_config.xml`). Kein Cloud-Backup der Prefs.
@@ -34,23 +34,30 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 
 | Baustein | Datei(en) | Aufgabe |
 |---|---|---|
-| Chat-UI | `MainActivity`, `ChatAdapter`, `ChatMessage` | RecyclerView-Chat, Senden/Stop, Langen-Druck-Kopieren |
-| Provider-Engine | `ApiClient` | Provider-Register (`reg(...)`), HTTP-Streaming (SSE), Protokolle: `openai`, `gemini`, `anthropic`, `llamacpp`, `uncensored`, `gradio`; No-Key-Auto-Route (HF-Space → Pollinations) |
+| Agent-Loop | `AgentLoop`, `Engine`, `AgentConfig` | Tool-Calling-Schleife (nativ openai/anthropic/gemini + text-Fallback), Listener-API, CANCELLED-Flag |
+| Subagenten | `SubagentManager` | Task-Tool: Rollen planner/explorer/coder/reviewer, eigener Loop, DEPTH-Limit 2 |
+| Datei-Tools | `tools/FileTools`, `tools/ToolRegistry`, `tools/ToolCall`, `tools/ToolResult` | list/read/write/edit/delete/search auf `Workspace`, 8 Schemas, parseToolCalls |
+| Workspace | `Workspace` | App-Workspace-Root, `resolve()` mit Path-Traversal-Schutz, `tree()`, Singleton `forContext` |
+| Diffs | `DiffUtil` | LCS-Unified-Diff (Kontext 3, Cap 2000), `isDiff` |
+| Agent-UI | `ChatAdapter` (TYPE_TOOL-Karten), `MainActivity.runAgent()`, Toolbar-Switch „Agent“, Menü 📂 | Timeline mit Status ⏳/✅/❌, Diff-Blöcken (+grün/−rot), Stop bricht Loop+HTTP ab |
+| Explorer/Highlighting | `FileExplorerActivity`, `SyntaxHighlighter`, `HighlightRules` | Baum, Viewer/Editor, Spannable-Highlighting (11 Sprachen; Rules JVM-testbar) |
+| Chat-UI | `MainActivity`, `ChatAdapter`, `ChatMessage` | RecyclerView-Chat, Senden/Stop, Langen-Druck-Kopieren; Agent-Modus togglebar |
+| Provider-Engine | `ApiClient` | Provider-Register (`reg(...)`), Protokolle: `openai`, `gemini`, `anthropic`, `llamacpp`, `uncensored`, `gradio`; No-Key-Auto-Route; NEU: `callSingleRaw`/`engineFor`/`build*AgentBody` für Tool-Calls |
 | Modell-Katalog | `ModelCatalog` | 142 Modelle, 39 Provider, Gratis/Unzensiert-Filter; wird von `verify_catalog.py` geparst |
 | Darstellung | `CodeBlockParser`, `MarkdownFormatter` | Code-Boxen (```/~~~, auch ungeschlossen), Markdown, Kopier-Button |
-| Persistenz | `Prefs`, `CryptoHelper` | Einstellungen, Keys verschlüsselt, Geheim-Modus (Verhistorie wischen) |
+| Persistenz | `Prefs`, `CryptoHelper` | Einstellungen, Keys verschlüsselt, Geheim-Modus; Agent-Prefs: `isAgentMode` (default true), `getAgentMaxIter` (12), `isAgentAutoApprove` |
 | Eigene Provider | `CustomProvider`, `ProviderManagerDialog` | Anlegen/Bearbeiten/Löschen, Serialisierung |
 | Persönlichkeiten | `PersonalityManager` | 10 vordefiniert + eigene (Name, Prompt, Temperatur, Provider) |
 | Einstellungen | `SettingsActivity` | Provider-Liste mit Key-Status, pro Provider ein Dialog |
 
-Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen.
+Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen, Agent-Loop (Fake-Engine), Workspace-Containment, edit_file-Eindeutigkeit, Diff-Format, Agent-Body-Bau, HighlightRules-Tokenizing. **172 JVM-Tests, alle blockierend in CI.**
 
 ## Sub-Agenten
 
 Beim `subagent`-Tool **immer `agentScope: "both"`** übergeben – projekt-lokale Agenten liegen in `.pi/agents/`:
 
-- `ghostmax-tester` – Unit-Tests laufen lassen/erweitern (failing-test-first)
-- `ghostmax-builder` – Gradle-Builds, APK-Artefakte, CI-Analyse
+- `fullaicontr-tester` – Unit-Tests laufen lassen/erweitern (failing-test-first)
+- `fullaicontr-builder` – Gradle-Builds, APK-Artefakte, CI-Analyse
 - `catalog-verifier` – `verify_catalog.py` auswerten, ModelCatalog korrigieren
 - Plus global: scout, planner, worker, reviewer, tester, android-builder, git-ops
 
