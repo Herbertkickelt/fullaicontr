@@ -236,14 +236,17 @@ public class MainActivity extends AppCompatActivity {
 
         // FIX #15: Enter sendet weiterhin, aber mehrzeilige Eingabe ist jetzt moeglich.
         // Shift+Enter (Hardware-Tastatur) oder Strg+Enter fuegt einen Zeilenumbruch ein.
+        // Einstellbar (send_on_enter, default an): aus = Enter fuegt nur einen Zeilenumbruch ein.
         inputText.setOnKeyListener((v, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
                 boolean shift = event.isShiftPressed() || event.isCtrlPressed() || event.isAltPressed();
-                if (!shift && event.getRepeatCount() == 0) { sendMessage(); return true; }
+                if (!shift && event.getRepeatCount() == 0 && prefs.isSendOnEnter()) { sendMessage(); return true; }
             }
-            return false;
+            return false;   // ohne sendOnEnter: Standard-Verhalten (Zeilenumbruch im EditText)
         });
-        inputText.setHint("Nachricht …  (Shift+Enter = neue Zeile)");
+        inputText.setHint(prefs.isSendOnEnter()
+                ? "Nachricht …  (Shift+Enter = neue Zeile)"
+                : "Nachricht …  (Enter = neue Zeile)");
         // Long-Press auf Senden = Zeilenumbruch einfuegen (fuer Software-Tastaturen ohne Shift)
         sendButton.setOnLongClickListener(v -> {
             inputText.getText().append("\n");
@@ -699,6 +702,10 @@ public class MainActivity extends AppCompatActivity {
         streamingCheck.setText("Streaming: Antwort wächst live mit (nur OpenAI-kompatible Provider)");
         streamingCheck.setChecked(prefs.isStreaming());
         c4.addView(streamingCheck);
+        CheckBox sendEnterCheck = new CheckBox(this);
+        sendEnterCheck.setText("Enter sendet (AUS = Enter = neue Zeile)");
+        sendEnterCheck.setChecked(prefs.isSendOnEnter());
+        c4.addView(sendEnterCheck);
 
         // ============ Karte 5: Modellverhalten & Darstellung ============
         LinearLayout c5 = card(lay, "Modellverhalten & Darstellung",
@@ -788,6 +795,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setIpAutoRotate(ipRotateCheck.isChecked());
                     prefs.setRotateProxies(ipProxiesInput.getText().toString());
                     prefs.setStreaming(streamingCheck.isChecked());
+                    prefs.setSendOnEnter(sendEnterCheck.isChecked());
                     if (darkCheck.isChecked()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
                     else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
                     refreshModels(currentFilter());
@@ -1581,6 +1589,10 @@ public class MainActivity extends AppCompatActivity {
                                 p -> !ApiClient.keyFor(p, prefs).isEmpty()))
                     : new ArrayList<>(Collections.singletonList(currentEntry));
             if (cands.isEmpty()) cands = new ArrayList<>(Collections.singletonList(currentEntry));   // kein Kandidat: Nutzer-Wahl (auch null-Wert erträglich)
+            // ROADMAP K5: Qualitäts-informiertes Routing – sobald Daumen-Bewertungen vorliegen,
+            // Provider mit Score (👍 minus 👎) vorne; Metrik-Kette: Score desc, dann Original-Reihenfolge.
+            java.util.Map<String, Integer> qScores = new QualityTracker(prefs.getQualityState()).scores();
+            if (!qScores.isEmpty()) cands = AgentRoutes.reorderByQuality(cands, qScores);
             final List<ModelCatalog.ModelEntry> routes = cands;
             int maxRounds = prefs.isRouteUnlimited() ? Integer.MAX_VALUE : 3;
 

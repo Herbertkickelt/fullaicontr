@@ -1,3 +1,5 @@
+STATUS: P0–P3 vollständig umgesetzt (Stand: letzter CI-Run grün).
+
 # FullAiContr – Wettbewerbsvergleich & Roadmap
 
 Vergleich mit Top-Referenzen (Stand 2026), Gap-Analyse in 20 Kategorien (je ≥10 Punkte), dann

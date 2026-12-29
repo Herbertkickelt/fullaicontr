@@ -134,4 +134,19 @@ public class QualityTracker {
     private static boolean isGood(int goodCount, int total) {
         return goodCount / (double) total >= GOOD_RATIO;
     }
+
+    /**
+     * Score je Provider: 👍 minus 👎 (nur Provider mit >= 1 Bewertung).
+     * Grundlage für qualitäts-informiertes Routing (AgentRoutes.reorderByQuality, ROADMAP K5).
+     */
+    public java.util.Map<String, Integer> scores() {
+        java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        Iterator<String> it = providers.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            int g = good(k), b = bad(k);
+            if (g + b > 0) out.put(k, g - b);
+        }
+        return out;
+    }
 }

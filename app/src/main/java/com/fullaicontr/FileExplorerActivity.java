@@ -70,6 +70,9 @@ public class FileExplorerActivity extends AppCompatActivity {
     /** Geöffneter InputStream der importierten ZIP – bleibt bis zur Namens-Bestätigung offen. */
     private java.io.InputStream zipImportStream;
 
+    /** ANR-Fix A1: Guard gegen doppelte/gleichzeitige ZIP-Operationen (Export/Import). */
+    private boolean zipBusy;
+
     /** Ein Eintrag der flachen Baum-Liste. */
     private static class Entry {
         final File file;
@@ -308,15 +311,31 @@ public class FileExplorerActivity extends AppCompatActivity {
         zipExportLauncher.launch(active + ".zip");
     }
 
-    /** Schreibt das aktive Projekt als ZIP in die gewählte SAF-Zieldatei. */
+    /** Schreibt das aktive Projekt als ZIP in die gewählte SAF-Zieldatei.
+     *  ANR-Fix A1: openOutputStream + exportZip im Hintergrund-Thread, UI-Rückmeldung via runOnUiThread. */
     private void exportActiveTo(Uri uri) {
-        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) { toast("❌ Ziel nicht beschreibbar"); return; }
-            ProjectArchive.Stats s = ProjectArchive.exportZip(ws, out);
-            toast("✅ Export: " + s.summary());
-        } catch (Exception e) {
-            toast("❌ Export fehlgeschlagen: " + e.getMessage());
-        }
+        if (zipBusy) { toast("⏳ ZIP-Aktion läuft bereits …"); return; }
+        zipBusy = true;
+        toast("📤 Exportiere …");
+        new Thread(() -> {
+            String summary = null, error = null;
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) {
+                    error = "Ziel nicht beschreibbar";
+                } else {
+                    ProjectArchive.Stats s = ProjectArchive.exportZip(ws, out);
+                    summary = s.summary();
+                }
+            } catch (Exception e) {
+                error = "Export fehlgeschlagen: " + e.getMessage();
+            }
+            final String fSummary = summary, fError = error;
+            runOnUiThread(() -> {
+                zipBusy = false;
+                if (fError != null) toast("❌ " + fError);
+                else toast("✅ Export: " + fSummary);
+            });
+        }, "zip-export").start();
     }
 
     private void startZipImport() {
@@ -343,23 +362,43 @@ public class FileExplorerActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** Importiert die gehaltene ZIP als neues Projekt; danach Projekt aktiv lassen + UI aktualisieren. */
+    /** Importiert die gehaltene ZIP als neues Projekt; danach Projekt aktiv lassen + UI aktualisieren.
+     *  ANR-Fix A1: importZip im Hintergrund-Thread, UI-Updates via runOnUiThread, zipBusy-Guard
+     *  gegen Doppel-Import; Dialog ist beim positiven Button bereits geschlossen. */
     private void importFrom(Uri uri, String name) {
+        if (zipBusy) { toast("⏳ ZIP-Aktion läuft bereits …"); return; }
         try {
             if (zipImportStream == null) zipImportStream = getContentResolver().openInputStream(uri);
-            ProjectArchive.Stats s = ProjectArchive.importZip(ws, zipImportStream, name);
-            closeZipImportStream();
-            prefs.setActiveProject(ws.getActiveProject());
-            updateSubtitle();
-            rebuild();
-            toast("✅ Import: " + s.summary());
-        } catch (IllegalStateException e) {
-            closeZipImportStream();
-            toast("❌ " + e.getMessage());
-        } catch (Exception e) {
-            closeZipImportStream();
-            toast("❌ Import fehlgeschlagen: " + e.getMessage());
+        } catch (IOException e) {
+            toast("❌ Öffnen fehlgeschlagen: " + e.getMessage());
+            return;
         }
+        zipBusy = true;
+        new Thread(() -> {
+            String summary = null, error = null;
+            try {
+                ProjectArchive.Stats s = ProjectArchive.importZip(ws, zipImportStream, name);
+                summary = s.summary();
+            } catch (IllegalStateException e) {
+                error = e.getMessage();
+            } catch (Exception e) {
+                error = "Import fehlgeschlagen: " + e.getMessage();
+            } finally {
+                closeZipImportStream();   // Stream in jedem Fall schließen (FD-Leak-Schutz)
+            }
+            final String fSummary = summary, fError = error;
+            runOnUiThread(() -> {
+                zipBusy = false;
+                if (fError != null) {
+                    toast("❌ " + fError);
+                } else {
+                    prefs.setActiveProject(ws.getActiveProject());
+                    updateSubtitle();
+                    rebuild();
+                    toast("✅ Import: " + fSummary);
+                }
+            });
+        }, "zip-import").start();
     }
 
     private void closeZipImportStream() {

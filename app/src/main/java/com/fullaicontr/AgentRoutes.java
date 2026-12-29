@@ -1,8 +1,10 @@
 package com.fullaicontr;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Multi-Route-Kandidaten für den Agent-Modus (Free-Tier-Failover über verschiedene
@@ -59,6 +61,23 @@ public final class AgentRoutes {
         // Free-Tier-Modelle mit hinterlegtem Key (alle)
         for (ModelCatalog.ModelEntry e : catalog)
             if (e.needsKey && e.free && !"Image".equalsIgnoreCase(e.category) && hasKey.hasKey(e.provider)) out.add(e);
+        return out;
+    }
+
+    /**
+     * ROADMAP K5: Qualitäts-informiertes Routing – sortiert die Routen stabil ABSTEIGEND
+     * nach Score ({@code scores} = Provider → 👍 minus 👎, aus QualityTracker.scores();
+     * fehlender Provider = 0). Bei Gleichstand gilt die Original-Reihenfolge
+     * ({@link Collections#sort} ist stabil). Package-private statisch, JVM-testbar.
+     */
+    static List<ModelCatalog.ModelEntry> reorderByQuality(List<ModelCatalog.ModelEntry> routes,
+                                                          final Map<String, Integer> scores) {
+        List<ModelCatalog.ModelEntry> out = new ArrayList<>(routes);
+        Collections.sort(out, (a, b) -> {
+            int sa = scores == null ? 0 : scores.getOrDefault(a.provider, 0);
+            int sb = scores == null ? 0 : scores.getOrDefault(b.provider, 0);
+            return Integer.compare(sb, sa);   // absteigend
+        });
         return out;
     }
 }

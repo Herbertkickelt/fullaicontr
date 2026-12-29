@@ -11,6 +11,7 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -84,6 +85,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     private final List<DisplayMessage> items = new ArrayList<>();
+
+    // ANR-Fix A6: Streaming-Chunks throttleen – Daten immer aktualisieren, UI-Notify max. alle 120ms
+    private long lastAppendUi = 0;
+    private static final long APPEND_UI_MIN_INTERVAL = 120;
     /** Sichtbare Indizes in items, je nach viewMode gefiltert. */
     private final List<Integer> visible = new ArrayList<>();
     private int viewMode = VIEW_ALL;
@@ -158,15 +163,24 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     /** Streaming (Chat): Delta-Text anhängen – an die letzte Bot-Message, sonst neue anlegen.
-     *  Aufruf nur vom UI-Thread (MainActivity schaltet runOnUiThread davor). */
+     *  Aufruf nur vom UI-Thread (MainActivity schaltet runOnUiThread davor).
+     *  ANR-Fix A6: text += delta IMMER (Daten konsistent), aber notifyDataSetChanged nur alle
+     *  >=120ms – sonst chunk-weise Frame-Flut. Nächster Append nach Interval triggert sowieso;
+     *  der ADD-Fallback (neue Message) benachrichtigt immer. */
     public void appendToLast(String delta) {
         if (!items.isEmpty() && items.get(items.size() - 1).type == TYPE_BOT) {
             items.get(items.size() - 1).text += delta;
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastAppendUi >= APPEND_UI_MIN_INTERVAL) {
+                lastAppendUi = now;
+                rebuildVisible();
+                notifyDataSetChanged();
+            }
         } else {
             items.add(new DisplayMessage(TYPE_BOT, delta, null, false));
+            rebuildVisible();
+            notifyDataSetChanged();
         }
-        rebuildVisible();
-        notifyDataSetChanged();
     }
 
     /** Entfernt das Item an Position idx (Index in ALLEN items, wie get()) – zum Aufräumen

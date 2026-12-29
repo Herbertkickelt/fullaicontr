@@ -288,6 +288,10 @@ public class Prefs {
     public String getQualityState() { return sp.getString("quality_state", "{}"); }
     public void setQualityState(String v) { sp.edit().putString("quality_state", v == null ? "{}" : v).apply(); }
 
+    /** Enter sendet die Nachricht (default: an); aus = Enter fügt nur einen Zeilenumbruch ein. */
+    public boolean isSendOnEnter() { return sp.getBoolean("send_on_enter", true); }
+    public void setSendOnEnter(boolean v) { sp.edit().putBoolean("send_on_enter", v).apply(); }
+
     /** Remote-Katalog-URL (leer = kein Refresh). */
     public String getCatalogUrl() { return sp.getString("catalog_url", ""); }
     public void setCatalogUrl(String v) { sp.edit().putString("catalog_url", v == null ? "" : v.trim()).apply(); }

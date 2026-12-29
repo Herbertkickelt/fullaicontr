@@ -87,6 +87,37 @@ public class AgentRoutesTest {
         assertEquals(Arrays.asList(HF_ANON, POLLINATIONS), c);
     }
 
+    // ---------- reorderByQuality (ROADMAP K5: Qualitäts-informiertes Routing) ----------
+
+    @Test public void reorderQualityFirst() {
+        ModelCatalog.ModelEntry a = m("A", "ProvA", false, true, "Chat");
+        ModelCatalog.ModelEntry b = m("B", "ProvB", false, true, "Chat");
+        ModelCatalog.ModelEntry c = m("C", "ProvC", false, true, "Chat");
+        List<ModelCatalog.ModelEntry> routes = new ArrayList<>(Arrays.asList(a, b, c));
+        java.util.Map<String, Integer> scores = new java.util.HashMap<>();
+        scores.put("ProvC", 2);
+        scores.put("ProvA", 1);
+        // C (2) zuerst, dann A (1), dann B (fehlend = 0)
+        assertEquals(Arrays.asList("C", "A", "B"), names(AgentRoutes.reorderByQuality(routes, scores)));
+    }
+
+    @Test public void reorderStableWithoutScores() {
+        List<ModelCatalog.ModelEntry> routes = new ArrayList<>(
+                Arrays.asList(USER_PICK, HF_ANON, POLLINATIONS, OPENROUTER_FREE, GROQ_FREE));
+        // Leere Scores: Original-Reihenfolge bleibt unverändert (stabil)
+        assertEquals(routes, AgentRoutes.reorderByQuality(routes, new java.util.HashMap<>()));
+        assertEquals(names(routes), names(AgentRoutes.reorderByQuality(routes, null)));
+    }
+
+    @Test public void qualityTrackerScoresMap() {
+        QualityTracker qt = new QualityTracker("{}");
+        qt.record("Pollinations", true);
+        qt.record("Pollinations", true);
+        qt.record("Pollinations", false);
+        // good(2) - bad(1) = 1
+        assertEquals(1, qt.scores().get("Pollinations").intValue());
+    }
+
     private static List<String> names(List<ModelCatalog.ModelEntry> l) {
         List<String> out = new ArrayList<>();
         for (ModelCatalog.ModelEntry e : l) out.add(e.name);
