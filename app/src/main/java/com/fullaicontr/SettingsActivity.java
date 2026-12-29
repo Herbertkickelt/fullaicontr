@@ -248,8 +248,8 @@ public class SettingsActivity extends AppCompatActivity {
         sectionHeader("Keys & Sicherung (" + withKey + " Keys hinterlegt)",
                 "keys api-key sicherung backup export import wiederherstellen provider verwaltung klartext auto-sync");
         Button provBtn = new Button(this);
-        provBtn.setText("Provider & API-Keys (" + ApiClient.getAllProviderNames(prefs).size() + " Provider)");
-        provBtn.setOnClickListener(v -> ProviderManagerDialog.show(this, prefs, null));
+        provBtn.setText("API-Keys eintragen — alle Provider (" + ApiClient.getAllProviderNames(prefs).size() + " Provider)");
+                provBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, ProviderKeysActivity.class)));
         row("provider api keys verwalten eintragen").addView(provBtn);
         Button backupBtn = new Button(this);
         backupBtn.setText("Keys sichern (Datei – überlebt App-Deinstallation)");

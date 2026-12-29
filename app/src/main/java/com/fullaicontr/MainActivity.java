@@ -443,7 +443,7 @@ public class MainActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_files) { startActivity(new Intent(this, FileExplorerActivity.class)); return true; }
         if (id == R.id.action_settings) { startActivity(new Intent(this, SettingsActivity.class)); return true; }
-        if (id == R.id.action_add_provider) { ProviderManagerDialog.show(this, prefs, () -> refreshModels(currentFilter())); return true; }
+                if (id == R.id.action_add_provider) { startActivity(new Intent(this, ProviderKeysActivity.class)); return true; }
         if (id == R.id.action_catalog) { showModelCatalog(); return true; }
         if (id == R.id.action_add_personality) { showAddPersonalityDialog(); return true; }
         if (id == R.id.action_image) { showImageDialog(); return true; }
