@@ -117,13 +117,14 @@ public class ModelCatalog {
         String U = "Uncensored", NF_ = "No Filter", F = "Filtered", C = "Chat", R = "Reasoning", CODE = "Coding";
 
         // ===================== SOFORT NUTZBAR (kein Key) =====================
-        list.add(new ModelEntry("Nemotron 3.5 Lightning (Pollinations, OHNE KEY)", "Pollinations",
-                "openai-fast", C, NF_, "KEIN API-Key noetig! 1 Antwort / 45 s, 30B-A3B, sofort nutzbar", false, true, POLL));
         // ANONYM + UNZENSIERT: HF-Space auf ZeroGPU, kein Key, keine Registrierung (2026-12-28 live geprueft).
         // Kontingent 180 s GPU/Tag pro IP (~6-8 Antworten); optionaler HF-Token in den Provider-Einstellungen = mehr.
+        // FIX: Erster Eintrag der Liste = Standard-Auswahl im Dropdown (ungefiltert + anonym zuerst).
         list.add(new ModelEntry("Gemma 4 31B Unzensiert (HF Space, ANONYM)", "Gemma 4 Unzensiert (HF Space)",
                 "gemma-4-31b-uncensored", U, NF_,
                 "OHNE Key & OHNE Registrierung! Abliteriertes Gemma 4 31B, ~6-8 Antworten/Tag (GPU-Kontingent pro IP)", false, true, HFG));
+        list.add(new ModelEntry("Nemotron 3.5 Lightning (Pollinations, OHNE KEY)", "Pollinations",
+                "openai-fast", C, NF_, "KEIN API-Key noetig! 1 Antwort / 45 s, 30B-A3B, sofort nutzbar", false, true, POLL));
 
         // ===================== UNZENSIERT / FILTERLOS =====================
         // Explicit als unzensiert bezeichnete bzw. fuer Rollenspiel/Story ohne Safety-Finetune bekannte Modelle.

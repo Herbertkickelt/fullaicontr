@@ -58,6 +58,7 @@ public final class AgentRoutes {
     public static List<ModelCatalog.ModelEntry> testedFreeFirst(List<ModelCatalog.ModelEntry> catalog,
                                                                 HasKey hasKey,
                                                                 java.util.Set<String> testedOk) {
+        List<ModelCatalog.ModelEntry> uncensoredAnon = new ArrayList<>();   // ungefiltert + anonym zuerst (keine Refusals)
         List<ModelCatalog.ModelEntry> pollinations = new ArrayList<>();
         List<ModelCatalog.ModelEntry> otherKeyless = new ArrayList<>();
         List<ModelCatalog.ModelEntry> freeTested = new ArrayList<>();
@@ -66,6 +67,7 @@ public final class AgentRoutes {
             if ("Image".equalsIgnoreCase(e.category)) continue;
             if (!e.needsKey) {
                 if ("Pollinations".equals(e.provider)) pollinations.add(e);
+                else if ("Uncensored".equalsIgnoreCase(e.category)) uncensoredAnon.add(e);   // z.B. Gemma-Space (ANONYM)
                 else otherKeyless.add(e);
             } else if (e.free && hasKey.hasKey(e.provider)) {
                 if (testedOk != null && testedOk.contains(e.provider)) freeTested.add(e);
@@ -73,10 +75,11 @@ public final class AgentRoutes {
             }
         }
         List<ModelCatalog.ModelEntry> out = new ArrayList<>();
-        out.addAll(pollinations);        // Route 1: live getestet (docs/UNLIMITED-ROUTES.md)
-        out.addAll(otherKeyless);        // Route 2: HF-Space anonym (live getestet)
-        out.addAll(freeTested);          // Route 3: positiv getestete Free-Tier
-        out.addAll(freeUntested);        // Route 4: Free-Tier ungetestet
+        out.addAll(uncensoredAnon);      // Route 1: ungefiltert + anonym (keine Inhalts-Ablehnungen)
+        out.addAll(pollinations);        // Route 2: live getestet (docs/UNLIMITED-ROUTES.md)
+        out.addAll(otherKeyless);        // Route 3: weitere keyless
+        out.addAll(freeTested);          // Route 4: positiv getestete Free-Tier
+        out.addAll(freeUntested);        // Route 5: Free-Tier ungetestet
         return out;
     }
 
