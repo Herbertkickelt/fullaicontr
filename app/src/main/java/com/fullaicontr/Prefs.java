@@ -248,6 +248,10 @@ public class Prefs {
     public int getBudgetMaxPerProvider() { return sp.getInt("budget_max_per_provider", 0); }
     public void setBudgetMaxPerProvider(int v) { sp.edit().putInt("budget_max_per_provider", Math.max(0, v)).apply(); }
 
+    /** Starte immer mit einem getesteten Gratis-Anbieter (Pollinations zuerst) statt Nutzer-Wahl (default true). */
+    public boolean isStartFreeTested() { return sp.getBoolean("start_free_tested", true); }
+    public void setStartFreeTested(boolean v) { sp.edit().putBoolean("start_free_tested", v).apply(); }
+
     /** Billig-Modus: nur keyless/Gratis-Modelle als Routen (kein Key-Provider) (default false). */
     public boolean isBudgetFreeOnly() { return sp.getBoolean("budget_free_only", false); }
     public void setBudgetFreeOnly(boolean v) { sp.edit().putBoolean("budget_free_only", v).apply(); }

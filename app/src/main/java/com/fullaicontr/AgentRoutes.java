@@ -46,6 +46,41 @@ public final class AgentRoutes {
     }
 
     /**
+     * Start-Route = getesteter Gratis-Anbieter (Nutzeranforderung "starte immer mit einem
+     * getesteten gratis Anbieter"). Reihenfolge:
+     *   1. Pollinations (live getestet, schnell, keyless)
+     *   2. andere keyless (HF-Space anonym – live getestet)
+     *   3. Free-Tier mit Key + positiv getestet (Provider-Test-Suite)
+     *   4. Free-Tier mit Key (ungetestet)
+     * Paid/Nutzer-Wahl: bewusst NICHT vorn (Schalter "Immer gratis starten").
+     * Ohne Dedupe (Modell-Pool-Rotation bleibt erhalten).
+     */
+    public static List<ModelCatalog.ModelEntry> testedFreeFirst(List<ModelCatalog.ModelEntry> catalog,
+                                                                HasKey hasKey,
+                                                                java.util.Set<String> testedOk) {
+        List<ModelCatalog.ModelEntry> pollinations = new ArrayList<>();
+        List<ModelCatalog.ModelEntry> otherKeyless = new ArrayList<>();
+        List<ModelCatalog.ModelEntry> freeTested = new ArrayList<>();
+        List<ModelCatalog.ModelEntry> freeUntested = new ArrayList<>();
+        for (ModelCatalog.ModelEntry e : catalog) {
+            if ("Image".equalsIgnoreCase(e.category)) continue;
+            if (!e.needsKey) {
+                if ("Pollinations".equals(e.provider)) pollinations.add(e);
+                else otherKeyless.add(e);
+            } else if (e.free && hasKey.hasKey(e.provider)) {
+                if (testedOk != null && testedOk.contains(e.provider)) freeTested.add(e);
+                else freeUntested.add(e);
+            }
+        }
+        List<ModelCatalog.ModelEntry> out = new ArrayList<>();
+        out.addAll(pollinations);        // Route 1: live getestet (docs/UNLIMITED-ROUTES.md)
+        out.addAll(otherKeyless);        // Route 2: HF-Space anonym (live getestet)
+        out.addAll(freeTested);          // Route 3: positiv getestete Free-Tier
+        out.addAll(freeUntested);        // Route 4: Free-Tier ungetestet
+        return out;
+    }
+
+    /**
      * ∞-Modus: wie candidates(), aber OHNE Provider-Dedupe – ALLE keyless/Free-Modelle sind
      * Routen. Damit rotiert ein Provider mit vielen Gratis-Modellen intern über seine Modelle
      * (z.B. OpenRouter :free-Pool: Limit gilt pro Modell, nicht pro Provider).

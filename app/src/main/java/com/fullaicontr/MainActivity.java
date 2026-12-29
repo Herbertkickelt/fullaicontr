@@ -180,6 +180,22 @@ public class MainActivity extends AppCompatActivity {
                 chip.setLayoutParams(lp);
             }
         }
+        filterSpinner = findViewById(R.id.filterSpinner);
+        modelSpinner = findViewById(R.id.modelSpinner);
+        personalitySpinner = findViewById(R.id.personalitySpinner);
+        chatRecycler = findViewById(R.id.chatRecycler);
+        inputText = findViewById(R.id.inputText);
+        sendButton = findViewById(R.id.sendButton);
+        stopButton = findViewById(R.id.stopButton);
+        copyButton = findViewById(R.id.copyButton);
+
+        chatAdapter = new ChatAdapter();
+        chatAdapter.setFontSize(prefs.getFontSize());   // Einstellung war bisher gespeichert, aber nie angewendet
+        chatRecycler.setLayoutManager(new LinearLayoutManager(this));
+        statusLine = findViewById(R.id.statusLine);
+        try { String mirror = prefs.getRawPref("catalog_remote_mirror");
+            if (mirror != null && !mirror.isEmpty()) ModelCatalog.applyRemote(CatalogRemote.parse(mirror)); } catch (Exception ignored) { }
+        qualityTracker = new QualityTracker(prefs.getQualityState());
         updateSuggestions();
         sessions = new ChatSessions(prefs.getChatSessions());
         chatAdapter.setMessageMenuListener(this::showMessageMenu);
@@ -197,22 +213,7 @@ public class MainActivity extends AppCompatActivity {
             }
             prefs.clearAgentRunState();
         }
-        filterSpinner = findViewById(R.id.filterSpinner);
-        modelSpinner = findViewById(R.id.modelSpinner);
-        personalitySpinner = findViewById(R.id.personalitySpinner);
-        chatRecycler = findViewById(R.id.chatRecycler);
-        inputText = findViewById(R.id.inputText);
-        sendButton = findViewById(R.id.sendButton);
-        stopButton = findViewById(R.id.stopButton);
-        copyButton = findViewById(R.id.copyButton);
 
-        chatAdapter = new ChatAdapter();
-        chatAdapter.setFontSize(prefs.getFontSize());   // Einstellung war bisher gespeichert, aber nie angewendet
-        chatRecycler.setLayoutManager(new LinearLayoutManager(this));
-        statusLine = findViewById(R.id.statusLine);
-        try { String mirror = prefs.getRawPref("catalog_remote_mirror");
-            if (mirror != null && !mirror.isEmpty()) ModelCatalog.applyRemote(CatalogRemote.parse(mirror)); } catch (Exception ignored) { }
-        qualityTracker = new QualityTracker(prefs.getQualityState());
         chatAdapter.setQualityCallback((prov, good) -> {
             qualityTracker.record(prov, good);
             prefs.setQualityState(qualityTracker.toJson());
@@ -662,6 +663,10 @@ public class MainActivity extends AppCompatActivity {
         routeUnlimitedCheck.setText("Unbegrenzt: nach erschöpften Routen weiter in Runden (15 s Pause) bis Erfolg oder Stop");
         routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
         c1.addView(routeUnlimitedCheck);
+        CheckBox startFreeCheck = new CheckBox(this);
+        startFreeCheck.setText("Immer mit getestetem Gratis-Anbieter starten (Pollinations → HF-Space → Free-Tier; Nutzer-Wahl rückt ans Ende)");
+        startFreeCheck.setChecked(prefs.isStartFreeTested());
+        c1.addView(startFreeCheck);
         CheckBox autoApproveCheck = new CheckBox(this);
         autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (AUS = jede Freigabe erfragen)");
         autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
@@ -839,6 +844,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setAutoDeleteDays(delBar.getProgress());
                     copyButton.setVisibility(copyCheck.isChecked() ? View.VISIBLE : View.GONE);
                     prefs.setAutoRoute(autoRouteCheck.isChecked());
+                    prefs.setStartFreeTested(startFreeCheck.isChecked());
                     prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
                     prefs.setAgentAutoApprove(autoApproveCheck.isChecked());
                     prefs.setContextCompression(compressCheck.isChecked());
@@ -1669,13 +1675,32 @@ public class MainActivity extends AppCompatActivity {
             // @-Mentions im Agent-Pfad (Worker-Thread, Datei-I/O blockiert nicht das UI)
             final String fUser = safeExpand(userText, ws);
             // ---- Multi-Route-Kandidaten: ∞-Modus = Modell-Pool (kein Dedupe), sonst Provider-Wechsel ----
-            List<ModelCatalog.ModelEntry> cands = prefs.isAutoRoute()
-                    ? (prefs.isRouteUnlimited()
+            List<ModelCatalog.ModelEntry> cands;
+            java.util.Set<String> testedOk = ProviderTester.parseOkMap(prefs.getTestResults())
+                    .entrySet().stream().filter(Map.Entry::getValue)
+                    .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
+            if (prefs.isStartFreeTested()) {
+                // Nutzeranforderung: IMMER mit einem getesteten Gratis-Anbieter starten
+                // (Pollinations → HF-Space → positiv getestete Free-Tier → Free-Tier)
+                cands = AgentRoutes.testedFreeFirst(ModelCatalog.getAll(),
+                        p -> !ApiClient.keyFor(p, prefs).isEmpty(), testedOk);
+                if (prefs.isRouteUnlimited()) {
+                    List<ModelCatalog.ModelEntry> pool = AgentRoutes.candidatesAll(null, ModelCatalog.getAll(),
+                            p -> !ApiClient.keyFor(p, prefs).isEmpty());
+                    // getestete Gratis-Modelle zuerst, dann Rest des Pools (dedupliziert)
+                    List<ModelCatalog.ModelEntry> merged = new ArrayList<>(cands);
+                    for (ModelCatalog.ModelEntry e : pool) if (!merged.contains(e)) merged.add(e);
+                    cands = merged;
+                }
+            } else if (prefs.isAutoRoute()) {
+                cands = (prefs.isRouteUnlimited()
                         ? AgentRoutes.candidatesAll(currentEntry, ModelCatalog.getAll(),
                                 p -> !ApiClient.keyFor(p, prefs).isEmpty())
                         : AgentRoutes.candidates(currentEntry, ModelCatalog.getAll(),
-                                p -> !ApiClient.keyFor(p, prefs).isEmpty()))
-                    : new ArrayList<>(Collections.singletonList(currentEntry));
+                                p -> !ApiClient.keyFor(p, prefs).isEmpty()));
+            } else {
+                cands = new ArrayList<>(Collections.singletonList(currentEntry));
+            }
             if (cands.isEmpty()) cands = new ArrayList<>(Collections.singletonList(currentEntry));   // kein Kandidat: Nutzer-Wahl (auch null-Wert erträglich)
             // ROADMAP K5: Qualitäts-informiertes Routing – sobald Daumen-Bewertungen vorliegen,
             // Provider mit Score (👍 minus 👎) vorne; Metrik-Kette: Score desc, dann Original-Reihenfolge.
