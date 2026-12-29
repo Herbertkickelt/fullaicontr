@@ -1508,15 +1508,163 @@ public class ApiClient {
         return out;
     }
 
+    // =====================================================================================
+    // Anthropic-Agent-SSE (Live-Streaming, Fortsetzung der openai-SSE-Serie)
+    // =====================================================================================
+
+    /**
+     * Anthropic-Streaming: data:-Zeilen mit content_block_delta (text_delta -> TEXT_CHUNK
+     * live, input_json_delta -> Tool-JSON-Fragmente je content-Index) und content_block_start
+     * (tool_use-Block öffnen). Liefert ein synthetisches Response-JSON im NON-Streaming-
+     * Normalformat ({role, content:[text/tool_use-Blöcke], stop_reason}) – kompatibel mit
+     * ToolRegistry.parseToolCalls("anthropic") und SubagentManager.extractFinalText.
+     * Abbruch: kein Sink aktiv (TEXT_CHUNK == null && SUB_TEXT_CHUNK == null) -> bisheriger
+     * Stand (wie readAgentSse). Kaputte/unbekannte Events werden übersprungen.
+     */
+    static JSONObject readAnthropicAgentSse(java.io.Reader r) throws IOException, JSONException {
+        StringBuilder text = new StringBuilder();
+        java.util.Map<Integer, JSONObject> toolAcc = new java.util.TreeMap<>();   // index -> {id,name,json}
+        String stopReason = "end_turn";
+        try (BufferedReader br = new BufferedReader(r)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (TEXT_CHUNK == null && SUB_TEXT_CHUNK == null) break;   // Stop gedrückt -> Graceful-Abbruch
+                if (!line.startsWith("data:")) continue;                    // event:-/ Kommentar-Zeilen ignorieren
+                String payload = line.substring(5).trim();
+                if (payload.isEmpty()) continue;
+                try {
+                    JSONObject obj = new JSONObject(payload);
+                    String type = obj.optString("type", "");
+                    if ("content_block_delta".equals(type)) {
+                        JSONObject delta = obj.optJSONObject("delta");
+                        if (delta == null) continue;
+                        String dt = delta.optString("type", "");
+                        if ("text_delta".equals(dt)) {
+                            String c = delta.optString("text", "");
+                            if (!c.isEmpty() && text.length() < 2_000_000) {
+                                text.append(c);
+                                java.util.function.Consumer<String> tc = activeSink();
+                                if (tc != null) tc.accept(c);
+                            }
+                        } else if ("input_json_delta".equals(dt)) {
+                            int idx = obj.optInt("index", toolAcc.size());
+                            JSONObject t = toolAcc.get(idx);
+                            if (t != null) {
+                                t.put("json", t.optString("json", "") + delta.optString("partial_json", ""));
+                            }
+                        }
+                    } else if ("content_block_start".equals(type)) {
+                        JSONObject cb = obj.optJSONObject("content_block");
+                        if (cb != null && "tool_use".equals(cb.optString("type"))) {
+                            int idx = obj.optInt("index", toolAcc.size());
+                            toolAcc.put(idx, new JSONObject()
+                                    .put("id", cb.optString("id", "toolu_" + idx))
+                                    .put("name", cb.optString("name", ""))
+                                    .put("json", ""));
+                        }
+                    } else if ("message_delta".equals(type)) {
+                        JSONObject d = obj.optJSONObject("delta");
+                        String sr = d == null ? null : d.optString("stop_reason", "");
+                        if (sr != null && !sr.isEmpty()) stopReason = sr;
+                    }
+                } catch (Exception ignored) { }   // kaputte Zeile überspringen
+            }
+        }
+        // Synthetisches Response-JSON im Anthropic-Normalformat
+        JSONArray content = new JSONArray();
+        if (text.length() > 0) content.put(new JSONObject().put("type", "text").put("text", text.toString()));
+        for (JSONObject t : toolAcc.values()) {
+            JSONObject input = new JSONObject();
+            try {
+                String j = t.optString("json", "").trim();
+                if (!j.isEmpty()) input = new JSONObject(j);
+            } catch (Exception ignored) { }   // unvollständiges Tool-JSON -> leeres input
+            content.put(new JSONObject().put("type", "tool_use")
+                    .put("id", t.optString("id")).put("name", t.optString("name")).put("input", input));
+        }
+        return new JSONObject().put("role", "assistant").put("content", content).put("stop_reason", stopReason);
+    }
+
+    // =====================================================================================
+    // Gemini-Agent-SSE (Live-Streaming)
+    // =====================================================================================
+
+    /**
+     * Gemini-Streaming (streamGenerateContent?alt=sse): data:-Zeilen mit
+     * candidates[0].content.parts[] – text-Parts akkumulieren und live an TEXT_CHUNK,
+     * functionCall-Parts ganz einsammeln (Gemini fragmentiert Tool-Calls nicht). Liefert ein
+     * synthetisches Response-JSON im NON-Streaming-Normalformat
+     * ({candidates:[{content:{parts:[{text},{functionCall}…]}}]}) – kompatibel mit
+     * ToolRegistry.parseToolCalls("gemini") und SubagentManager.extractFinalText.
+     * Abbruch wie readAgentSse: kein Sink aktiv -> bisheriger Stand.
+     */
+    static JSONObject readGeminiAgentSse(java.io.Reader r) throws IOException, JSONException {
+        StringBuilder text = new StringBuilder();
+        List<JSONObject> functionCalls = new ArrayList<>();
+        try (BufferedReader br = new BufferedReader(r)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (TEXT_CHUNK == null && SUB_TEXT_CHUNK == null) break;   // Stop gedrückt -> Graceful-Abbruch
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).trim();
+                if (payload.isEmpty() || "[DONE]".equals(payload)) continue;
+                try {
+                    JSONObject obj = new JSONObject(payload);
+                    JSONArray candidates = obj.optJSONArray("candidates");
+                    if (candidates == null || candidates.length() == 0) continue;
+                    JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+                    JSONArray parts = content == null ? null : content.optJSONArray("parts");
+                    if (parts == null) continue;
+                    for (int i = 0; i < parts.length(); i++) {
+                        JSONObject part = parts.optJSONObject(i);
+                        if (part == null) continue;
+                        if (part.has("text")) {
+                            String c = part.optString("text", "");
+                            if (!c.isEmpty() && text.length() < 2_000_000) {
+                                text.append(c);
+                                java.util.function.Consumer<String> tc = activeSink();
+                                if (tc != null) tc.accept(c);
+                            }
+                        } else if (part.has("functionCall")) {
+                            JSONObject fc = part.optJSONObject("functionCall");
+                            if (fc != null) functionCalls.add(fc);
+                        }
+                    }
+                } catch (Exception ignored) { }   // kaputte Zeile überspringen
+            }
+        }
+        JSONArray outParts = new JSONArray();
+        if (text.length() > 0) outParts.put(new JSONObject().put("text", text.toString()));
+        for (JSONObject fc : functionCalls) outParts.put(new JSONObject().put("functionCall", fc));
+        return new JSONObject().put("candidates", new JSONArray()
+                .put(new JSONObject().put("content", new JSONObject().put("role", "model").put("parts", outParts))));
+    }
+
+    /** Gemini-Stream-URL: :generateContent -> :streamGenerateContent?alt=sse; ohne Suffix unverändert. */
+    static String geminiStreamUrl(String url) {
+        if (url != null && url.endsWith(":generateContent")) {
+            return url.substring(0, url.length() - ":generateContent".length())
+                    + ":streamGenerateContent?alt=sse";
+        }
+        return url;
+    }
+
     private static JSONObject callAnthropicAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {
         try {
             JSONObject body = buildAnthropicAgentBody(info.model, messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
-            Request req = new Request.Builder().url(info.baseUrl)
+            boolean stream = prefs.isStreaming() && (TEXT_CHUNK != null || SUB_TEXT_CHUNK != null);   // Agent-Antworten live streamen
+            if (stream) body.put("stream", true);
+            Request.Builder b = new Request.Builder().url(info.baseUrl)
                     .addHeader("x-api-key", key)
                     .addHeader("anthropic-version", "2023-06-01")
-                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
-            try (Response r = execute(clientFor(info.baseUrl).newCall(req))) {
-                String json = r.body().string();
+                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString()));
+            try (Response r = execute(clientFor(info.baseUrl).newCall(b.build()))) {
+                if (stream && r.isSuccessful() && r.header("Content-Type", "").contains("text/event-stream")) {
+                    return readAnthropicAgentSse(new InputStreamReader(r.body().byteStream(),
+                            java.nio.charset.StandardCharsets.UTF_8));   // streamt text_deltas live, liefert Normalformat
+                }
+                // Provider hat stream ignoriert -> normaler JSON-Pfad (Body ist kein SSE)
+                String json = readBodyCapped(r, 2_000_000);
                 if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
                 return new JSONObject(json);
             }
@@ -1529,12 +1677,19 @@ public class ApiClient {
 
     private static JSONObject callGeminiAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {
         try {
-            String url = info.baseUrl.replace("{model}", info.model == null || info.model.isEmpty() ? "gemini-2.5-flash" : info.model);
+            String base = info.baseUrl.replace("{model}", info.model == null || info.model.isEmpty() ? "gemini-2.5-flash" : info.model);
             JSONObject body = buildGeminiAgentBody(messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
-            Request req = new Request.Builder().url(url).addHeader("x-goog-api-key", key)
-                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
-            try (Response r = execute(clientFor(url).newCall(req))) {
-                String json = r.body().string();
+            boolean stream = prefs.isStreaming() && (TEXT_CHUNK != null || SUB_TEXT_CHUNK != null);   // Agent-Antworten live streamen
+            String url = stream ? geminiStreamUrl(base) : base;   // :generateContent -> :streamGenerateContent?alt=sse
+            Request.Builder b = new Request.Builder().url(url).addHeader("x-goog-api-key", key)
+                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString()));
+            try (Response r = execute(clientFor(url).newCall(b.build()))) {
+                if (stream && r.isSuccessful() && r.header("Content-Type", "").contains("text/event-stream")) {
+                    return readGeminiAgentSse(new InputStreamReader(r.body().byteStream(),
+                            java.nio.charset.StandardCharsets.UTF_8));   // streamt text-Parts live, liefert Normalformat
+                }
+                // Provider hat stream ignoriert -> normaler JSON-Pfad (Body ist kein SSE)
+                String json = readBodyCapped(r, 2_000_000);
                 if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
                 return new JSONObject(json);
             }

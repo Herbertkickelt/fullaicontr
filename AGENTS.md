@@ -42,7 +42,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 | Agent-UI | `ChatAdapter` (TYPE_TOOL-Karten), `MainActivity.runAgent()`, Toolbar-Switch „Agent“, Menü 📂 | Timeline mit Status ⏳/✅/❌, Diff-Blöcken (+grün/−rot), Stop bricht Loop+HTTP ab |
 | Explorer/Highlighting | `FileExplorerActivity`, `SyntaxHighlighter`, `HighlightRules` | Baum, Viewer/Editor, Spannable-Highlighting (11 Sprachen; Rules JVM-testbar) |
 | Chat-UI | `MainActivity`, `ChatAdapter`, `ChatMessage` | RecyclerView-Chat, Senden/Stop, Langen-Druck-Kopieren; Agent-Modus togglebar |
-| Provider-Engine | `ApiClient` | Provider-Register (`reg(...)`), Protokolle: `openai`, `gemini`, `anthropic`, `llamacpp`, `uncensored`, `gradio`; No-Key-Auto-Route; NEU: `callSingleRaw`/`engineFor`/`build*AgentBody` für Tool-Calls |
+| Provider-Engine | `ApiClient` | Provider-Register (`reg(...)`), Protokolle: `openai`, `gemini`, `anthropic`, `llamacpp`, `uncensored`, `gradio`; No-Key-Auto-Route; `callSingleRaw`/`engineFor`/`build*AgentBody` für Tool-Calls; Agent-Live-Streaming (SSE) für openai/anthropic/gemini + Gradio-Deltas |
 | Modell-Katalog | `ModelCatalog` | 142 Modelle, 39 Provider, Gratis/Unzensiert-Filter; wird von `verify_catalog.py` geparst |
 | Darstellung | `CodeBlockParser`, `MarkdownFormatter` | Code-Boxen (```/~~~, auch ungeschlossen), Markdown, Kopier-Button |
 | Persistenz | `Prefs`, `CryptoHelper` | Einstellungen, Keys verschlüsselt, Geheim-Modus; Agent-Prefs: `isAgentMode` (default true), `getAgentMaxIter` (12), `isAgentAutoApprove` |
@@ -50,7 +50,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 | Persönlichkeiten | `PersonalityManager` | 10 vordefiniert + eigene (Name, Prompt, Temperatur, Provider) |
 | Einstellungen | `SettingsActivity` | Provider-Liste mit Key-Status, pro Provider ein Dialog |
 
-Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen, Agent-Loop (Fake-Engine), Workspace-Containment, edit_file-Eindeutigkeit, Diff-Format, Agent-Body-Bau, HighlightRules-Tokenizing. **172 JVM-Tests, alle blockierend in CI.**
+Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen, Agent-Loop (Fake-Engine, auch parallele task-Batches), Workspace-Containment, edit_file-Eindeutigkeit, Diff-Format, Agent-Body-Bau, Agent-SSE-Parsing (openai-Fragment-Merge + anthropic/gemini-Reader), HighlightRules-Tokenizing. **544 JVM-Tests, alle blockierend in CI.**
 
 ## Sub-Agenten
 
