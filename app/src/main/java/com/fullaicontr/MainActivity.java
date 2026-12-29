@@ -2001,12 +2001,43 @@ public class MainActivity extends AppCompatActivity {
                 DiffDrawer.compareWithCheckpoint(cpDir, ws.getRoot(), 0);
         final String cpId = latest;
         TextView tv = new TextView(this);
-        tv.setText("Checkpoint: " + cpId + "\n" + DiffDrawer.summary(changes) + "\n\n" + DiffDrawer.render(changes));
+        tv.setText("Checkpoint: " + cpId + "\n" + DiffDrawer.summary(changes));
         tv.setTextSize(11); tv.setTypeface(android.graphics.Typeface.MONOSPACE);
         tv.setPadding(dp(12), dp(12), dp(12), dp(12));
         android.widget.LinearLayout body = new android.widget.LinearLayout(this);
         body.setOrientation(android.widget.LinearLayout.VERTICAL);
         body.addView(tv);
+        // A5-Vervollständigung: pro geänderter/entfernter Datei ein Einzel-Restore-Button
+        for (DiffDrawer.FileChange fc : changes) {
+            if (DiffDrawer.KIND_ADDED.equals(fc.kind)) continue;   // neu = nichts zu restaurieren
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setPadding(dp(12), dp(2), dp(12), dp(2));
+            android.widget.TextView name = new android.widget.TextView(this);
+            name.setText((DiffDrawer.KIND_CHANGED.equals(fc.kind) ? "↺ " : "♻ ") + fc.relPath);
+            name.setTextSize(12);
+            android.widget.LinearLayout.LayoutParams nlp = new android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            name.setLayoutParams(nlp);
+            row.addView(name);
+            android.widget.Button rb = new android.widget.Button(this);
+            rb.setText("Datei zurücksetzen");
+            rb.setTextSize(11);
+            rb.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Datei zurücksetzen")
+                    .setMessage("\"" + fc.relPath + "\" auf den Stand von \"" + cpId + "\" setzen?")
+                    .setPositiveButton("Ja", (d, w) -> new Thread(() -> {
+                        try {
+                            cm.restoreFile(project, cpId, fc.relPath, ws.getRoot());
+                            runIfAlive(() -> Toast.makeText(this, "✅ Wiederhergestellt: " + fc.relPath, Toast.LENGTH_SHORT).show());
+                        } catch (Exception ex) {
+                            runIfAlive(() -> Toast.makeText(this, "❌ " + ex.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    }).start())
+                    .setNegativeButton("Abbrechen", null).show());
+            row.addView(rb);
+            body.addView(row);
+        }
         android.widget.Button restoreAll = new android.widget.Button(this);
         restoreAll.setText("Alles auf Checkpoint zurücksetzen");
         restoreAll.setOnClickListener(v -> {
