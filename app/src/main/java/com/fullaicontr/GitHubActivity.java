@@ -51,7 +51,7 @@ public class GitHubActivity extends AppCompatActivity {
     private List<GitHubApi.RepoInfo> repos = new ArrayList<>();
     private GitHubApi.RepoInfo selectedRepo;   // aktuell angezeigtes Repo (Panel)
 
-    private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;   // Push-Cap pro Datei
+    private static final long MAX_FILE_BYTES = GitHubApi.MAX_FILE_BYTES;   // Push-Cap pro Datei (zentral in GitHubApi)
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

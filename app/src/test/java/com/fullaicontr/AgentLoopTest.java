@@ -153,7 +153,7 @@ public class AgentLoopTest {
         assertEquals("Neue Aufgabe", engine.lastMessages.getJSONObject(3).optString("content"));
 
         // Tool-Schemata wurden mitgeschickt
-        assertEquals(12, engine.lastTools.length());
+        assertEquals(13, engine.lastTools.length());
 
         // Zweiter Aufruf: assistant(tool_calls) + tool-Ergebnis wurden angehängt -> 6 Nachrichten
         assertEquals(6, engine.lastMessages.length());

@@ -32,6 +32,9 @@ public class GitHubApi {
     /** Push-Schutz: mehr Dateien pro Push nicht zulassen (UI bricht mit Meldung ab). */
     public static final int MAX_PUSH_FILES = 200;
 
+    /** Push-Schutz: max. Größe pro Datei (Contents/Blob-Limit der App, nicht von GitHub). */
+    public static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)   // PUT/zipball können länger dauern

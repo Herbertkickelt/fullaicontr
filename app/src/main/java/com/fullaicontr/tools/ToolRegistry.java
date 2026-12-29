@@ -36,7 +36,7 @@ public class ToolRegistry {
 
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command"));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "github_push"));
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
@@ -139,6 +139,11 @@ public class ToolRegistry {
                     props()
                             .put("id", new JSONObject().put("type", "string").put("description", "Name des wiederherzustellenden Checkpoints")),
                     new String[]{"id"}));
+            tools.put(fn("github_push",
+                    "Pusht das aktive Projekt als EINEN Commit ins verknüpfte GitHub-Repo (Git-Data-API): neue/geänderte Dateien werden committet, remote fehlende gelöscht. Voraussetzung: GitHub-Token + Projekt↔Repo-Verknüpfung (Einstellungen 🐙 GitHub) – fehlt etwas, sagt die Fehlermeldung wo. Benötigt Freigabe.",
+                    props()
+                            .put("message", new JSONObject().put("type", "string").put("description", "Commit-Message (default: Update von FullAiContr)")),
+                    null));
             // Custom-Tools (aus .fullaicontr/tools.json) ans Ende anhängen
             for (CustomTool t : customTools) {
                 if (t == null || !CustomTool.isValidName(t.name)) continue;
@@ -316,6 +321,8 @@ public class ToolRegistry {
                 case "run_command": return RunTools.run(ws, args);
                 case "checkpoint_save": return checkpointTool(ws, args, false);
                 case "checkpoint_restore": return checkpointTool(ws, args, true);
+                case "github_push":
+                    return GitHubTools.push(ws, prefs, args.optString("message", ""));
                 default: {
                     // Custom-Tool-Dispatch: Command substituieren und über run_command ausführen
                     // (gleiche Blocklist/Timeout wie run_command; pauschal gated, siehe oben).
@@ -355,6 +362,8 @@ public class ToolRegistry {
                     String cmdText = cmd instanceof JSONArray ? ((JSONArray) cmd).join(" ") : String.valueOf(cmd);
                     return "cmd=" + trunc(cmdText, 80);
                 }
+                case "github_push":
+                    return "message=" + trunc(args.optString("message", "Update von FullAiContr"), 80);
                 default:
                     return trunc(argsJson == null ? "" : argsJson, 120);
             }
