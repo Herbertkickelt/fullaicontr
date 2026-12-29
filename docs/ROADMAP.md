@@ -193,7 +193,7 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 5 | Git-Log-Ansicht | ✅ (Commit-Log in GitHubActivity) | – |
 | 6 | Remote push/pull (GitHub-Token) | ✅ | – |
 | 7 | .gitignore-Bewusstsein | ✅ | – |
-| 8 | Diff-Ansicht pro Commit | 🟡 (Datei-Diffs) | P2 |
+| 8 | Diff-Ansicht pro Commit | ✅ (Commit-Diff mit Patch in GitHubActivity) | – |
 | 9 | JGit einbetten (kein Shell-nötig) | ❌ (bewusst REST statt JGit) | – |
 | 10 | Conflict-Anzeige/Resolve-Assist | ❌ | P3 |
 

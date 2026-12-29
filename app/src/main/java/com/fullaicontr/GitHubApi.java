@@ -156,6 +156,42 @@ public class GitHubApi {
         return out;
     }
 
+    /** /repos/{o}/{r}/commits/{sha} → CommitDetail; null bei kaputtem JSON oder fehlender sha. */
+    public static CommitDetail parseCommitDetail(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        try {
+            JSONObject o = new JSONObject(json);
+            String sha = o.optString("sha", "");
+            if (sha.isEmpty()) return null;
+            JSONObject commit = o.optJSONObject("commit");
+            String message = "", author = "", date = "";
+            if (commit != null) {
+                message = commit.optString("message", "");
+                JSONObject a = commit.optJSONObject("author");
+                if (a != null) { author = a.optString("name", ""); date = a.optString("date", ""); }
+            }
+            List<FileStat> files = new ArrayList<>();
+            JSONArray fa = o.optJSONArray("files");
+            if (fa != null) {
+                for (int i = 0; i < fa.length(); i++) {
+                    JSONObject f = fa.optJSONObject(i);
+                    if (f == null) continue;
+                    String fn = f.optString("filename", "");
+                    if (fn.isEmpty()) continue;
+                    files.add(new FileStat(fn, f.optString("status", ""),
+                            f.optInt("additions", 0), f.optInt("deletions", 0),
+                            f.optInt("changes", 0), f.optString("patch", "")));
+                }
+            }
+            JSONObject stats = o.optJSONObject("stats");
+            int ta = stats == null ? 0 : stats.optInt("additions", 0);
+            int td = stats == null ? 0 : stats.optInt("deletions", 0);
+            return new CommitDetail(sha, message, author, date, files, ta, td);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
     /** GET contents/{path} → blob-sha (für PUT-Update/DELETE); null bei fehlt/kaputt/leer. */
     public static String parseContentsSha(String json) {
         if (json == null || json.trim().isEmpty()) return null;
@@ -277,6 +313,63 @@ public class GitHubApi {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseCommits(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** Datei-Statistik eines Commits (REST commits-Endpoint): +/-, Status, Patch-Ausschnitt. */
+    public static class FileStat {
+        public final String filename, status, patch;
+        public final int additions, deletions, changes;
+        FileStat(String filename, String status, int additions, int deletions, int changes, String patch) {
+            this.filename = filename; this.status = status == null ? "" : status;
+            this.additions = additions; this.deletions = deletions; this.changes = changes;
+            this.patch = patch == null ? "" : patch;
+        }
+        /** +adds/-dels kurz (GitHub-Stil: +123 −45). */
+        public String plusMinus() {
+            return "+" + additions + " −" + deletions;
+        }
+        /** Status-Icon (rein, testbar): ✚ added, 🗑 removed, ➜ renamed, ✎ modified, sonst •. */
+        public String statusIcon() {
+            if ("added".equals(status)) return "✚";
+            if ("removed".equals(status)) return "🗑";
+            if ("renamed".equals(status)) return "➜";
+            if ("modified".equals(status)) return "✎";
+            return "•";
+        }
+    }
+
+    /** Commit-Details (GET /commits/{sha}): Kopf-Daten + Datei-Liste + Gesamt-Statistik. */
+    public static class CommitDetail {
+        public final String sha, message, author, date;
+        public final List<FileStat> files;
+        public final int totalAdditions, totalDeletions;
+        CommitDetail(String sha, String message, String author, String date,
+                     List<FileStat> files, int totalAdditions, int totalDeletions) {
+            this.sha = sha; this.message = message; this.author = author; this.date = date;
+            this.files = files; this.totalAdditions = totalAdditions; this.totalDeletions = totalDeletions;
+        }
+        public String sha8() { return sha == null ? "" : sha.substring(0, Math.min(8, sha.length())); }
+        public String firstLine() {
+            if (message == null) return "";
+            int nl = message.indexOf('\n');
+            return (nl < 0 ? message : message.substring(0, nl)).trim();
+        }
+    }
+
+    /**
+     * GET /repos/{owner}/{repo}/commits/{sha} – Commit-Details inkl. Datei-Statistik und
+     * Patch-Ausschnitten (nur REST-Endpoint, nicht Git-Data-API – der liefert keine Diffs).
+     */
+    public static GH<CommitDetail> commitDetail(String token, String owner, String repo, String sha) {
+        String url = API_BASE + "/repos/" + owner + "/" + repo + "/commits/" + sha;
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            CommitDetail d = parseCommitDetail(body);
+            return d == null ? GH.fail("Unerwartete Commit-Antwort") : GH.ok(d);
         } catch (IOException e) {
             return GH.fail("Netzwerkfehler: " + e.getMessage());
         }

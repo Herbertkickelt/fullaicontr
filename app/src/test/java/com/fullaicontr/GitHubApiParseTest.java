@@ -98,6 +98,63 @@ public class GitHubApiParseTest {
         assertTrue(GitHubApi.parseCommits("kaputt").isEmpty());
     }
 
+    // =====================================================================================
+    // /repos/{owner}/{repo}/commits/{sha} (Commit-Diff K12 #8)
+    // =====================================================================================
+
+    @Test
+    public void commitDetailParsed() {
+        GitHubApi.CommitDetail d = GitHubApi.parseCommitDetail("{" +
+                "\"sha\":\"bf9b4ac1234567890abcdef\"," +
+                "\"commit\":{\"message\":\"Fix: NPE im Editor\\n\\nBody\",\"author\":" +
+                 "{\"name\":\"Herbert\",\"date\":\"2026-12-29T18:42:20Z\"}}," +
+                "\"stats\":{\"additions\":12,\"deletions\":3,\"total\":15}," +
+                "\"files\":" +
+                "[{\"filename\":\"app/Main.java\",\"status\":\"modified\"," +
+                 "\"additions\":10,\"deletions\":2,\"changes\":12," +
+                 "\"patch\":\"@@ -1,3 +1,5 @@\\n+neu\\n-alt\"}," +
+                "{\"filename\":\"docs/R.md\",\"status\":\"added\"," +
+                 "\"additions\":2,\"deletions\":0,\"changes\":2,\"patch\":\"+Zeile\"}]}" );
+        assertEquals("bf9b4ac1", d.sha8());
+        assertEquals("Fix: NPE im Editor", d.firstLine());
+        assertEquals("Herbert", d.author);
+        assertEquals(12, d.totalAdditions);
+        assertEquals(3, d.totalDeletions);
+        assertEquals(2, d.files.size());
+        GitHubApi.FileStat f = d.files.get(0);
+        assertEquals("app/Main.java", f.filename);
+        assertEquals("✎", f.statusIcon());
+        assertEquals("+10 −2", f.plusMinus());
+        assertTrue(f.patch.startsWith("@@ -1,3 +1,5 @@"));
+        assertEquals("✚", d.files.get(1).statusIcon());
+    }
+
+    @Test
+    public void commitDetailToleratesMissingParts() {
+        // ohne commit/stats/files → leere Defaults, sha entscheidet
+        GitHubApi.CommitDetail d = GitHubApi.parseCommitDetail("{\"sha\":\"6570d44\"}");
+        assertEquals("6570d44", d.sha8());
+        assertEquals("", d.firstLine());
+        assertEquals(0, d.totalAdditions);
+        assertTrue(d.files.isEmpty());
+        // kaputte Datei-Einträge (ohne filename) werden übersprungen
+        d = GitHubApi.parseCommitDetail("{\"sha\":\"abc\",\"files\":[{\"filename\":\"x\"}," +
+                "{\"status\":\"modified\"},{\"filename\":\"y\",\"status\":\"removed\",\"additions\":0,\"deletions\":5}]}");
+        assertEquals(2, d.files.size());
+        assertEquals("y", d.files.get(1).filename);
+        assertEquals("🗑", d.files.get(1).statusIcon());
+        assertEquals(5, d.files.get(1).deletions);
+        assertEquals("", d.files.get(1).patch);   // patch fehlt → ""
+    }
+
+    @Test
+    public void commitDetailNullOnBroken() {
+        assertNull(GitHubApi.parseCommitDetail(null));
+        assertNull(GitHubApi.parseCommitDetail(""));
+        assertNull(GitHubApi.parseCommitDetail("kaputt"));
+        assertNull(GitHubApi.parseCommitDetail("{\"no_sha\":1}"));   // ohne sha → null
+    }
+
     @Test
     public void commitFirstLineWithoutNewline() {
         GitHubApi.CommitEntry c = GitHubApi.parseCommits(

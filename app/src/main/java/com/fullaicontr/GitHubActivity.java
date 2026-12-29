@@ -2,14 +2,20 @@ package com.fullaicontr;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
-import android.text.TextWatcher;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -456,7 +462,7 @@ public class GitHubActivity extends AppCompatActivity {
 
         // Commit-Log
         TextView logTitle = new TextView(this);
-        logTitle.setText("📜 Commit-Log (letzte 20)");
+        logTitle.setText("📜 Commit-Log (letzte 20) – tippen für Diff");
         logTitle.setTextSize(13);
         logTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         logTitle.setPadding(0, pad, 0, 0);
@@ -488,11 +494,19 @@ public class GitHubActivity extends AppCompatActivity {
                 } else if (res.data.isEmpty()) {
                     box.addView(note("Keine Commits gefunden."));
                 } else {
+                    TypedValue ripple = new TypedValue();
+                    getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
                     for (GitHubApi.CommitEntry c : res.data) {
+                        final GitHubApi.CommitEntry fc = c;
                         TextView t = new TextView(this);
                         t.setText("• " + c.sha8() + "  " + c.firstLine()
                                 + (c.author.isEmpty() ? "" : "\n  ↳ " + c.author + (c.date.isEmpty() ? "" : ", " + fmtDate(c.date))));
                         t.setTextSize(12);
+                        t.setBackgroundResource(ripple.resourceId);
+                        t.setClickable(true);
+                        t.setPadding(0, dp(4), 0, dp(4));
+                        // 🔍 K12 #8: Commit antippen → Diff (Dateien +/-, Patch pro Datei)
+                        t.setOnClickListener(v -> showCommitDiff(owner, repo, fc.sha));
                         box.addView(t);
                     }
                 }
@@ -507,6 +521,101 @@ public class GitHubActivity extends AppCompatActivity {
             if ("commits".equals(v.getTag())) return (LinearLayout) v;
         }
         return null;
+    }
+
+    // =====================================================================================
+    // 🔍 Commit-Diff (K12 #8): Details laden, Datei-Liste, Patch-Anzeige
+    // =====================================================================================
+
+    /**
+     * Commit-Details (Datei-Statistik) im Hintergrund laden und als Auswahl-Dialog zeigen:
+     * Datei antippen → Patch (unified diff, farbige Zeilen). Gesamte +/- im Dialogkopf.
+     */
+    private void showCommitDiff(String owner, String repo, String sha) {
+        if (busy) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        uiStatus("⏳ Commit-Details werden geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<GitHubApi.CommitDetail> res = GitHubApi.commitDetail(token, owner, repo, sha);
+            ui(() -> {
+                uiStatus("");
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                GitHubApi.CommitDetail d = res.data;
+                if (d.files.isEmpty()) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("🔍 " + d.sha8())
+                            .setMessage(d.firstLine() + "\n\nKeine Datei-Statistik verfügbar (z.B. Merge-Commit).")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                String[] items = new String[d.files.size()];
+                for (int i = 0; i < d.files.size(); i++) {
+                    GitHubApi.FileStat f = d.files.get(i);
+                    items[i] = f.statusIcon() + " " + f.filename + "  " + f.plusMinus();
+                }
+                String head = d.firstLine()
+                        + (d.date.isEmpty() ? "" : "\n" + fmtDate(d.date))
+                        + (d.author.isEmpty() ? "" : " · " + d.author)
+                        + "\nΣ " + d.files.size() + " Datei(en): +" + d.totalAdditions
+                        + " −" + d.totalDeletions + " Zeilen";
+                new AlertDialog.Builder(this)
+                        .setTitle("🔍 " + d.sha8())
+                        .setMessage(head + "\nDatei antippen für Patch:")
+                        .setItems(items, (dlg, which) ->
+                                showPatchDialog(d.files.get(which).filename, d.files.get(which).patch))
+                        .setNegativeButton("Schließen", null)
+                        .show();
+            });
+        });
+    }
+
+    /**
+     * Patch (unified diff) als Monospace-Text: + grün, − rot, @@ blau, Kontext grau.
+     * GitHub kürzt Patches großer Diffs – dann Hinweis statt Patch. Cap 1200 Zeilen.
+     */
+    private void showPatchDialog(String filename, String patch) {
+        ScrollView scroll = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextSize(11);
+        if (patch.isEmpty()) {
+            tv.setText("Kein Patch verfügbar (zu groß oder Binärdatei) – Statistik oben.");
+        } else {
+            String[] lines = patch.split("\n", -1);
+            int shown = Math.min(lines.length, 1200);
+            SpannableString sb = new SpannableString(patch);
+            int pos = 0;
+            for (int i = 0; i < shown; i++) {
+                int end = pos + lines[i].length();
+                if (i < shown - 1) end++;   // Zeilenumbruch mit einfärben
+                int color = Color.DKGRAY;
+                if (lines[i].startsWith("+")) color = 0xFF2E7D32;       // grün
+                else if (lines[i].startsWith("-")) color = 0xFFC62828;  // rot
+                else if (lines[i].startsWith("@@")) color = 0xFF0277BD; // blau
+                sb.setSpan(new ForegroundColorSpan(color), pos, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                pos = end;
+            }
+            tv.setText(sb);
+            if (lines.length > 1200)
+                tv.append("\n… (Patch gekürzt, " + (lines.length - 1200) + " weitere Zeilen)");
+        }
+        tv.setPadding(dp(12), dp(8), dp(12), dp(8));
+        scroll.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("📄 " + filename)
+                .setView(scroll)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    /** dp → px (für Paddings). */
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     // =====================================================================================
