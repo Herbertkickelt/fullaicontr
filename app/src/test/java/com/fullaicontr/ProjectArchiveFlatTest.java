@@ -139,4 +139,59 @@ public class ProjectArchiveFlatTest {
         assertEquals("1", read("root/a.txt"));
         assertEquals("2", read("other/b.txt"));
     }
+
+    // =====================================================================================
+    // updateZipFlat (GitHub-Pull): Repo-Stand in BESTEHENDES Projekt ziehen
+    // =====================================================================================
+
+    @Test
+    public void updateOverwritesAndAddsKeepsLocalExtras() throws Exception {
+        ws.createProject("Vorhanden");
+        ws.setActiveProject("Vorhanden");
+        File proj = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), "Vorhanden");
+        write(proj, "alt.txt", "alter Inhalt");
+        write(proj, "extra.txt", "lokale Extra-Datei");
+
+        ProjectArchive.Stats st = ProjectArchive.updateZipFlat(ws, zip(
+                "owner-repo-abc/", null,
+                "owner-repo-abc/alt.txt", "neuer Inhalt",
+                "owner-repo-abc/frisch.txt", "vom Repo"),
+                "Vorhanden");
+
+        assertEquals(2, st.files);
+        assertEquals("neuer Inhalt", read("alt.txt"));        // überschrieben
+        assertEquals("vom Repo", read("frisch.txt"));          // neu angelegt
+        assertEquals("lokale Extra-Datei", read("extra.txt")); // lokale Extras bleiben
+        assertEquals("Vorhanden", ws.getActiveProject());      // Projekt bleibt aktiv
+    }
+
+    @Test
+    public void updateRejectsMissingProject() throws Exception {
+        try (InputStream in = zip("root/a.txt", "x")) {
+            ProjectArchive.updateZipFlat(ws, in, "GibtsNicht");
+            fail("IllegalStateException erwartet");
+        } catch (IllegalStateException expected) { }
+    }
+
+    @Test
+    public void updateZipSlipStillBlocked() throws Exception {
+        ws.createProject("Sicher2");
+        ws.setActiveProject("Sicher2");
+        ProjectArchive.Stats st = ProjectArchive.updateZipFlat(ws, zip(
+                "root/", null,
+                "root/ok.txt", "ok",
+                "root/../../boese.txt", "böse"),
+                "Sicher2");
+        assertEquals(1, st.files);
+        assertEquals(1, st.skipped);
+        assertFalse(new File(tmp, "boese.txt").exists());
+    }
+
+    private static void write(File proj, String rel, String content) throws Exception {
+        File f = new File(proj, rel);
+        f.getParentFile().mkdirs();
+        try (java.io.OutputStream out = new java.io.FileOutputStream(f)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
 }

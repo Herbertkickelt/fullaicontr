@@ -48,15 +48,42 @@ public final class PushSnapshot {
      * Datei steht der Hash auf "ERR" (zählt dann als geändert → Push-Versuch mit Klartext-Fehler).
      */
     public static Map<String, String> scan(Workspace ws, String project) {
+        return scanWith(ws, project, PushSnapshot::sha256Hex);
+    }
+
+    /**
+     * Wie {@link #scan}, aber mit git-blob-SHAs (SHA-1, "blob <len>\0<content>") statt
+     * sha256 – direkt mit dem Remote-Tree vergleichbar (Git-Data-API-Push).
+     */
+    public static Map<String, String> scanGit(Workspace ws, String project) {
+        return scanWith(ws, project, f -> {
+            try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+                md.update(("blob " + f.length() + "\0").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+                StringBuilder sb = new StringBuilder();
+                for (byte b : md.digest()) sb.append(String.format("%02x", b));
+                return sb.toString();
+            } catch (Exception e) {
+                return "ERR";
+            }
+        });
+    }
+
+    private interface FileHasher { String hash(File f); }
+
+    private static Map<String, String> scanWith(Workspace ws, String project, FileHasher hasher) {
         Map<String, String> out = new TreeMap<>();
         if (ws == null || project == null || project.trim().isEmpty()) return out;
         File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project.trim());
         if (!projDir.isDirectory()) return out;
-        scanRec(projDir, "", out);
+        scanRec(projDir, "", out, hasher);
         return out;
     }
 
-    private static void scanRec(File dir, String prefix, Map<String, String> out) {
+    private static void scanRec(File dir, String prefix, Map<String, String> out, FileHasher hasher) {
         File[] children = dir.listFiles();
         if (children == null || out.size() > MAX_FILES) return;
         for (File f : children) {
@@ -64,10 +91,10 @@ public final class PushSnapshot {
             if (f.isDirectory()) {
                 if (".checkpoints".equals(f.getName())) continue;   // interne Metadaten
                 if (".ghpush".equals(f.getName())) continue;        // defensive (liegt außerhalb, aber sicher)
-                scanRec(f, rel, out);
+                scanRec(f, rel, out, hasher);
             } else {
                 if (f.getName().matches(TMP_RE)) continue;
-                out.put(rel, sha256Hex(f));
+                out.put(rel, hasher.hash(f));
             }
         }
     }

@@ -180,9 +180,13 @@ public class GitHubActivity extends AppCompatActivity {
 
         if (!project.isEmpty() && !ownerRepo.isEmpty()) {
             Button pushBtn = new Button(this);
-            pushBtn.setText("📤 Projekt „" + project + "“ nach " + ownerRepo + " pushen");
+            pushBtn.setText("📤 Projekt „" + project + "“ nach " + ownerRepo + " pushen (1 Commit)");
             pushBtn.setOnClickListener(v -> startPush(ownerRepo));
             box.addView(pushBtn);
+            Button pullBtn = new Button(this);
+            pullBtn.setText("📥 Repo-Stand ins Projekt ziehen (Pull/Update)");
+            pullBtn.setOnClickListener(v -> startPull(ownerRepo));
+            box.addView(pullBtn);
             Button unlinkBtn = new Button(this);
             unlinkBtn.setText("Verknüpfung lösen");
             unlinkBtn.setOnClickListener(v -> {
@@ -455,7 +459,9 @@ public class GitHubActivity extends AppCompatActivity {
     }
 
     // =====================================================================================
-    // Push (Diff gegen letzten Snapshot → Contents-API)
+    // Push (v2: Git-Data-API – EIN Commit pro Push)
+    // Phase 1 (Hintergrund): Default-Branch + HEAD + Remote-Tree holen, Diff rechnen
+    // Phase 2 (nach Commit-Message-Dialog): Blobs → Tree → Commit → Ref; leer Repo = Initial
     // =====================================================================================
 
     private void startPush(String ownerRepo) {
@@ -464,51 +470,90 @@ public class GitHubActivity extends AppCompatActivity {
         if (project.isEmpty()) { Toast.makeText(this, "Kein aktives Projekt", Toast.LENGTH_SHORT).show(); return; }
         String[] or = GitHubApi.splitOwnerRepo(ownerRepo);
         if (or == null) { Toast.makeText(this, "Ungültige Repo-Angabe: " + ownerRepo, Toast.LENGTH_SHORT).show(); return; }
-
-        Workspace ws = new Workspace((Context) this);
-        Map<String, String> local = PushSnapshot.scan(ws, project);
-        Map<String, String> last = PushSnapshot.load(ws, project);
-        PushSnapshot.Diff d = PushSnapshot.diff(last, local);
-        if (d.isEmpty()) { Toast.makeText(this, "✅ Alles bereits gepusht (keine Änderungen)", Toast.LENGTH_LONG).show(); return; }
-        if (d.size() > GitHubApi.MAX_PUSH_FILES) {
-            Toast.makeText(this, "Zu viele Änderungen (" + d.size() + " > " + GitHubApi.MAX_PUSH_FILES + ") – in kleineren Schritten pushen", Toast.LENGTH_LONG).show();
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String owner = or[0], repo = or[1], proj = project;
+        final Workspace ws = new Workspace(this);
+        final Map<String, String> local = PushSnapshot.scanGit(ws, proj);
+        if (local.size() > GitHubApi.MAX_PUSH_FILES) {
+            busy = false;
+            Toast.makeText(this, "Zu viele Dateien (" + local.size() + " > " + GitHubApi.MAX_PUSH_FILES + ")", Toast.LENGTH_LONG).show();
             return;
         }
+        uiStatus("⏳ Repo-Stand wird geprüft …");
+        net.execute(() -> {
+            GitHubApi.GH<GitHubApi.RepoInfo> info = GitHubApi.repoInfo(token, owner, repo);
+            if (!info.isOk()) { uiErr(info.error); return; }
+            final String branch = info.data.defaultBranch.isEmpty() ? "main" : info.data.defaultBranch;
+            final String parentSha, baseTree;
+            final Map<String, String> remoteMap;
+            GitHubApi.GH<String> head = GitHubApi.getHeadSha(token, owner, repo, branch);
+            if (head.isOk()) {
+                parentSha = head.data;
+                GitHubApi.GH<String> tree = GitHubApi.getTreeShaOfCommit(token, owner, repo, parentSha);
+                if (!tree.isOk()) { uiErr(tree.error); return; }
+                baseTree = tree.data;
+                GitHubApi.GH<Map<String, String>> t = GitHubApi.getTree(token, owner, repo, baseTree);
+                if (!t.isOk()) { uiErr(t.error); return; }
+                remoteMap = t.data;
+            } else {
+                // 404 = Branch existiert nicht → leeres Repo: Initial-Commit (createRef meldet
+                // Fehler, falls das Repo doch Commits hat – dann Branch-Namen prüfen)
+                parentSha = null;
+                baseTree = null;
+                remoteMap = new TreeMap<>();
+            }
+            final PushSnapshot.Diff d = PushSnapshot.diff(remoteMap, local);
+            if (d.isEmpty()) {
+                ui(() -> { uiStatus(""); loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());
+                        Toast.makeText(this, "✅ Repo und Projekt sind synchron (keine Änderungen)", Toast.LENGTH_LONG).show();
+                        busy = false; });
+                return;
+            }
+            ui(() -> { remoteDiffCache = d; askPushMessage(proj, owner, repo, branch, message ->
+                    doGitDataPush(proj, owner, repo, branch, message, local, remoteMap, parentSha, baseTree, d)); });
+        });
+    }
 
-        StringBuilder files = new StringBuilder();
-        List<String> all = new ArrayList<>();
-        all.addAll(d.added);
-        all.addAll(d.changed);
-        all.addAll(d.deleted);
-        for (int i = 0; i < all.size() && i < 10; i++) files.append("\n  • ").append(all.get(i));
-        if (all.size() > 10) files.append("\n  … (").append(all.size() - 10).append(" weitere)");
-
+    /** Dialog: Commit-Message + Diff-Zusammenfassung; Callback liefert die Message. */
+    private void askPushMessage(String project, String owner, String repo, String branch,
+                                java.util.function.Consumer<String> onPush) {
         EditText input = new EditText(this);
         input.setText("Update von FullAiContr (" + project + ")");
+        List<String> all = new ArrayList<>();
+        all.addAll(remoteDiffCache.added);
+        all.addAll(remoteDiffCache.changed);
+        all.addAll(remoteDiffCache.deleted);
+        StringBuilder files = new StringBuilder();
+        for (int i = 0; i < all.size() && i < 10; i++) files.append("\n  • ").append(all.get(i));
+        if (all.size() > 10) files.append("\n  … (").append(all.size() - 10).append(" weitere)");
         new AlertDialog.Builder(this)
-                .setTitle("📤 Push: " + d.summary())
-                .setMessage("Projekt „" + project + "“ → " + ownerRepo + "\nDateien:" + files
-                        + "\n\nJede Datei wird als eigener Commit übertragen.")
+                .setTitle("📤 Push: " + remoteDiffCache.summary() + " → 1 Commit")
+                .setMessage("Projekt „" + project + "“ → " + owner + "/" + repo + "@" + branch
+                        + "\nDateien:" + files
+                        + "\n\nAlle Änderungen werden als EIN Commit übertragen (Git-Data-API).")
                 .setView(input)
-                .setPositiveButton("Pushen", (dlg, w) -> pushFiles(project, or[0], or[1], input.getText().toString().trim(), local, last, d))
-                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Pushen", (dlg, w) -> onPush.accept(input.getText().toString().trim()))
+                .setNegativeButton("Abbrechen", (dlg, w) -> { busy = false; })
+                .setOnCancelListener(d -> { busy = false; })
                 .show();
     }
 
-    private void pushFiles(String project, String owner, String repo, String message,
-                           Map<String, String> local, Map<String, String> last, PushSnapshot.Diff d) {
+    private PushSnapshot.Diff remoteDiffCache;   // Diff aus Phase 1 für den Dialog-Text
+
+    private void doGitDataPush(String project, String owner, String repo, String branch, String message,
+                               Map<String, String> local, Map<String, String> remoteMap,
+                               String parentSha, String baseTree, PushSnapshot.Diff d) {
         if (busy) return;
         busy = true;
         final String token = prefs.getGitHubToken();
-        final String branch = selectedRepo != null && selectedRepo.defaultBranch != null && !selectedRepo.defaultBranch.isEmpty()
-                ? selectedRepo.defaultBranch : "main";
+        final Workspace ws = new Workspace(this);
+        final File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project);
         Toast.makeText(this, "⏳ Push läuft (Branch " + branch + ") …", Toast.LENGTH_SHORT).show();
         net.execute(() -> {
-            Workspace ws = new Workspace((Context) this);
-            File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project);
-            Map<String, String> newSnap = last == null ? new TreeMap<>() : new TreeMap<>(last);
+            List<String[]> entries = new ArrayList<>();
             List<String> errors = new ArrayList<>();
-            int okCount = 0;
+            Map<String, String> newSnap = new TreeMap<>(remoteMap);
 
             List<String> putPaths = new ArrayList<>();
             putPaths.addAll(d.added);
@@ -522,54 +567,90 @@ public class GitHubActivity extends AppCompatActivity {
                         continue;
                     }
                     byte[] content = Files.readAllBytes(f.toPath());
-                    GitHubApi.GH<String> shaRes = GitHubApi.getFileSha(token, owner, repo, branch, path);
-                    if (!shaRes.isOk()) { errors.add(path + ": " + shaRes.error); continue; }
-                    GitHubApi.GH<String> put = GitHubApi.putFile(token, owner, repo, branch, path, message, content, shaRes.data);
-                    if (put.isOk()) { okCount++; newSnap.put(path, local.get(path)); }
-                    else errors.add(path + ": " + put.error);
+                    GitHubApi.GH<String> blob = GitHubApi.createBlob(token, owner, repo, content);
+                    if (!blob.isOk()) { errors.add(path + ": " + blob.error); continue; }
+                    entries.add(new String[]{path, blob.data});
+                    newSnap.put(path, local.get(path));
                 } catch (Exception e) {
                     errors.add(path + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()));
                 }
             }
-
             for (String path : d.deleted) {
-                uiStatus("⏳ lösche " + path + " …");
-                try {
-                    GitHubApi.GH<String> shaRes = GitHubApi.getFileSha(token, owner, repo, branch, path);
-                    if (!shaRes.isOk()) { errors.add(path + ": " + shaRes.error); continue; }
-                    if (shaRes.data == null) { newSnap.remove(path); continue; }   // remote schon weg
-                    GitHubApi.GH<String> del = GitHubApi.deleteFile(token, owner, repo, branch, path, message, shaRes.data);
-                    if (del.isOk()) { okCount++; newSnap.remove(path); }
-                    else errors.add(path + ": " + del.error);
-                } catch (Exception e) {
-                    errors.add(path + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()));
-                }
+                entries.add(new String[]{path, null});
+                newSnap.remove(path);
             }
 
-            try {
-                PushSnapshot.store(ws, project, newSnap);
-            } catch (Exception e) {
-                errors.add("Snapshot speichern: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+            if (entries.isEmpty()) {
+                final List<String> errF = errors;
+                ui(() -> uiErr(errF.isEmpty() ? "Nichts zu übertragen" : join(errF, 8)));
+                return;
             }
 
-            final int okF = okCount;
+            GitHubApi.GH<String> tree = GitHubApi.createTree(token, owner, repo, baseTree, entries);
+            if (!tree.isOk()) { uiErr("Tree anlegen fehlgeschlagen: " + tree.error); return; }
+            GitHubApi.GH<String> commit = GitHubApi.createCommit(token, owner, repo, message, tree.data, parentSha);
+            if (!commit.isOk()) { uiErr("Commit fehlgeschlagen: " + commit.error); return; }
+            GitHubApi.GH<String> ref = parentSha != null
+                    ? GitHubApi.updateRef(token, owner, repo, branch, commit.data)
+                    : GitHubApi.createRef(token, owner, repo, branch, commit.data);
+            if (!ref.isOk()) { uiErr("Branch aktualisieren fehlgeschlagen: " + ref.error); return; }
+
+            try { PushSnapshot.store(ws, project, newSnap); } catch (Exception ignored) { }
+
+            final int okF = entries.size();
             final List<String> errF = errors;
             ui(() -> {
                 uiStatus("");
-                loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());   // Fortschritt-Zeile zurücksetzen
+                loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());
                 if (errF.isEmpty()) {
-                    Toast.makeText(this, "✅ Push fertig: " + okF + " Dateien → " + owner + "/" + repo + "@" + branch, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "✅ 1 Commit (" + okF + " Dateien) → "
+                            + owner + "/" + repo + "@" + branch, Toast.LENGTH_LONG).show();
                 } else {
                     new AlertDialog.Builder(this)
                             .setTitle("Push teilweise fehlgeschlagen")
-                            .setMessage("Erfolgreich: " + okF + " Dateien\nFehler (" + errF.size() + "):\n" + join(errF, 8))
+                            .setMessage("Im Commit: " + (okF - errF.size()) + " Dateien\nFehler (" + errF.size() + "):\n" + join(errF, 8))
                             .setPositiveButton("OK", null)
                             .show();
                 }
-                // Commits im Panel aktualisieren (neuer Stand sichtbar)
                 if (selectedRepo != null) loadCommits(selectedRepo);
                 busy = false;
             });
+        });
+    }
+
+    // =====================================================================================
+    // Pull: Repo-Stand ins verknüpfte Projekt ziehen (überschreiben, Extras bleiben)
+    // =====================================================================================
+
+    private void startPull(String ownerRepo) {
+        if (busy) return;
+        String project = prefs.getActiveProject();
+        if (project.isEmpty()) { Toast.makeText(this, "Kein aktives Projekt", Toast.LENGTH_SHORT).show(); return; }
+        String[] or = GitHubApi.splitOwnerRepo(ownerRepo);
+        if (or == null) { Toast.makeText(this, "Ungültige Repo-Angabe: " + ownerRepo, Toast.LENGTH_SHORT).show(); return; }
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String owner = or[0], repo = or[1], proj = project;
+        Toast.makeText(this, "⏳ Pull läuft …", Toast.LENGTH_SHORT).show();
+        net.execute(() -> {
+            try {
+                Workspace ws = new Workspace(this);
+                try (InputStream in = GitHubApi.openZipStream(token, owner, repo, null)) {
+                    ProjectArchive.Stats st = ProjectArchive.updateZipFlat(ws, in, proj);
+                    Map<String, String> snap = PushSnapshot.scanGit(ws, proj);
+                    try { PushSnapshot.store(ws, proj, snap); } catch (Exception ignored) { }
+                    ui(() -> {
+                        Toast.makeText(this, "✅ Pull fertig: " + st.summary()
+                                + (st.errors.isEmpty() ? "" : " (Fehler: " + st.errors.size() + ")"), Toast.LENGTH_LONG).show();
+                        refreshLinkBoxes();
+                        if (selectedRepo != null) loadCommits(selectedRepo);
+                        busy = false;
+                    });
+                }
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                ui(() -> uiErr("Pull fehlgeschlagen: " + msg));
+            }
         });
     }
 
@@ -578,6 +659,19 @@ public class GitHubActivity extends AppCompatActivity {
     // =====================================================================================
 
     private void ui(Runnable r) { runOnUiThread(r); }
+
+    private void uiErr(String msg) {
+        ui(() -> {
+            uiStatus("");
+            loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());
+            new AlertDialog.Builder(this)
+                    .setTitle("GitHub-Fehler")
+                    .setMessage(msg)
+                    .setPositiveButton("OK", null)
+                    .show();
+            busy = false;
+        });
+    }
 
     private void uiStatus(String s) {
         ui(() -> {

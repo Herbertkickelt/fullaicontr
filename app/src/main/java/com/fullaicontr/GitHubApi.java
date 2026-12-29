@@ -10,8 +10,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -365,6 +368,259 @@ public class GitHubApi {
             }
         } catch (JSONException e) {
             return GH.fail("Interner Fehler (Body-Bau): " + e.getMessage());
+        }
+    }
+
+    // =====================================================================================
+    // Git-Data-API (v2): EIN Commit pro Push – Ref → Tree → Blobs → Tree → Commit → Ref
+    // =====================================================================================
+
+    /** GET /repos/{o}/{r}/git/ref/heads/{branch} → HEAD-Commit-sha. */
+    public static GH<String> getHeadSha(String token, String owner, String repo, String branch) {
+        String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/ref/heads/" + branch;
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            String sha = parseRefSha(body);
+            return sha == null ? GH.fail("Branch-Antwort unvollständig") : GH.ok(sha);
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** GET /repos/{o}/{r}/git/commits/{sha} → tree-sha dieses Commits. */
+    public static GH<String> getTreeShaOfCommit(String token, String owner, String repo, String commitSha) {
+        String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/commits/" + commitSha;
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            String sha = parseCommitTreeSha(body);
+            return sha == null ? GH.fail("Commit-Antwort unvollständig") : GH.ok(sha);
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** GET /repos/{o}/{r}/git/trees/{sha}?recursive=1 → Map relPath→blob-sha (nur blobs).
+     *  fail bei truncated (zu großer Tree). */
+    public static GH<Map<String, String>> getTree(String token, String owner, String repo, String treeSha) {
+        String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/trees/" + treeSha + "?recursive=1";
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            if (isTreeTruncated(body))
+                return GH.fail("Repo-Tree zu groß (truncated) – Push via App nicht unterstützt");
+            return GH.ok(parseTree(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** POST /repos/{o}/{r}/git/blobs → blob-sha für den neuen Tree-Eintrag. */
+    public static GH<String> createBlob(String token, String owner, String repo, byte[] content) {
+        try {
+            Request req = request(API_BASE + "/repos/" + owner + "/" + repo + "/git/blobs", token)
+                    .post(RequestBody.create(MediaType.parse("application/json"),
+                            buildBlobBody(content).toString()))
+                    .build();
+            try (Response r = CLIENT.newCall(req).execute()) {
+                String body = readBody(r);
+                if (r.code() != 201 && r.code() != 200) return GH.fail(friendlyHttp(r.code(), body));
+                String sha = parseBlobSha(body);
+                return sha == null ? GH.fail("Blob-Antwort unvollständig") : GH.ok(sha);
+            }
+        } catch (IOException | JSONException e) {
+            return GH.fail("Blob-Fehler: " + e.getMessage());
+        }
+    }
+
+    /** POST /repos/{o}/{r}/git/trees – neuer Tree auf Basis von baseTree mit Änderungen [path, sha|null]. */
+    public static GH<String> createTree(String token, String owner, String repo,
+                                        String baseTreeSha, List<String[]> entries) {
+        try {
+            Request req = request(API_BASE + "/repos/" + owner + "/" + repo + "/git/trees", token)
+                    .post(RequestBody.create(MediaType.parse("application/json"),
+                            buildTreeBody(baseTreeSha, entries).toString()))
+                    .build();
+            try (Response r = CLIENT.newCall(req).execute()) {
+                String body = readBody(r);
+                if (r.code() != 201 && r.code() != 200) return GH.fail(friendlyHttp(r.code(), body));
+                String sha = parseRefSha(body);   // Tree-Antwort hat sha direkt (kein object-Wrapper)
+                return sha == null ? GH.fail("Tree-Antwort unvollständig") : GH.ok(sha);
+            }
+        } catch (IOException | JSONException e) {
+            return GH.fail("Tree-Fehler: " + e.getMessage());
+        }
+    }
+
+    /** POST /repos/{o}/{r}/git/commits – neuer Commit (parentSha null = Initial-Commit). */
+    public static GH<String> createCommit(String token, String owner, String repo,
+                                          String message, String treeSha, String parentSha) {
+        try {
+            Request req = request(API_BASE + "/repos/" + owner + "/" + repo + "/git/commits", token)
+                    .post(RequestBody.create(MediaType.parse("application/json"),
+                            buildCommitBody(message, treeSha, parentSha).toString()))
+                    .build();
+            try (Response r = CLIENT.newCall(req).execute()) {
+                String body = readBody(r);
+                if (r.code() != 201 && r.code() != 200) return GH.fail(friendlyHttp(r.code(), body));
+                String sha = parseRefSha(body);
+                return sha == null ? GH.fail("Commit-Antwort unvollständig") : GH.ok(sha);
+            }
+        } catch (IOException | JSONException e) {
+            return GH.fail("Commit-Fehler: " + e.getMessage());
+        }
+    }
+
+    /** PATCH /repos/{o}/{r}/git/refs/heads/{branch} – Branch auf neuen Commit bewegen (fast-forward). */
+    public static GH<String> updateRef(String token, String owner, String repo, String branch, String commitSha) {
+        try {
+            Request req = request(API_BASE + "/repos/" + owner + "/" + repo + "/git/refs/heads/" + branch, token)
+                    .patch(RequestBody.create(MediaType.parse("application/json"),
+                            buildRefBody(commitSha).toString()))
+                    .build();
+            try (Response r = CLIENT.newCall(req).execute()) {
+                String body = readBody(r);
+                if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+                return GH.ok(commitSha);
+            }
+        } catch (IOException | JSONException e) {
+            return GH.fail("Ref-Fehler: " + e.getMessage());
+        }
+    }
+
+    /** POST /repos/{o}/{r}/git/refs – Branch NEU anlegen (leeres Repo, Initial-Commit). */
+    public static GH<String> createRef(String token, String owner, String repo, String branch, String commitSha) {
+        try {
+            Request req = request(API_BASE + "/repos/" + owner + "/" + repo + "/git/refs", token)
+                    .post(RequestBody.create(MediaType.parse("application/json"),
+                            buildCreateRefBody(branch, commitSha).toString()))
+                    .build();
+            try (Response r = CLIENT.newCall(req).execute()) {
+                String body = readBody(r);
+                if (r.code() != 201 && r.code() != 200) return GH.fail(friendlyHttp(r.code(), body));
+                return GH.ok(commitSha);
+            }
+        } catch (IOException | JSONException e) {
+            return GH.fail("Ref-Fehler: " + e.getMessage());
+        }
+    }
+
+    // =====================================================================================
+    // Git-Data-Parser (reine Statik – JVM-testbar)
+    // =====================================================================================
+
+    /** ref-Antwort → object.sha; null bei kaputt. */
+    static String parseRefSha(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        try {
+            String sha = new JSONObject(json).getJSONObject("object").optString("sha", "");
+            return sha.isEmpty() ? null : sha;
+        } catch (JSONException e) { return null; }
+    }
+
+    /** commit-Antwort → tree.sha; null bei kaputt. */
+    static String parseCommitTreeSha(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        try {
+            String sha = new JSONObject(json).getJSONObject("tree").optString("sha", "");
+            return sha.isEmpty() ? null : sha;
+        } catch (JSONException e) { return null; }
+    }
+
+    /** tree-Antwort (recursive) → Map path→blob-sha; NUR type=="blob" (Verzeichnisse raus). */
+    static Map<String, String> parseTree(String json) {
+        Map<String, String> out = new TreeMap<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            JSONArray tree = new JSONObject(json).optJSONArray("tree");
+            if (tree == null) return out;
+            for (int i = 0; i < tree.length(); i++) {
+                JSONObject e = tree.optJSONObject(i);
+                if (e == null) continue;
+                if (!"blob".equals(e.optString("type"))) continue;
+                String path = e.optString("path", "");
+                String sha = e.optString("sha", "");
+                if (!path.isEmpty() && !sha.isEmpty()) out.put(path, sha);
+            }
+        } catch (JSONException ignored) { }
+        return out;
+    }
+
+    /** tree-Antwort truncated? (fehlt = false). */
+    static boolean isTreeTruncated(String json) {
+        if (json == null || json.trim().isEmpty()) return false;
+        try {
+            return new JSONObject(json).optBoolean("truncated", false);
+        } catch (JSONException e) { return false; }
+    }
+
+    /** POST blobs-Antwort → sha; null bei kaputt. */
+    static String parseBlobSha(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        try {
+            String sha = new JSONObject(json).optString("sha", "");
+            return sha.isEmpty() ? null : sha;
+        } catch (JSONException e) { return null; }
+    }
+
+    /** POST blobs-Body: Base64 + encoding. */
+    static JSONObject buildBlobBody(byte[] content) throws JSONException {
+        return new JSONObject().put("content", encodeContent(content))
+                .put("encoding", "base64");
+    }
+
+    /** POST trees-Body: base_tree + Änderungen [path, blobSha|null] (null = Pfad löschen). */
+    static JSONObject buildTreeBody(String baseTreeSha, List<String[]> entries) throws JSONException {
+        JSONObject body = new JSONObject();
+        if (baseTreeSha != null && !baseTreeSha.isEmpty()) body.put("base_tree", baseTreeSha);
+        JSONArray tree = new JSONArray();
+        for (String[] e : entries) {
+            JSONObject o = new JSONObject().put("path", e[0])
+                    .put("mode", "100644")
+                    .put("type", "blob");
+            if (e[1] == null) o.put("sha", JSONObject.NULL);   // Löschen
+            else o.put("sha", e[1]);
+            tree.put(o);
+        }
+        return body.put("tree", tree);
+    }
+
+    /** POST commits-Body: message + tree + parents (parentSha null = Initial-Commit ohne parents). */
+    static JSONObject buildCommitBody(String message, String treeSha, String parentSha) throws JSONException {
+        JSONObject body = new JSONObject().put("message", message == null ? "" : message)
+                .put("tree", treeSha);
+        JSONArray parents = new JSONArray();
+        if (parentSha != null && !parentSha.isEmpty()) parents.put(parentSha);
+        return body.put("parents", parents);
+    }
+
+    /** PATCH refs-Body: Branch auf sha bewegen. */
+    static JSONObject buildRefBody(String commitSha) throws JSONException {
+        return new JSONObject().put("sha", commitSha);
+    }
+
+    /** POST refs-Body: Branch NEU anlegen (leeres Repo). */
+    static JSONObject buildCreateRefBody(String branch, String commitSha) throws JSONException {
+        return new JSONObject().put("ref", "refs/heads/" + branch).put("sha", commitSha);
+    }
+
+    /**
+     * Lokaler git-blob-SHA (SHA-1 über "blob <len>\0<content>", hex – exakt wie
+     * git hash-object). Damit entscheidet der Push-Diff ohne API-Call, ob eine Datei
+     * remote schon identisch ist.
+     */
+    static String gitBlobSha(byte[] content) {
+        byte[] data = content == null ? new byte[0] : content;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            md.update(("blob " + data.length + "\0").getBytes(StandardCharsets.UTF_8));
+            md.update(data);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest()) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
         }
     }
 
