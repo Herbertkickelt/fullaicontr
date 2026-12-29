@@ -85,6 +85,9 @@ public class SubagentManager {
                 && cfg.roleEngines.get(role) != null) {
             runEngine = cfg.roleEngines.get(role);
         }
+        // 🔇 Subagent-Zwischentexte nicht live streamen (nur der Haupt-Agent streamt)
+        java.util.function.Consumer<String> prevChunk = ApiClient.TEXT_CHUNK;
+        ApiClient.TEXT_CHUNK = null;
         DEPTH.set(d + 1);
         try {
             JSONArray messages = new JSONArray();
@@ -116,6 +119,7 @@ public class SubagentManager {
         } catch (Exception e) {
             return ToolResult.fail("Subagent-Fehler: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
         } finally {
+            ApiClient.TEXT_CHUNK = prevChunk;   // 🔇 Streaming-Flag wiederherstellen
             DEPTH.set(d);
             if (d == 0) DEPTH.remove();   // Hygiene: Top-Level-Task hinterlässt keinen ThreadLocal-Eintrag;
                                           // bei d>0 nur zuruecksetzen (remove() wuerde die Eltern-Tiefe loeschen,

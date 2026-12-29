@@ -1372,11 +1372,20 @@ public class ApiClient {
         String url = info.baseUrl;
         try {
             JSONObject body = buildOpenAIAgentBody(info.model, messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
+            boolean stream = prefs.isStreaming() && TEXT_CHUNK != null;   // Agent-Antworten live streamen (Nutzerwunsch)
+            if (stream) body.put("stream", true);
             Request.Builder b = new Request.Builder().url(url);
             if (key != null && !key.isEmpty()) b.addHeader("Authorization", "Bearer " + key);
             b.post(RequestBody.create(MediaType.parse("application/json"), body.toString()));
             try (Response r = execute(clientFor(url).newCall(b.build()))) {
-                String json = r.body().string();
+                if (stream) {
+                    String ct = r.header("Content-Type", "");
+                    if (r.isSuccessful() && ct.contains("text/event-stream")) {
+                        return readAgentSse(r);   // streamt Deltas an TEXT_CHUNK, liefert synthetisches Response-JSON
+                    }
+                    // Provider hat stream ignoriert -> normaler JSON-Pfad (Body ist kein SSE)
+                }
+                String json = readBodyCapped(r, 2_000_000);
                 if (!r.isSuccessful()) return agentError("HTTP " + r.code() + ": " + shorten(json, 300));
                 JSONObject obj = new JSONObject(json);
                 if (obj.has("error") && !obj.has("choices")) return agentError(String.valueOf(obj.get("error")));
@@ -1387,6 +1396,91 @@ public class ApiClient {
         } catch (Exception e) {
             return agentError("Parsing-Fehler: " + e.getMessage());
         }
+    }
+
+    /**
+     * Agent-SSE-Stream: content-Deltas -> TEXT_CHUNK (live), tool_calls-Fragmente werden nach
+     * Index zusammengeführt. Liefert ein synthetisches Response-JSON im Normalformat:
+     * {"choices":[{"message":{"role":"assistant","content":..,"tool_calls":[..]}}]}
+     * Abbruch: TEXT_CHUNK == null -> bisheriger Stand wird zurückgegeben.
+     */
+    private static JSONObject readAgentSse(Response r) throws IOException, org.json.JSONException {
+        StringBuilder content = new StringBuilder();
+        java.util.Map<Integer, JSONObject> toolAcc = new java.util.LinkedHashMap<>();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(r.body().byteStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (TEXT_CHUNK == null) break;   // Stop gedrückt -> Graceful-Abbruch
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).trim();
+                if ("[DONE]".equals(payload) || payload.isEmpty()) continue;
+                try {
+                    JSONObject obj = new JSONObject(payload);
+                    JSONArray choices = obj.optJSONArray("choices");
+                    if (choices == null || choices.length() == 0) continue;
+                    JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
+                    if (delta == null) continue;
+                    String c = delta.optString("content", "");
+                    if (!c.isEmpty()) {
+                        if (content.length() < 2_000_000) {
+                            content.append(c);
+                            String chunk = TEXT_CHUNK == null ? null : null;
+                            java.util.function.Consumer<String> tc = TEXT_CHUNK;
+                            if (tc != null) tc.accept(c);
+                        }
+                    }
+                    JSONArray tcs = delta.optJSONArray("tool_calls");
+                    if (tcs != null) mergeToolCallFragments(toolAcc, tcs);
+                } catch (Exception ignored) { }   // kaputte Zeile überspringen
+            }
+        }
+        // Synthetisches Response-JSON im Normalformat (kompatibel mit parseToolCalls/extractFinalText)
+        JSONObject message = new JSONObject().put("role", "assistant");
+        if (content.length() > 0) message.put("content", content.toString());
+        if (!toolAcc.isEmpty()) {
+            JSONArray tcs = new JSONArray();
+            for (JSONObject t : toolAcc.values()) tcs.put(t);
+            message.put("tool_calls", tcs);
+            if (content.length() == 0) message.put("content", "");
+        }
+        JSONObject choice = new JSONObject().put("message", message);
+        return new JSONObject().put("choices", new JSONArray().put(choice));
+    }
+
+    /** OpenAI-Streaming: tool_calls-Fragmente (nach index) in den Akkumulator mergen. */
+    static void mergeToolCallFragments(java.util.Map<Integer, JSONObject> acc, JSONArray deltaToolCalls) throws JSONException {
+        for (int i = 0; i < deltaToolCalls.length(); i++) {
+            JSONObject frag = deltaToolCalls.optJSONObject(i);
+            if (frag == null) continue;
+            int idx = frag.has("index") ? frag.optInt("index") : acc.size();
+            JSONObject accEntry = acc.get(idx);
+            if (accEntry == null) {
+                accEntry = new JSONObject()
+                        .put("id", frag.optString("id", "call_" + idx))
+                        .put("type", "function")
+                        .put("function", new JSONObject().put("name", "").put("arguments", ""));
+                acc.put(idx, accEntry);
+            }
+            if (frag.has("id") && !frag.optString("id", "").isEmpty()) accEntry.put("id", frag.optString("id"));
+            JSONObject fn = frag.optJSONObject("function");
+            if (fn != null) {
+                JSONObject accFn = accEntry.optJSONObject("function");
+                if (accFn == null) { accFn = new JSONObject(); accEntry.put("function", accFn); }
+                String n = fn.optString("name", "");
+                if (!n.isEmpty()) accFn.put("name", n);
+                String args = fn.optString("arguments", "");
+                if (!args.isEmpty()) accFn.put("arguments", accFn.optString("arguments", "") + args);
+            }
+        }
+    }
+
+    /** Akkumulator -> tool_calls-Array im Normalformat (sortiert nach Index). */
+    static JSONArray toolCallsFromAcc(java.util.Map<Integer, JSONObject> acc) {
+        JSONArray out = new JSONArray();
+        List<Integer> keys = new ArrayList<>(acc.keySet());
+        Collections.sort(keys);
+        for (Integer k : keys) out.put(acc.get(k));
+        return out;
     }
 
     private static JSONObject callAnthropicAgent(ProviderInfo info, String key, JSONArray messages, JSONArray tools, Prefs prefs) {

@@ -1732,6 +1732,7 @@ public class MainActivity extends AppCompatActivity {
         AgentForegroundService.stop(this);
         ToolRegistry.APPROVAL = null;
         prefs.clearAgentRunState();   // abgebrochener Lauf gilt nicht als crashed
+        ApiClient.TEXT_CHUNK = null;
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
@@ -1790,6 +1791,21 @@ public class MainActivity extends AppCompatActivity {
         for (File f : ws.listFiles(ws.getRoot(), true, 2000))
             if (f.isFile()) snapshot.put(ws.relPath(f), f.lastModified());
 
+        // 📡 Antwort-Streaming im Agent-Modus: Deltas live in eine Bot-Nachricht (Clean-View sichtbar)
+        final int[] liveIdx = {-1};
+        ApiClient.TEXT_CHUNK = chunk -> runIfAlive(() -> {
+            if (stale(gen)) return;
+            if (liveIdx[0] < 0) {
+                chatAdapter.add(new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_BOT, chunk, null, false));
+                liveIdx[0] = chatAdapter.size() - 1;
+            } else {
+                ChatAdapter.DisplayMessage lm = chatAdapter.get(liveIdx[0]);
+                if (lm != null) lm.text = (lm.text == null ? "" : lm.text) + chunk;
+                chatAdapter.notifyItemAt(liveIdx[0]);
+            }
+            if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
+        });
+
         // UI-Listener für Tool-Karten (im Clean-View unsichtbar, über "🛠 Agent" einblendbar).
         // onDone/onError steuert hier NICHT das UI – das macht der Multi-Route-Runner am Ende.
         final AgentLoop.Listener uiListener = new AgentLoop.Listener() {
@@ -1797,8 +1813,10 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (stale(gen)) return;
                     dash.add(c.name, buildArgsSummary(c));
+                    statusLine.setText("🤖 " + c.name + " " + buildArgsSummary(c));
                     chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
                     chatAdapter.setDashboard(dash.render());
+                    if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }   // Zwischentext der Iteration entfernen
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
@@ -1817,6 +1835,7 @@ public class MainActivity extends AppCompatActivity {
                     tm.toolDetail = buildToolDetail(c, r);
                     tm.toolDiff = r.diff;
                     dash.complete(c.name, buildArgsSummary(c), r.success);
+                    statusLine.setText("✓ " + c.name + " fertig");
                     chatAdapter.setDashboard(dash.render());
                     if (idx >= 0) chatAdapter.notifyItemAt(idx);   // FIX: items-Index -> sichtbare Position
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
@@ -1994,6 +2013,7 @@ public class MainActivity extends AppCompatActivity {
                         + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
                 if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
                 if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
+                if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }
                 addMessage(fFinal, false, meta);
                 history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
                 if (prefs.isTts()) tts.speak(fFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)
@@ -2415,6 +2435,7 @@ public class MainActivity extends AppCompatActivity {
         chatAdapter.setDashboard("");
         if (statusLine != null) statusLine.setText("");
         updateDiffBadge();
+        ApiClient.TEXT_CHUNK = null;
         isProcessing.set(false);
         updateSuggestions();
         sendButton.setEnabled(true);
