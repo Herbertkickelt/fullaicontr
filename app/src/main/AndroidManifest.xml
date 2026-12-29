@@ -44,6 +44,10 @@
         </activity>
         <activity android:name="com.fullaicontr.ProviderKeysActivity" android:exported="false"/>
         <activity android:name="com.fullaicontr.ChatsActivity" android:exported="false"/>
+        <activity
+            android:name="com.fullaicontr.GitHubActivity"
+            android:exported="false"
+            android:parentActivityName="com.fullaicontr.SettingsActivity"/>
 
         <activity
             android:name="com.fullaicontr.FileExplorerActivity"

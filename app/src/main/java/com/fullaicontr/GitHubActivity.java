@@ -1,0 +1,601 @@
+package com.fullaicontr;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.widget.Toolbar;
+import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * GitHub-Screen (K12): Login via Personal Access Token (wird gemerkt, verschlüsselt),
+ * Repo-Liste + Repo-Panel mit Commit-Log, Klonen als Projekt (zipball → importZipFlat),
+ * Push des aktiven Projekts (Diff gegen den letzten Push-Snapshot → Contents-API) und
+ * Verknüpfung Projekt ↔ Repo (Prefs). Netzwerk-Calls laufen in EINEM Hintergrund-Thread
+ * (Executor); UI-Updates via runOnUiThread. busy-Flag verhindert parallele Läufe.
+ *
+ * V1-Bewusstsein: Push legt/ändert/löscht Dateien einzeln via Contents-API (jede Datei
+ * ein Commit auf dem Default-Branch); Pull in ein BESTEHENDES Projekt kommt später –
+ * Klonen erzeugt immer ein frisches Projekt.
+ */
+public class GitHubActivity extends AppCompatActivity {
+
+    private Prefs prefs;
+    private LinearLayout rows;
+    private EditText tokenInput;
+    private TextView loginStatus;
+    private LinearLayout linkBoxView;      // Verknüpfungs-Karte (wird bei Änderung ersetzt)
+    private LinearLayout repoListBox;
+    private LinearLayout repoPanel;
+    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private volatile boolean busy = false;
+
+    private List<GitHubApi.RepoInfo> repos = new ArrayList<>();
+    private GitHubApi.RepoInfo selectedRepo;   // aktuell angezeigtes Repo (Panel)
+
+    private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;   // Push-Cap pro Datei
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new Prefs(this);
+        if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
+        CrashLog.install(this);
+        setContentView(R.layout.activity_github);
+
+        Toolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+        if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+        toolbar.setNavigationOnClickListener(v -> finish());
+
+        rows = findViewById(R.id.ghRows);
+        buildUi();
+
+        // Token bereits hinterlegt -> automatisch anmelden und Repos laden
+        if (!prefs.getGitHubToken().isEmpty() && !prefs.getGitHubLogin().isEmpty()) {
+            loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin() + " – Repos werden geladen …");
+            loadRepos();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        net.shutdownNow();
+        super.onDestroy();
+    }
+
+    // =====================================================================================
+    // UI-Aufbau (dynamisch, Stil der App)
+    // =====================================================================================
+
+    private void buildUi() {
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+
+        TextView loginTitle = title("🔐 Login (Personal Access Token)");
+        rows.addView(loginTitle);
+        rows.addView(note("Token mit Repo-Rechten auf github.com erstellen (Settings → Developer settings → "
+                + "Fine-grained/Classic Token, Scope: Contents read & write). Wird verschlüsselt gespeichert."));
+
+        tokenInput = new EditText(this);
+        tokenInput.setHint("ghp_… / github_pat_…");
+        tokenInput.setText(prefs.getGitHubToken());
+        tokenInput.setTextSize(13);
+        tokenInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        tokenInput.setBackgroundResource(R.drawable.chip_bg);
+        rows.addView(tokenInput);
+
+        LinearLayout loginRow = new LinearLayout(this);
+        loginRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button loginBtn = new Button(this);
+        loginBtn.setText("Anmelden & Repos laden");
+        loginBtn.setOnClickListener(v -> {
+            String t = tokenInput.getText().toString().trim();
+            prefs.setGitHubToken(t);
+            if (t.isEmpty()) { Toast.makeText(this, "Kein Token eingetragen", Toast.LENGTH_SHORT).show(); return; }
+            prefs.setGitHubLogin("");   // neu verifizieren
+            loginStatus.setText("⏳ Token wird geprüft …");
+            loadRepos();
+        });
+        loginRow.addView(loginBtn);
+        Button logoutBtn = new Button(this);
+        logoutBtn.setText("Abmelden");
+        logoutBtn.setOnClickListener(v -> {
+            prefs.setGitHubToken("");
+            prefs.setGitHubLogin("");
+            repos.clear();
+            selectedRepo = null;
+            rebuildLists();
+            loginStatus.setText("⚪ Nicht angemeldet");
+            tokenInput.setText("");
+            Toast.makeText(this, "GitHub-Token gelöscht", Toast.LENGTH_SHORT).show();
+        });
+        loginRow.addView(logoutBtn);
+        rows.addView(loginRow);
+
+        loginStatus = new TextView(this);
+        loginStatus.setTextSize(13);
+        loginStatus.setPadding(0, pad, 0, pad);
+        loginStatus.setText(prefs.getGitHubLogin().isEmpty() ? "⚪ Nicht angemeldet" : "🐙 Angemeldet als " + prefs.getGitHubLogin());
+        rows.addView(loginStatus);
+
+        // 🔗 Verknüpfung aktives Projekt
+        rows.addView(title("🔗 Aktives Projekt ↔ Repo"));
+        linkBoxView = (LinearLayout) linkBox();
+        rows.addView(linkBoxView);
+
+        // Repo-Liste
+        rows.addView(title("📦 Deine Repos"));
+        repoListBox = new LinearLayout(this);
+        repoListBox.setOrientation(LinearLayout.VERTICAL);
+        rows.addView(repoListBox);
+
+        // Repo-Panel (Info + Commits + Aktionen)
+        rows.addView(title("🐙 Repo"));
+        repoPanel = new LinearLayout(this);
+        repoPanel.setOrientation(LinearLayout.VERTICAL);
+        rows.addView(repoPanel);
+
+        rebuildLists();
+    }
+
+    /** Verknüpfungs-Karte: aktives Projekt ↔ gemerktes Repo + Push-Button. */
+    private View linkBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundResource(R.drawable.chip_bg);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad, pad, pad);
+
+        String project = prefs.getActiveProject();
+        String ownerRepo = project.isEmpty() ? "" : prefs.getGitHubRepo(project);
+        TextView t = new TextView(this);
+        t.setTextSize(13);
+        if (project.isEmpty()) {
+            t.setText("Kein aktives Projekt – im Datei-Explorer (📂) ein Projekt wählen.");
+        } else if (ownerRepo.isEmpty()) {
+            t.setText("📁 Projekt „" + project + "“ ist noch mit keinem Repo verknüpft – unten ein Repo wählen und „Verknüpfen“ tippen.");
+        } else {
+            t.setText("📁 " + project + "  ↔  🐙 " + ownerRepo);
+        }
+        box.addView(t);
+
+        if (!project.isEmpty() && !ownerRepo.isEmpty()) {
+            Button pushBtn = new Button(this);
+            pushBtn.setText("📤 Projekt „" + project + "“ nach " + ownerRepo + " pushen");
+            pushBtn.setOnClickListener(v -> startPush(ownerRepo));
+            box.addView(pushBtn);
+            Button unlinkBtn = new Button(this);
+            unlinkBtn.setText("Verknüpfung lösen");
+            unlinkBtn.setOnClickListener(v -> {
+                prefs.setGitHubRepo(project, "");
+                refreshLinkBoxes();
+                Toast.makeText(this, "Verknüpfung gelöst", Toast.LENGTH_SHORT).show();
+            });
+            box.addView(unlinkBtn);
+        }
+        return box;
+    }
+
+    private void refreshLinkBoxes() {
+        int idx = rows.indexOfChild(linkBoxView);
+        if (idx < 0) idx = 0;
+        rows.removeView(linkBoxView);
+        linkBoxView = (LinearLayout) linkBox();
+        rows.addView(linkBoxView, idx);
+    }
+
+    private TextView title(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        int pad = (int) (10 * getResources().getDisplayMetrics().density);
+        t.setPadding(0, pad, 0, pad / 2);
+        return t;
+    }
+
+    private TextView note(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density), 0, (int) (6 * getResources().getDisplayMetrics().density));
+        return t;
+    }
+
+    // =====================================================================================
+    // Login + Repo-Liste
+    // =====================================================================================
+
+    private void loadRepos() {
+        if (busy) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        net.execute(() -> {
+            GitHubApi.GH<GitHubApi.RepoUser> user = GitHubApi.verifyToken(token);
+            if (!user.isOk()) {
+                ui(() -> { loginStatus.setText("❌ " + user.error); busy = false; });
+                return;
+            }
+            prefs.setGitHubLogin(user.data.login);
+            GitHubApi.GH<List<GitHubApi.RepoInfo>> list = GitHubApi.listRepos(token);
+            if (!list.isOk()) {
+                ui(() -> { loginStatus.setText("❌ " + list.error); busy = false; });
+                return;
+            }
+            repos = list.data;
+            ui(() -> {
+                loginStatus.setText("🐙 Angemeldet als " + user.data.login + (user.data.name != null && !user.data.name.isEmpty() ? " (" + user.data.name + ")" : "")
+                        + "  ·  " + repos.size() + " Repos");
+                rebuildLists();
+                busy = false;
+            });
+        });
+    }
+
+    private void rebuildLists() {
+        repoListBox.removeAllViews();
+        if (repos.isEmpty()) {
+            repoListBox.addView(note(reposWereLoaded() ? "Keine Repos gefunden (Token-Rechte?)" : "Noch nicht geladen – oben anmelden."));
+        }
+        for (GitHubApi.RepoInfo r : repos) {
+            repoListBox.addView(repoCard(r));
+        }
+        rebuildPanel();
+    }
+
+    private boolean reposWereLoaded() { return !prefs.getGitHubLogin().isEmpty() && !busy; }
+
+    private View repoCard(GitHubApi.RepoInfo r) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.chip_bg);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        card.setPadding(pad, pad, pad, pad);
+        card.setClickable(true);
+
+        TextView name = new TextView(this);
+        name.setText((r.privateRepo ? "🔒 " : "🌐 ") + r.fullName + (r.stargazers > 0 ? "  ⭐ " + r.stargazers : ""));
+        name.setTextSize(14);
+        name.setTypeface(null, android.graphics.Typeface.BOLD);
+        card.addView(name);
+
+        if (!r.description.isEmpty()) {
+            TextView d = new TextView(this);
+            d.setText(r.description);
+            d.setTextSize(12);
+            card.addView(d);
+        }
+        TextView meta = new TextView(this);
+        meta.setText("⑂ " + (r.defaultBranch.isEmpty() ? "main?" : r.defaultBranch)
+                + (r.pushedAt.isEmpty() ? "" : "  ·  letzter Push: " + fmtDate(r.pushedAt)));
+        meta.setTextSize(11);
+        card.addView(meta);
+
+        card.setOnClickListener(v -> selectRepo(r));
+        return card;
+    }
+
+    // =====================================================================================
+    // Repo-Panel: Info, Commit-Log, Verknüpfen, Klonen
+    // =====================================================================================
+
+    private void selectRepo(GitHubApi.RepoInfo r) {
+        selectedRepo = r;
+        rebuildPanel();
+        loadCommits(r);
+    }
+
+    private void rebuildPanel() {
+        repoPanel.removeAllViews();
+        if (selectedRepo == null) {
+            repoPanel.addView(note("Kein Repo ausgewählt – oben auf eine Repo-Karte tippen."));
+            return;
+        }
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+
+        TextView info = new TextView(this);
+        info.setText((selectedRepo.privateRepo ? "🔒 " : "🌐 ") + selectedRepo.fullName
+                + "\n⑂ Default-Branch: " + (selectedRepo.defaultBranch.isEmpty() ? "main (angenommen)" : selectedRepo.defaultBranch)
+                + (selectedRepo.description.isEmpty() ? "" : "\n" + selectedRepo.description));
+        info.setTextSize(13);
+        info.setBackgroundResource(R.drawable.chip_bg);
+        info.setPadding(pad, pad, pad, pad);
+        repoPanel.addView(info);
+
+        // Verknüpfen mit aktuellem Projekt
+        String project = prefs.getActiveProject();
+        if (!project.isEmpty()) {
+            String linked = prefs.getGitHubRepo(project);
+            Button linkBtn = new Button(this);
+            linkBtn.setText(linked.equals(selectedRepo.fullName)
+                    ? "✅ Bereits verknüpft mit „" + project + "“ (erneut verknüpfen)"
+                    : "🔗 Mit Projekt „" + project + "“ verknüpfen");
+            linkBtn.setOnClickListener(v -> {
+                prefs.setGitHubRepo(project, selectedRepo.fullName);
+                refreshLinkBoxes();
+                rebuildPanel();
+                Toast.makeText(this, "Projekt „" + project + "“ ↔ " + selectedRepo.fullName, Toast.LENGTH_SHORT).show();
+            });
+            repoPanel.addView(linkBtn);
+        }
+
+        // Push (wenn verknüpft)
+        String ownerRepo = project.isEmpty() ? "" : prefs.getGitHubRepo(project);
+        if (selectedRepo.fullName.equals(ownerRepo)) {
+            Button pushBtn = new Button(this);
+            pushBtn.setText("📤 Push: Projekt „" + project + "“ → " + selectedRepo.fullName);
+            pushBtn.setOnClickListener(v -> startPush(selectedRepo.fullName));
+            repoPanel.addView(pushBtn);
+        }
+
+        // Klonen als neues Projekt
+        Button cloneBtn = new Button(this);
+        cloneBtn.setText("📥 Repo als neues Projekt klonen");
+        cloneBtn.setOnClickListener(v -> askCloneName(selectedRepo));
+        repoPanel.addView(cloneBtn);
+
+        // Commit-Log
+        TextView logTitle = new TextView(this);
+        logTitle.setText("📜 Commit-Log (letzte 20)");
+        logTitle.setTextSize(13);
+        logTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        logTitle.setPadding(0, pad, 0, 0);
+        repoPanel.addView(logTitle);
+
+        LinearLayout commitsBox = new LinearLayout(this);
+        commitsBox.setOrientation(LinearLayout.VERTICAL);
+        commitsBox.setTag("commits");
+        commitsBox.addView(note("wird geladen …"));
+        repoPanel.addView(commitsBox);
+    }
+
+    private void loadCommits(GitHubApi.RepoInfo r) {
+        if (busy) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        String[] or = GitHubApi.splitOwnerRepo(r.fullName);
+        if (or == null) { busy = false; return; }
+        final String owner = or[0], repo = or[1];
+        final String branch = r.defaultBranch;
+        net.execute(() -> {
+            GitHubApi.GH<List<GitHubApi.CommitEntry>> res = GitHubApi.listCommits(token, owner, repo, branch, 20);
+            ui(() -> {
+                LinearLayout box = findCommitsBox();
+                if (box == null) { busy = false; return; }
+                box.removeAllViews();
+                if (!res.isOk()) {
+                    box.addView(note("❌ " + res.error));
+                } else if (res.data.isEmpty()) {
+                    box.addView(note("Keine Commits gefunden."));
+                } else {
+                    for (GitHubApi.CommitEntry c : res.data) {
+                        TextView t = new TextView(this);
+                        t.setText("• " + c.sha8() + "  " + c.firstLine()
+                                + (c.author.isEmpty() ? "" : "\n  ↳ " + c.author + (c.date.isEmpty() ? "" : ", " + fmtDate(c.date))));
+                        t.setTextSize(12);
+                        box.addView(t);
+                    }
+                }
+                busy = false;
+            });
+        });
+    }
+
+    private LinearLayout findCommitsBox() {
+        for (int i = 0; i < repoPanel.getChildCount(); i++) {
+            View v = repoPanel.getChildAt(i);
+            if ("commits".equals(v.getTag())) return (LinearLayout) v;
+        }
+        return null;
+    }
+
+    // =====================================================================================
+    // Klonen (zipball → neues Projekt)
+    // =====================================================================================
+
+    private void askCloneName(GitHubApi.RepoInfo r) {
+        String[] or = GitHubApi.splitOwnerRepo(r.fullName);
+        String suggest = or == null ? "Klon" : or[1];
+        EditText input = new EditText(this);
+        input.setText(suggest);
+        new AlertDialog.Builder(this)
+                .setTitle("📥 Als Projekt klonen")
+                .setMessage("Repo " + r.fullName + " wird als NEUES Projekt heruntergeladen (zipball) und aktiviert.")
+                .setView(input)
+                .setPositiveButton("Klonen", (d, w) -> startClone(r.fullName, input.getText().toString().trim()))
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void startClone(String fullName, String projectName) {
+        if (busy) return;
+        if (projectName.isEmpty()) { Toast.makeText(this, "Projektname fehlt", Toast.LENGTH_SHORT).show(); return; }
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        String[] or = GitHubApi.splitOwnerRepo(fullName);
+        if (or == null) { busy = false; return; }
+        final String owner = or[0], repo = or[1];
+        Toast.makeText(this, "⏳ Klonen läuft …", Toast.LENGTH_SHORT).show();
+        net.execute(() -> {
+            try {
+                try (InputStream in = GitHubApi.openZipStream(token, owner, repo, null)) {
+                    Workspace ws = new Workspace(this);
+                    ProjectArchive.Stats st = ProjectArchive.importZipFlat(ws, in, projectName);
+                    ui(() -> {
+                        Toast.makeText(this, "✅ Klon fertig: " + st.summary()
+                                + (st.errors.isEmpty() ? "" : " (Fehler: " + st.errors.size() + ")"), Toast.LENGTH_LONG).show();
+                        refreshLinkBoxes();
+                        busy = false;
+                    });
+                }
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                ui(() -> { Toast.makeText(this, "❌ Klonen fehlgeschlagen: " + msg, Toast.LENGTH_LONG).show(); busy = false; });
+            }
+        });
+    }
+
+    // =====================================================================================
+    // Push (Diff gegen letzten Snapshot → Contents-API)
+    // =====================================================================================
+
+    private void startPush(String ownerRepo) {
+        if (busy) return;
+        String project = prefs.getActiveProject();
+        if (project.isEmpty()) { Toast.makeText(this, "Kein aktives Projekt", Toast.LENGTH_SHORT).show(); return; }
+        String[] or = GitHubApi.splitOwnerRepo(ownerRepo);
+        if (or == null) { Toast.makeText(this, "Ungültige Repo-Angabe: " + ownerRepo, Toast.LENGTH_SHORT).show(); return; }
+
+        Workspace ws = new Workspace((Context) this);
+        Map<String, String> local = PushSnapshot.scan(ws, project);
+        Map<String, String> last = PushSnapshot.load(ws, project);
+        PushSnapshot.Diff d = PushSnapshot.diff(last, local);
+        if (d.isEmpty()) { Toast.makeText(this, "✅ Alles bereits gepusht (keine Änderungen)", Toast.LENGTH_LONG).show(); return; }
+        if (d.size() > GitHubApi.MAX_PUSH_FILES) {
+            Toast.makeText(this, "Zu viele Änderungen (" + d.size() + " > " + GitHubApi.MAX_PUSH_FILES + ") – in kleineren Schritten pushen", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        StringBuilder files = new StringBuilder();
+        List<String> all = new ArrayList<>();
+        all.addAll(d.added);
+        all.addAll(d.changed);
+        all.addAll(d.deleted);
+        for (int i = 0; i < all.size() && i < 10; i++) files.append("\n  • ").append(all.get(i));
+        if (all.size() > 10) files.append("\n  … (").append(all.size() - 10).append(" weitere)");
+
+        EditText input = new EditText(this);
+        input.setText("Update von FullAiContr (" + project + ")");
+        new AlertDialog.Builder(this)
+                .setTitle("📤 Push: " + d.summary())
+                .setMessage("Projekt „" + project + "“ → " + ownerRepo + "\nDateien:" + files
+                        + "\n\nJede Datei wird als eigener Commit übertragen.")
+                .setView(input)
+                .setPositiveButton("Pushen", (dlg, w) -> pushFiles(project, or[0], or[1], input.getText().toString().trim(), local, last, d))
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void pushFiles(String project, String owner, String repo, String message,
+                           Map<String, String> local, Map<String, String> last, PushSnapshot.Diff d) {
+        if (busy) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String branch = selectedRepo != null && selectedRepo.defaultBranch != null && !selectedRepo.defaultBranch.isEmpty()
+                ? selectedRepo.defaultBranch : "main";
+        Toast.makeText(this, "⏳ Push läuft (Branch " + branch + ") …", Toast.LENGTH_SHORT).show();
+        net.execute(() -> {
+            Workspace ws = new Workspace((Context) this);
+            File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project);
+            Map<String, String> newSnap = last == null ? new TreeMap<>() : new TreeMap<>(last);
+            List<String> errors = new ArrayList<>();
+            int okCount = 0;
+
+            List<String> putPaths = new ArrayList<>();
+            putPaths.addAll(d.added);
+            putPaths.addAll(d.changed);
+            for (String path : putPaths) {
+                uiStatus("⏳ " + path + " …");
+                try {
+                    File f = new File(projDir, path.replace('/', File.separatorChar));
+                    if (f.length() > MAX_FILE_BYTES) {
+                        errors.add(path + ": Datei zu groß (>" + (MAX_FILE_BYTES / 1024 / 1024) + " MB)");
+                        continue;
+                    }
+                    byte[] content = Files.readAllBytes(f.toPath());
+                    GitHubApi.GH<String> shaRes = GitHubApi.getFileSha(token, owner, repo, branch, path);
+                    if (!shaRes.isOk()) { errors.add(path + ": " + shaRes.error); continue; }
+                    GitHubApi.GH<String> put = GitHubApi.putFile(token, owner, repo, branch, path, message, content, shaRes.data);
+                    if (put.isOk()) { okCount++; newSnap.put(path, local.get(path)); }
+                    else errors.add(path + ": " + put.error);
+                } catch (Exception e) {
+                    errors.add(path + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                }
+            }
+
+            for (String path : d.deleted) {
+                uiStatus("⏳ lösche " + path + " …");
+                try {
+                    GitHubApi.GH<String> shaRes = GitHubApi.getFileSha(token, owner, repo, branch, path);
+                    if (!shaRes.isOk()) { errors.add(path + ": " + shaRes.error); continue; }
+                    if (shaRes.data == null) { newSnap.remove(path); continue; }   // remote schon weg
+                    GitHubApi.GH<String> del = GitHubApi.deleteFile(token, owner, repo, branch, path, message, shaRes.data);
+                    if (del.isOk()) { okCount++; newSnap.remove(path); }
+                    else errors.add(path + ": " + del.error);
+                } catch (Exception e) {
+                    errors.add(path + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                }
+            }
+
+            try {
+                PushSnapshot.store(ws, project, newSnap);
+            } catch (Exception e) {
+                errors.add("Snapshot speichern: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+            }
+
+            final int okF = okCount;
+            final List<String> errF = errors;
+            ui(() -> {
+                uiStatus("");
+                loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());   // Fortschritt-Zeile zurücksetzen
+                if (errF.isEmpty()) {
+                    Toast.makeText(this, "✅ Push fertig: " + okF + " Dateien → " + owner + "/" + repo + "@" + branch, Toast.LENGTH_LONG).show();
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Push teilweise fehlgeschlagen")
+                            .setMessage("Erfolgreich: " + okF + " Dateien\nFehler (" + errF.size() + "):\n" + join(errF, 8))
+                            .setPositiveButton("OK", null)
+                            .show();
+                }
+                // Commits im Panel aktualisieren (neuer Stand sichtbar)
+                if (selectedRepo != null) loadCommits(selectedRepo);
+                busy = false;
+            });
+        });
+    }
+
+    // =====================================================================================
+    // Helfer
+    // =====================================================================================
+
+    private void ui(Runnable r) { runOnUiThread(r); }
+
+    private void uiStatus(String s) {
+        ui(() -> {
+            if (loginStatus != null && s != null && !s.isEmpty())
+                loginStatus.setText(s);   // Fortschrittzeile zweckentfremdet: sichtbarer Platz
+        });
+    }
+
+    private static String join(List<String> l, int max) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < l.size() && i < max; i++) sb.append("\n• ").append(l.get(i));
+        if (l.size() > max) sb.append("\n• … (").append(l.size() - max).append(" weitere)");
+        return sb.toString();
+    }
+
+    /** "2026-12-29T18:42:20Z" → "2026-12-29 18:42" (Anzeige-Format ohne TZ-Umrechnung). */
+    static String fmtDate(String iso) {
+        if (iso == null || iso.length() < 16) return iso == null ? "" : iso;
+        return iso.substring(0, 10) + " " + iso.substring(11, 16);
+    }
+}

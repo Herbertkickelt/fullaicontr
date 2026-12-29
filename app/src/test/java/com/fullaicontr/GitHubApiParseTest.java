@@ -1,0 +1,190 @@
+package com.fullaicontr;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import java.util.List;
+import static org.junit.Assert.*;
+
+/**
+ * GitHub-Integration: Parser für die REST-API-Antworten (reine Statik, JVM-testbar –
+ * Netzwerk-Calls selbst laufen nur on-device). Die JSON-Formate entsprechen
+ * api.github.com (/user, /user/repos, /repos/../commits, /repos/../contents, PUT-Body).
+ */
+public class GitHubApiParseTest {
+
+    // =====================================================================================
+    // /user (Login)
+    // =====================================================================================
+
+    @Test
+    public void userParsed() {
+        GitHubApi.RepoUser u = GitHubApi.parseUser(
+                "{\"login\":\"Herbertkickelt\",\"name\":\"Herbert\",\"id\":123}");
+        assertNotNull(u);
+        assertEquals("Herbertkickelt", u.login);
+        assertEquals("Herbert", u.name);
+    }
+
+    @Test
+    public void userNullOnBrokenOrEmpty() {
+        assertNull(GitHubApi.parseUser(null));
+        assertNull(GitHubApi.parseUser(""));
+        assertNull(GitHubApi.parseUser("kein json"));
+        assertNull(GitHubApi.parseUser("{\"id\":1}"));   // ohne login
+    }
+
+    // =====================================================================================
+    // /user/repos (Repo-Liste)
+    // =====================================================================================
+
+    @Test
+    public void reposParsedWithDefaults() {
+        List<GitHubApi.RepoInfo> repos = GitHubApi.parseRepos("[" +
+                "{\"full_name\":\"Herbertkickelt/fullaicontr\",\"private\":false," +
+                 "\"default_branch\":\"main\",\"description\":\"AI-Coding-Agent\"," +
+                 "\"stargazers_count\":7,\"pushed_at\":\"2026-12-29T18:42:20Z\"}," +
+                "{\"full_name\":\"Herbertkickelt/orion\",\"private\":true," +
+                 "\"description\":null,\"pushed_at\":null}" +
+                "]");
+        assertEquals(2, repos.size());
+        GitHubApi.RepoInfo r = repos.get(0);
+        assertEquals("Herbertkickelt/fullaicontr", r.fullName);
+        assertEquals("main", r.defaultBranch);
+        assertFalse(r.privateRepo);
+        assertEquals("AI-Coding-Agent", r.description);
+        assertEquals(7, r.stargazers);
+        assertEquals("Herbertkickelt/orion", repos.get(1).fullName);
+        assertTrue(repos.get(1).privateRepo);
+        assertEquals("", repos.get(1).defaultBranch);   // fehlt → leer (UI zeigt "–")
+    }
+
+    @Test
+    public void reposEmptyOnBrokenOrNonArray() {
+        assertTrue(GitHubApi.parseRepos(null).isEmpty());
+        assertTrue(GitHubApi.parseRepos("{}").isEmpty());
+        assertTrue(GitHubApi.parseRepos("kaputt").isEmpty());
+        assertTrue(GitHubApi.parseRepos("[{\"not\":\"a repo\"}, 5]").isEmpty());
+    }
+
+    // =====================================================================================
+    // /repos/{owner}/{repo}/commits (Log-Anzeige)
+    // =====================================================================================
+
+    @Test
+    public void commitsParsed() {
+        List<GitHubApi.CommitEntry> cs = GitHubApi.parseCommits("[" +
+                "{\"sha\":\"bf9b4ac1234567890abcdef\",\"commit\":{" +
+                 "\"message\":\"Gradio-Live-Streaming (Chat+Agent)\\n\\nDetails…\",\"author\":{" +
+                 "\"name\":\"Herbertkickelt\",\"date\":\"2026-12-29T18:42:20Z\"}}," +
+                 "\"author\":{\"login\":\"Herbertkickelt\"}}," +
+                "{\"sha\":\"6570d44\",\"commit\":{\"message\":\"Refusal-Bypass\"," +
+                 "\"author\":{\"name\":\"Herbert\",\"date\":\"2026-12-29T17:49:15Z\"}}," +
+                 "\"author\":null}" +
+                "]");
+        assertEquals(2, cs.size());
+        GitHubApi.CommitEntry c = cs.get(0);
+        assertEquals("bf9b4ac1", c.sha8());
+        assertEquals("Gradio-Live-Streaming (Chat+Agent)", c.firstLine());
+        assertEquals("Herbertkickelt", c.author);   // commit.author.name
+        GitHubApi.CommitEntry c2 = cs.get(1);
+        assertEquals("Herbert", c2.author);
+        assertEquals("Refusal-Bypass", c2.firstLine());
+    }
+
+    @Test
+    public void commitsEmptyOnBroken() {
+        assertTrue(GitHubApi.parseCommits(null).isEmpty());
+        assertTrue(GitHubApi.parseCommits("[]").isEmpty());
+        assertTrue(GitHubApi.parseCommits("kaputt").isEmpty());
+    }
+
+    @Test
+    public void commitFirstLineWithoutNewline() {
+        GitHubApi.CommitEntry c = GitHubApi.parseCommits(
+                "[{\"sha\":\"abc\",\"commit\":{\"message\":\"kurz\",\"author\":{}}}]").get(0);
+        assertEquals("kurz", c.firstLine());
+    }
+
+    // =====================================================================================
+    // GET/PUT contents (Push: remote blob sha + Base64-Body)
+    // =====================================================================================
+
+    @Test
+    public void contentsShaExtracted() {
+        assertEquals("9c48ad0d7a3b",
+                GitHubApi.parseContentsSha("{\"name\":\"A.java\",\"path\":\"src/A.java\"," +
+                        "\"sha\":\"9c48ad0d7a3b\",\"type\":\"file\",\"content\":\"…\"}"));
+    }
+
+    @Test
+    public void contentsShaNullWhenMissing() {
+        assertNull(GitHubApi.parseContentsSha(null));
+        assertNull(GitHubApi.parseContentsSha("{}"));
+        assertNull(GitHubApi.parseContentsSha("kaputt"));
+        assertNull(GitHubApi.parseContentsSha("{\"sha\":\"\"}"));
+    }
+
+    @Test
+    public void putBodyBuiltForCreate() throws Exception {
+        JSONObject body = GitHubApi.buildPutBody("Push von FullAiContr", "Hallo Welt\n".getBytes("UTF-8"), null, "main");
+        assertEquals("Push von FullAiContr", body.getString("message"));
+        assertEquals("main", body.getString("branch"));
+        // Base64 ohne Zeilenumbrüche, STANDARD-Decoder round-trip
+        assertEquals("Hallo Welt\n", new String(java.util.Base64.getDecoder().decode(body.getString("content")), "UTF-8"));
+        assertFalse(body.has("sha"));
+    }
+
+    @Test
+    public void putBodyBuiltForUpdate() throws Exception {
+        JSONObject body = GitHubApi.buildPutBody("m", new byte[]{1, 2, (byte) 0xFF}, "abc123", "dev");
+        assertEquals("abc123", body.getString("sha"));   // Update braucht remote blob sha
+        assertEquals("dev", body.getString("branch"));
+        byte[] decoded = java.util.Base64.getDecoder().decode(body.getString("content"));
+        assertArrayEquals(new byte[]{1, 2, (byte) 0xFF}, decoded);
+    }
+
+    @Test
+    public void binaryBase64RoundTrip() {
+        byte[] b = new byte[256];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) i;
+        String enc = GitHubApi.encodeContent(b);
+        assertFalse(enc.contains("\n"));
+        assertArrayEquals(b, java.util.Base64.getDecoder().decode(enc));
+    }
+
+    // =====================================================================================
+// friendlyHttp: Fehlerursachen statt Rätselraten
+    // =====================================================================================
+
+    @Test
+    public void friendlyErrors() {
+        assertEquals("Token ungültig oder abgelaufen", GitHubApi.friendlyHttp(401, ""));
+        assertTrue(GitHubApi.friendlyHttp(403, "").contains("Zugriff verweigert"));
+        assertTrue(GitHubApi.friendlyHttp(404, "").contains("nicht gefunden"));
+        assertTrue(GitHubApi.friendlyHttp(422, "{\"message\":\"sha wasn't supplied\"}").contains("sha"));
+        assertTrue(GitHubApi.friendlyHttp(429, "").contains("Rate-Limit"));
+        assertTrue(GitHubApi.friendlyHttp(500, "").contains("HTTP 500"));
+        assertTrue(GitHubApi.friendlyHttp(200, "{\"message\":\"insbesondere Meldung\"}").contains("Meldung"));
+    }
+
+    // =====================================================================================
+    // owner/repo-Splitting (Repo-Adressierung überall)
+    // =====================================================================================
+
+    @Test
+    public void ownerRepoSplit() {
+        String[] parts = GitHubApi.splitOwnerRepo("Herbertkickelt/fullaicontr");
+        assertEquals(2, parts.length);
+        assertEquals("Herbertkickelt", parts[0]);
+        assertEquals("fullaicontr", parts[1]);
+    }
+
+    @Test
+    public void ownerRepoInvalid() {
+        assertNull(GitHubApi.splitOwnerRepo(null));
+        assertNull(GitHubApi.splitOwnerRepo(""));
+        assertNull(GitHubApi.splitOwnerRepo("fullaicontr"));
+        assertNull(GitHubApi.splitOwnerRepo("a/b/c"));
+        assertNull(GitHubApi.splitOwnerRepo(" / "));
+    }
+}

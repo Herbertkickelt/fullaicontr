@@ -264,6 +264,25 @@ public class Prefs {
     public String getBudgetState() { return sp.getString("budget_state", "{}"); }
     public void setBudgetState(String v) { sp.edit().putString("budget_state", v == null ? "{}" : v).apply(); }
 
+    // ---- GitHub-Integration (K12: Remote push/pull via REST) ----
+
+    /** GitHub Personal Access Token (fine-grained mit repo/contents-Rechten); verschlüsselt wie API-Keys. */
+    public String getGitHubToken() { return sp.getString("github_token", ""); }
+    public void setGitHubToken(String v) { sp.edit().putString("github_token", v == null ? "" : v.trim()).apply(); }
+
+    /** Login-Name des verifizierten Tokens ("" = nicht angemeldet) – wird für "Angemeldet als …" gemerkt. */
+    public String getGitHubLogin() { return sp.getString("github_login", ""); }
+    public void setGitHubLogin(String v) { sp.edit().putString("github_login", v == null ? "" : v.trim()).apply(); }
+
+    /** Repo-Verknüpfung eines Projekts: "owner/repo" ("" = keine). Key je Projekt. */
+    public String getGitHubRepo(String project) {
+        return sp.getString("gh_repo_" + (project == null ? "" : project), "");
+    }
+    public void setGitHubRepo(String project, String ownerRepo) {
+        sp.edit().putString("gh_repo_" + (project == null ? "" : project),
+                ownerRepo == null ? "" : ownerRepo.trim()).apply();
+    }
+
     // ---- Key-/Konfigurations-Sicherung (überlebt App-Deinstallation) ----
 
     /** Alle key_/url_/model_-Einträge (für KeyBackup.export). */

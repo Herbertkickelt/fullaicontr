@@ -185,8 +185,47 @@ public final class ProjectArchive {
         return stats;
     }
 
-    /** Verarbeitet einen Zip-Eintrag: Verzeichnis -> mkdirs, Datei -> containment-geprueft schreiben. */
-    private static void importEntry(Workspace ws, ZipEntry entry, ZipInputStream zip,
+    /**
+     * GitHub-Import (zipball): wie {@link #importZip}, aber der Root-Ordner des Archivs
+     * (GitHub-zipball heißt er "owner-repo-sha/") wird ERKANNT und GESTRIPPET, damit die
+     * Dateien direkt im Projekt-Root landen. Erkennung: der ERSTE Eintrag ist ein Verzeichnis
+     * mit Endslash (GitHub schickt ihn immer zuerst). ZIPs ohne solchen Root-Verzeichnis-
+     * Eintrag werden unverändert (wie importZip) importiert. Zip-Slip-Schutz identisch.
+     */
+    public static Stats importZipFlat(Workspace ws, InputStream in, String projectName) throws IOException {
+        String name = Workspace.normalizeProjectName(projectName);
+        if (!Workspace.isValidProjectName(name))
+            throw new IllegalArgumentException("Ungültiger Projektname: \"" + projectName + "\"");
+        if (ws.listProjects().contains(name))
+            throw new IllegalStateException("Projekt existiert bereits: " + name);
+        ws.createProject(name);
+        ws.setActiveProject(name);
+
+        Stats stats = new Stats();
+        byte[] buf = new byte[8192];
+        try (ZipInputStream zip = new ZipInputStream(in)) {
+            ZipEntry entry;
+            String rootPrefix = null;   // "owner-repo-sha/" – wird vom ersten Verzeichnis-Eintrag gesetzt
+            while ((entry = zip.getNextEntry()) != null) {
+                if (stats.files >= MAX_FILES) { markTruncated(stats); break; }
+                String raw = entry.getName().replace('\\', '/');
+                if (rootPrefix == null && raw.endsWith("/") && raw.length() > 1) {
+                    rootPrefix = raw;   // erster Eintrag ist der Root-Ordner -> strippen
+                }
+                String rel = raw;
+                if (rootPrefix != null && raw.startsWith(rootPrefix)) {
+                    rel = raw.substring(rootPrefix.length());
+                }
+                if (!rel.isEmpty()) {
+                    importEntry(ws, new ZipEntry(rel), zip, stats, buf);
+                }
+                zip.closeEntry();
+            }
+        }
+        return stats;
+    }
+
+    /** Verarbeitet einen Zip-Eintrag: Verzeichnis -> mkdirs, Datei -> containment-geprueft schreiben. */    private static void importEntry(Workspace ws, ZipEntry entry, ZipInputStream zip,
                                     Stats stats, byte[] buf) throws IOException {
         // Zip-Slip-Normalisierung: Backslash -> Slash, "."-Segmente raus
         String raw = entry.getName().replace('\\', '/');

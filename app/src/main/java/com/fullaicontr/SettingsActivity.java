@@ -251,6 +251,12 @@ public class SettingsActivity extends AppCompatActivity {
         provBtn.setText("API-Keys eintragen — alle Provider (" + ApiClient.getAllProviderNames(prefs).size() + " Provider)");
                 provBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, ProviderKeysActivity.class)));
         row("provider api keys verwalten eintragen").addView(provBtn);
+        // ============ GitHub (K12: Login, Repo-Anzeige, Push, Klonen) ============
+        Button ghBtn = new Button(this);
+        ghBtn.setText("🐙 GitHub öffnen" + (prefs.getGitHubLogin().isEmpty() ? " – Login, Repos, Push, Klonen"
+                : " – angemeldet: " + prefs.getGitHubLogin()));
+        ghBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, GitHubActivity.class)));
+        row("github login token repo push klonen verknüpfen commits").addView(ghBtn);
         Button backupBtn = new Button(this);
         backupBtn.setText("Keys sichern (Datei – überlebt App-Deinstallation)");
         backupBtn.setOnClickListener(v -> keyExportLauncher.launch("fullaicontr-keys.json"));
