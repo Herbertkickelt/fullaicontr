@@ -126,8 +126,8 @@ public class Prefs {
 
     // =====================================================================================
     // Antwort-Streaming (Chat): Token-für-Token-Anzeige während der Antwort (default an).
-    // Wirkt nur im openai-kompatiblen Chat-Pfad ("stream": true + SSE); anthropic/gemini/
-    // uai/gradio/local und der Agent-Modus antworten weiterhin blockierend.
+    // Wirkt in openai-kompatiblen, anthropic- und gemini-Chat-Pfaden ("stream": true + SSE)
+    // sowie Gradio; llamacpp/local bleibt blockierend.
     // =====================================================================================
     /** Antwort-Streaming im Chat (SSE-Deltas live anzeigen, default true). */
     public boolean isStreaming() { return sp.getBoolean("chat_streaming", true); }

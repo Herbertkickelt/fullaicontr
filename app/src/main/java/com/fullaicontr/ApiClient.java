@@ -726,9 +726,17 @@ public class ApiClient {
             }
             JSONObject gen = new JSONObject(); gen.put("temperature", prefs.getTemperature()); gen.put("maxOutputTokens", prefs.getMaxTokens());
             body.put("generationConfig", gen);
-            Request req = new Request.Builder().url(url).addHeader("x-goog-api-key",key)
+            // Streaming wie im openai-Chat-Pfad: Schalter an + Live-Consumer gesetzt
+            boolean stream = prefs != null && prefs.isStreaming() && TEXT_CHUNK != null;
+            String callUrl = stream ? geminiStreamUrl(url) : url;   // :generateContent -> :streamGenerateContent?alt=sse
+            Request req = new Request.Builder().url(callUrl).addHeader("x-goog-api-key",key)
                     .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
             try (Response r = execute(clientFor(url).newCall(req))) {
+                if (stream && r.isSuccessful() && r.header("Content-Type", "").contains("text/event-stream")) {
+                    return geminiChatText(new InputStreamReader(r.body().byteStream(),
+                            java.nio.charset.StandardCharsets.UTF_8));   // streamt text-Parts live, liefert Gesamttext
+                }
+                // Provider hat stream ignoriert -> normaler JSON-Pfad (Body ist kein SSE)
                 String json = readBodyCapped(r, 2_000_000);   // FIX (Review): Leselimit
                 if (!r.isSuccessful()) return "Fehler "+r.code()+": "+json;
                 return new JSONObject(json).getJSONArray("candidates").getJSONObject(0)
@@ -750,12 +758,20 @@ public class ApiClient {
             body.put("max_tokens", prefs.getMaxTokens());
             body.put("temperature", prefs.getTemperature());
             if (sysPrompt != null && !sysPrompt.trim().isEmpty()) body.put("system", sysPrompt);
+            // Streaming wie im openai-Chat-Pfad: Schalter an + Live-Consumer gesetzt
+            boolean stream = prefs != null && prefs.isStreaming() && TEXT_CHUNK != null;
+            if (stream) body.put("stream", true);
             Request req = new Request.Builder().url(url)
                     .addHeader("x-api-key", key)
                     .addHeader("anthropic-version", "2023-06-01")
                     .post(RequestBody.create(MediaType.parse("application/json"), body.toString()))
                     .build();
             try (Response r = execute(clientFor(url).newCall(req))) {
+                if (stream && r.isSuccessful() && r.header("Content-Type", "").contains("text/event-stream")) {
+                    return anthropicChatText(new InputStreamReader(r.body().byteStream(),
+                            java.nio.charset.StandardCharsets.UTF_8));   // streamt text_deltas live, liefert Gesamttext
+                }
+                // Provider hat stream ignoriert -> normaler JSON-Pfad (Body ist kein SSE)
                 String json = readBodyCapped(r, 2_000_000);   // FIX (Review): Leselimit
                 if (!r.isSuccessful()) return "Fehler "+r.code()+": "+json;
                 JSONObject obj = new JSONObject(json);
@@ -1506,6 +1522,16 @@ public class ApiClient {
         Collections.sort(keys);
         for (Integer k : keys) out.put(acc.get(k));
         return out;
+    }
+
+    /** Chat-Streaming Anthropic: SSE lesen (text_deltas live an TEXT_CHUNK) → Gesamttext. */
+    static String anthropicChatText(java.io.Reader r) throws IOException, org.json.JSONException {
+        return SubagentManager.extractFinalText("anthropic", readAnthropicAgentSse(r));
+    }
+
+    /** Chat-Streaming Gemini: SSE lesen (text-Parts live an TEXT_CHUNK) → Gesamttext. */
+    static String geminiChatText(java.io.Reader r) throws IOException, org.json.JSONException {
+        return SubagentManager.extractFinalText("gemini", readGeminiAgentSse(r));
     }
 
     // =====================================================================================

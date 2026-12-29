@@ -290,7 +290,7 @@ public class SettingsActivity extends AppCompatActivity {
         ipProxiesInput.setHint("leer = nur direkt/Tor");
         proxiesRow.addView(ipProxiesInput);
         streamingCheck = new CheckBox(this);
-        streamingCheck.setText("Streaming: Antwort wächst live mit (nur OpenAI-kompatible Provider)");
+        streamingCheck.setText("Streaming: Antwort wächst live mit (OpenAI-kompatible, Anthropic, Gemini, Gradio)");
         streamingCheck.setChecked(prefs.isStreaming());
         row("streaming antwort live openai kompatibel").addView(streamingCheck);
         sendEnterCheck = new CheckBox(this);

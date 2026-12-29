@@ -28,7 +28,7 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 🐙 **GitHub-Integration**: Login per Personal Access Token (verschlüsselt gespeichert, wird gemerkt), Repo-Liste mit Commit-Log, Repos als Projekt klonen, Repo-Stand ins verknüpfte Projekt **ziehen (Pull/Update)** und das aktive Projekt auf GitHub **pushen** – Diff gegen den Remote-Tree (lokale git-blob-SHAs), Übertragung via Git-Data-API als **EIN Commit pro Push** (Blobs→Tree→Commit→Ref, auch Initial-Commit für leere Repos), Projekt↔Repo-Verknüpfung pro Projekt, **github_push Agent-Tool** (approval-gated) und **Auto-Push** nach Agent-Läufen (Opt-in) + Offline-Status „Dateien seit letztem Push“
 - 🧠 **Projekt-Memory**: `AGENT.md` + `.fullaicontr/skills/*.md` werden automatisch in den Systemprompt geladen
 - ♾️ **Multi-Route + ∞-Modus + IP-Rotation + Cooldown**: dauerhaft kostenlos laufen (siehe docs/UNLIMITED-ROUTES.md), Qualitäts-Tracking (Daumen) beeinflusst die Route-Reihenfolge
-- 🔍 **Chat**: Streaming, Verlauf-Suche, Teilen, Markdown-Export, Regenerieren, Ansichten (Alle/Agent/Subagenten/Antworten), TTS, Statistik-Panel, Bild-Eingabe, Share-In
+- 🔍 **Chat**: Streaming (OpenAI-kompatibel, Anthropic, Gemini, Gradio), Verlauf-Suche, Teilen, Markdown-Export, Regenerieren, Ansichten (Alle/Agent/Subagenten/Antworten), TTS, Statistik-Panel, Bild-Eingabe, Share-In
 - 🗂 **Explorer**: Projekte, Checkpoint-Historie mit Diff-Vergleich, Suche, Dashboard, Remote-Katalog-Refresh
 
 

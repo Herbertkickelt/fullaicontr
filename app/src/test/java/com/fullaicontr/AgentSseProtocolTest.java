@@ -9,6 +9,7 @@ import org.junit.Before;
 import org.junit.Test;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import static org.junit.Assert.*;
 
@@ -227,5 +228,37 @@ public class AgentSseProtocolTest {
         // Custom-URL ohne :generateContent -> unverändert (Aufrufer entscheidet, kein Streaming)
         String custom = "https://example.com/v1/foo";
         assertEquals(custom, ApiClient.geminiStreamUrl(custom));
+    }
+
+    // =====================================================================================
+    // Chat-Streaming-Verkettung: SSE-Reader -> Gesamttext (Chat-Modus, String-Rückgabe)
+    // =====================================================================================
+
+    @Test
+    public void anthropicChatTextAccumulatesAndStreams() throws Exception {
+        List<String> deltas = new ArrayList<>();
+        ApiClient.TEXT_CHUNK = deltas::add;
+        String text = ApiClient.anthropicChatText(sse(
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hallo \"}}",
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Welt\"}}"));
+        assertEquals("Hallo Welt", text);
+        assertEquals(Arrays.asList("Hallo ", "Welt"), deltas);   // live gestreamt
+    }
+
+    @Test
+    public void geminiChatTextAccumulatesAndStreams() throws Exception {
+        List<String> deltas = new ArrayList<>();
+        ApiClient.TEXT_CHUNK = deltas::add;
+        String text = ApiClient.geminiChatText(sse(
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Eins \"}]}}]}",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Zwei\"}]}}]}"));
+        assertEquals("Eins Zwei", text);
+        assertEquals(Arrays.asList("Eins ", "Zwei"), deltas);
+    }
+
+    @Test
+    public void chatTextEmptyStreamGivesEmpty() throws Exception {
+        assertEquals("", ApiClient.anthropicChatText(sse("data: {\"type\":\"message_stop\"}")));
+        assertEquals("", ApiClient.geminiChatText(sse("data: {}")));
     }
 }
