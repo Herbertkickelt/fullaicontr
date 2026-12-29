@@ -7,7 +7,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
@@ -32,11 +34,22 @@ public class AgentForegroundService extends Service {
     private static final String CHANNEL_ID = "agent_runs";
     private static final int NOTIFICATION_ID = 1;
 
+    /**
+     * Max-Laufzeit-Deckel: Android 15+ beendet dataSync-FGS nach 6 h hart (onTimeout,
+     * erst ab API 35 ueberschreibbar – compileSdk ist 34). Ohne eigenen Deckel wuerde der
+     * System-Stopp den Agent-Lauf ueberraschen (ForegroundServiceDidNotStopInTime-
+     * aehnliches Verhalten, Notification haengt, Loop laeuft ohne FGS-Schutz weiter).
+     * Deshalb: eigener 6h-Handler – Lauf sauber abbrechen (CANCELLED) und Service stoppen.
+     */
+    private static final long MAX_RUN_MS = 6 * 60 * 60 * 1000L;
+
     private PowerManager.WakeLock wakeLock;
+    private Handler timeoutHandler;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        timeoutHandler = new Handler(Looper.getMainLooper());
         // WakeLock: CPU wachhalten, solange der Agent arbeitet (Screen darf ausgehen).
         // Deckel 4 h statt gar keinem Timeout – falls ein Lauf nie endet, leert er nicht den Akku.
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -53,8 +66,10 @@ public class AgentForegroundService extends Service {
         switch (intent.getAction()) {
             case ACTION_START:
                 startForeground(NOTIFICATION_ID, buildNotification(intent.getStringExtra(EXTRA_TASK)));
+                scheduleMaxRunTimeout();
                 break;
             case ACTION_STOP:
+                cancelMaxRunTimeout();
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 break;
@@ -86,8 +101,27 @@ public class AgentForegroundService extends Service {
                 .build();
     }
 
+    /** 6h-Deckel (neu) stellen: jeder ACTION_START resettet einen evt. alten Timer. */
+    private void scheduleMaxRunTimeout() {
+        if (timeoutHandler == null) return;
+        cancelMaxRunTimeout();
+        timeoutHandler.postDelayed(this::onMaxRunTime, MAX_RUN_MS);
+    }
+
+    private void cancelMaxRunTimeout() {
+        if (timeoutHandler != null) timeoutHandler.removeCallbacksAndMessages(null);
+    }
+
+    /** Nach 6 h: Agent-Loop sauber abbrechen, Notification entfernen, Service stoppen. */
+    private void onMaxRunTime() {
+        AgentLoop.CANCELLED = true;
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
     @Override
     public void onDestroy() {
+        cancelMaxRunTimeout();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;
         super.onDestroy();

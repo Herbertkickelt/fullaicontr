@@ -110,6 +110,19 @@
             android:paddingTop="8dp"
             android:paddingBottom="8dp"/>
 
+    <!-- Kompakter Status: Projekt · Modell · Route (übersichtlich statt Emoji-Overload) -->
+    <TextView
+            android:id="@+id/statusLine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="12dp" android:paddingRight="12dp"
+            android:paddingTop="6dp" android:paddingBottom="2dp"
+            android:textSize="12sp"
+            android:textColor="#8A93A0"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text=""/>
+
     <!-- Umschaltbare Ansichten (Agent/Subagenten/Text) – sichtbar nur bei aktivem Agent-Modus -->
     <LinearLayout
             android:id="@+id/viewChipsBar"
@@ -138,7 +151,7 @@
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
                 android:textSize="12sp"
-                android:text="🛠 Agent"/>
+                android:text="Agent"/>
 
         <Button
                 android:id="@+id/viewBtnSubs"
@@ -147,7 +160,7 @@
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
                 android:textSize="12sp"
-                android:text="🤖 Subagenten"/>
+                android:text="Subagenten"/>
 
         <Button
                 android:id="@+id/viewBtnText"
@@ -155,7 +168,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textSize="12sp"
-                android:text="💬 Antworten"/>
+                android:text="Antworten"/>
     </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
@@ -174,6 +187,17 @@
                 android:paddingEnd="6dp"
                 android:paddingTop="8dp"
                 android:paddingBottom="8dp">
+
+                <!-- 🖼 Bild-Anhang (Vision): öffnet Bildauswahl, Base64 wird mit der nächsten
+                     Chat-Nachricht mitgesendet. Alpha 0.6 = inaktiv, 1.0 = Bild hängt an. -->
+                <ImageButton
+                    android:id="@+id/attachButton"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:alpha="0.6"
+                    android:src="@android:drawable/ic_menu_gallery"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Bild anhängen"/>
 
                 <EditText
                     android:id="@+id/inputText"

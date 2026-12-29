@@ -34,7 +34,7 @@ import org.json.JSONObject;
 public class MainActivity extends AppCompatActivity {
     private Prefs prefs;
     private EditText inputText;
-    private ImageButton sendButton, stopButton, copyButton;
+    private ImageButton sendButton, stopButton, copyButton, attachButton;
     private Spinner filterSpinner, modelSpinner, personalitySpinner;
     private RecyclerView chatRecycler;
     private ChatAdapter chatAdapter;
@@ -57,9 +57,33 @@ public class MainActivity extends AppCompatActivity {
     // Geheim-Modus / Proxy
     private boolean secretMode = false;
 
+    private BudgetManager budget;               // 💰 Budget-Verdrahtung (ROADMAP K15)
+    private String runningTask = "";            // für AgentRunState (Crash-Recovery)
+    private TextView statusLine;                // kompakter Status: Projekt · Modell · Route
+
+    /** UI-Callback nur an lebender Activity ausführen (verhindert BadTokenException bei Dialogen). */
+    private void runIfAlive(Runnable r) {
+        if (isDestroyed() || isFinishing()) return;
+        runOnUiThread(r);
+    }
+
     // Key-Sicherung (SAF): Export-Zieldatei wählen / Import-Quelle wählen; Auto-Sync in onPause
     private androidx.activity.result.ActivityResultLauncher<String> keyExportLauncher;
     private androidx.activity.result.ActivityResultLauncher<String[]> keyImportLauncher;
+
+    // 🖼 Bild-Eingabe (Vision, v1 nur Chat-Pfad): GetContent-Launcher + gemerktes Base64 des
+    // angehängten Bilds (null = kein Bild). Wird vor dem ApiClient-Aufruf in
+    // ApiClient.PENDING_IMAGE_BASE64 übernommen und dort im finally wieder gelöscht.
+    private androidx.activity.result.ActivityResultLauncher<String> imagePickerLauncher;
+    private String pendingImageBase64;
+    private String pendingImageMime = "image/jpeg";
+
+    private String safeMime(android.net.Uri u) {
+        String t = getContentResolver().getType(u);
+        return (t == null || !t.startsWith("image/")) ? "image/jpeg" : t;
+    }
+    private static final long IMAGE_CAP_BYTES = 3_500_000L;   // ~3.5 MB Rohdaten-Cap
+    private static final float ATTACH_ALPHA_IDLE = 0.6f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,6 +101,7 @@ public class MainActivity extends AppCompatActivity {
                     .show();
         }
         if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);   // FIX: sonst folgt die App dem System-Theme trotz Einstellung "aus"
         currentPersonality = prefs.getPersonality();
         PersonalityManager.Personality p = PersonalityManager.findByName(currentPersonality, prefs);
         prefs.setSystemPrompt(p.systemPrompt);
@@ -100,6 +125,7 @@ public class MainActivity extends AppCompatActivity {
         chatAdapter = new ChatAdapter();
         chatAdapter.setFontSize(prefs.getFontSize());   // Einstellung war bisher gespeichert, aber nie angewendet
         chatRecycler.setLayoutManager(new LinearLayoutManager(this));
+        statusLine = findViewById(R.id.statusLine);
         chatRecycler.setAdapter(chatAdapter);
 
         // Aktives Projekt aus Prefs im Workspace aktivieren (Agent + Explorer arbeiten nur darin)
@@ -204,6 +230,13 @@ public class MainActivity extends AppCompatActivity {
         stopButton.setOnClickListener(v -> stopProcessing());
         copyButton.setOnClickListener(v -> copyLastMessage());
 
+        // 🖼 Bild-Anhang: Bild wählen -> Base64 merken -> mit der nächsten Chat-Nachricht senden
+        attachButton = findViewById(R.id.attachButton);
+        imagePickerLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+                this::handlePickedImage);
+        attachButton.setOnClickListener(v -> imagePickerLauncher.launch("image/*"));
+
         loadHistory();
         if (secretMode) {
             addSystemMessage("🕵️ Geheim-Modus aktiv – Verlauf wird nicht gespeichert");
@@ -282,6 +315,7 @@ public class MainActivity extends AppCompatActivity {
 
     // ----- Geheim-Modus / Proxy (aus dem letzten Script uebernommen, vollstaendig) -----
     private void toggleSecretMode() {
+        if (isProcessing.get()) { Toast.makeText(this, "Bitte erst Stoppen", Toast.LENGTH_SHORT).show(); return; }
         if (!secretMode) {
             new AlertDialog.Builder(this)
                     .setTitle("🕵️ Geheim-Modus")
@@ -490,254 +524,151 @@ public class MainActivity extends AppCompatActivity {
         int pad = dp(16);
         lay.setPadding(pad, pad, pad, pad);
 
-        // FIX (#19 teilweise): vorher 3 Felder x 25+ Provider in EINEM Dialog = unbenutzbar.
-        // Jetzt: ein Button oeffnet die Provider-Liste, pro Provider ein eigener Dialog.
-        Button provBtn = new Button(this);
         int withKey = 0;
-        for (String p : ApiClient.getAllProviderNames(prefs)) if (!ApiClient.keyFor(p, prefs).isEmpty()) withKey++;
-        provBtn.setText("🔑 Provider & API-Keys  (" + ApiClient.getAllProviderNames(prefs).size() + " Provider, " + withKey + " mit Key)");
-        provBtn.setOnClickListener(v -> showProviderPicker());
-        lay.addView(provBtn);
+        for (String p2 : ApiClient.getAllProviderNames(prefs)) if (!ApiClient.keyFor(p2, prefs).isEmpty()) withKey++;
 
-        // Key-Sicherung: überlebt App-Deinstallation (Datei im Userspeicher), Auto-Sync in onPause
-        Button backupBtn = new Button(this);
-        backupBtn.setText("💾 Keys sichern (" + withKey + " Keys + Provider-Konfiguration → Datei)");
-        backupBtn.setOnClickListener(v -> keyExportLauncher.launch("fullaicontr-keys.json"));
-        lay.addView(backupBtn);
+        // ============ Karte 1: Agent & Routen ============
+        LinearLayout c1 = card(lay, "Agent & Routen",
+                "Multi-Route " + (prefs.isAutoRoute() ? "an" : "aus") + " · Budget " + prefs.getBudgetMaxPerProvider() + "/Tag");
+        CheckBox autoRouteCheck = new CheckBox(this);
+        autoRouteCheck.setText("Multi-Route: bei Limit/Quota automatisch über andere Modelle/Provider weitermachen (inkl. IP-Wechsel)");
+        autoRouteCheck.setChecked(prefs.isAutoRoute());
+        c1.addView(autoRouteCheck);
+        CheckBox routeUnlimitedCheck = new CheckBox(this);
+        routeUnlimitedCheck.setText("Unbegrenzt: nach erschöpften Routen weiter in Runden (15 s Pause) bis Erfolg oder Stop");
+        routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
+        c1.addView(routeUnlimitedCheck);
+        CheckBox autoApproveCheck = new CheckBox(this);
+        autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (AUS = jede Freigabe erfragen)");
+        autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
+        c1.addView(autoApproveCheck);
+        CheckBox compressCheck = new CheckBox(this);
+        compressCheck.setText("Kontext-Kompression: älteren Verlauf zusammenfassen statt abschneiden");
+        compressCheck.setChecked(prefs.isContextCompression());
+        c1.addView(compressCheck);
+        CheckBox cleanViewCheck = new CheckBox(this);
+        cleanViewCheck.setText("Clean-Vordergrund: nur Frage/Antwort/Code/Dateien anzeigen");
+        cleanViewCheck.setChecked(prefs.isCleanView());
+        c1.addView(cleanViewCheck);
+        c1.addView(label("Budget pro Provider/Tag (0 = unbegrenzt): " + prefs.getBudgetMaxPerProvider()));
+        EditText budgetMaxInput = numberInput(String.valueOf(prefs.getBudgetMaxPerProvider()));
+        c1.addView(budgetMaxInput);
+        CheckBox freeOnlyCheck = new CheckBox(this);
+        freeOnlyCheck.setText("Billig-Modus: nur keyless/Gratis-Routen");
+        freeOnlyCheck.setChecked(prefs.isBudgetFreeOnly());
+        c1.addView(freeOnlyCheck);
+        c1.addView(label("Subagent-Rollen-Modell (Format Provider|ModellId, leer = Haupt-Modell):"));
+        EditText rolePlanner = textInput("planner: " + prefs.getRoleModelPlanner(), prefs.getRoleModelPlanner()); c1.addView(rolePlanner);
+        EditText roleExplorer = textInput("explorer: " + prefs.getRoleModelExplorer(), prefs.getRoleModelExplorer()); c1.addView(roleExplorer);
+        EditText roleCoder = textInput("coder: " + prefs.getRoleModelCoder(), prefs.getRoleModelCoder()); c1.addView(roleCoder);
+        EditText roleReviewer = textInput("reviewer: " + prefs.getRoleModelReviewer(), prefs.getRoleModelReviewer()); c1.addView(roleReviewer);
 
-        Button restoreBtn = new Button(this);
-        restoreBtn.setText("📂 Keys laden (Sicherung importieren – auch nach App-Deinstallation)");
-        restoreBtn.setOnClickListener(v -> keyImportLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}));
-        lay.addView(restoreBtn);
-
-        TextView backupHint = new TextView(this);
-        backupHint.setText("⚠️ Die Sicherungsdatei enthält Keys im Klartext – nur auf eigenem Gerät aufbewahren. Auto-Sync: solange die App installiert ist, wird die gemerkte Datei bei jeder Änderung (App-Hintergrund) aktualisiert. Nach Neuinstallation: einfach „📂 Keys laden\".");
-        backupHint.setTextSize(11);
-        backupHint.setTextColor(0xFF666666);
-        lay.addView(backupHint);
-
-        Button catalogBtn = new Button(this);
-        catalogBtn.setText("📚 KI-Katalog öffnen (" + ModelCatalog.getAll().size() + " Modelle)");
-        catalogBtn.setOnClickListener(v -> { showModelCatalog(); });
-        lay.addView(catalogBtn);
-
-        TextView tempLabel = new TextView(this);
-        tempLabel.setText("🌡️ Temperatur: Kreativität (0 = präzise, 2 = sehr fantasievoll): " + prefs.getTemperature());
-        lay.addView(tempLabel);
-        SeekBar tempBar = new SeekBar(this);
-        tempBar.setMax(200);
-        tempBar.setProgress((int) (prefs.getTemperature() * 100));
-        tempBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int pr, boolean fromUser) { tempLabel.setText("🌡️ Temperatur: Kreativität (0 = präzise, 2 = sehr fantasievoll): " + String.format("%.2f", pr / 100.0)); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        lay.addView(tempBar);
-
-        TextView tokLabel = new TextView(this);
-        tokLabel.setText("📝 Max. Tokens: maximale Länge der Antwort: " + prefs.getMaxTokens());
-        lay.addView(tokLabel);
-        SeekBar tokBar = new SeekBar(this);
-        tokBar.setMax(4000);
-        tokBar.setProgress(prefs.getMaxTokens());
-        tokBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int pr, boolean fromUser) { tokLabel.setText("📝 Max. Tokens: maximale Länge der Antwort: " + pr); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        lay.addView(tokBar);
-
-        TextView promptLabel = new TextView(this);
-        promptLabel.setText("📝 System-Prompt: Grundanweisung, die das Modell zu Beginn jeder Antwort bekommt:");
-        lay.addView(promptLabel);
-        EditText promptInput = new EditText(this);
-        promptInput.setText(prefs.getSystemPrompt());
-        promptInput.setMinLines(3);
-        lay.addView(promptInput);
-
-        TextView histLabel = new TextView(this);
-        histLabel.setText("📜 Historie: wie viele letzte Nachrichten dem Modell mitgegeben werden (Kontext): " + prefs.getHistoryWindow());
-        lay.addView(histLabel);
-        SeekBar histBar = new SeekBar(this);
-        histBar.setMax(30);
-        histBar.setProgress(prefs.getHistoryWindow());
-        histBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int pr, boolean fromUser) { histLabel.setText("📜 Historie: wie viele letzte Nachrichten dem Modell mitgegeben werden (Kontext): " + pr); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        lay.addView(histBar);
-
-        CheckBox fallbackCheck = new CheckBox(this);
-        fallbackCheck.setText("🔄 Ausweichen (Fallback): bei Fehler/fehlendem Key automatisch andere Provider versuchen. AUS = Fehler mit echter Ursache direkt anzeigen");
-        fallbackCheck.setChecked(prefs.getFallbackEnabled());
-        lay.addView(fallbackCheck);
-
-        // 🧪 Provider-Test-Suite: Vorab Manifest speichern → alle testen → nur positive anzeigen
-        Button testAllBtn = new Button(this);
-        testAllBtn.setText("🧪 Alle Provider & Modelle testen (Manifest speichern + Ping je Provider)");
-        testAllBtn.setOnClickListener(v -> runAllProviderTests());
-        lay.addView(testAllBtn);
-
-        CheckBox onlyTestedCheck = new CheckBox(this);
-        onlyTestedCheck.setText("✅ Nur positiv getestete Provider/Modelle im Dropdown anzeigen");
-        onlyTestedCheck.setChecked(prefs.isShowOnlyTested());
-        lay.addView(onlyTestedCheck);
-
-        CheckBox darkCheck = new CheckBox(this);
-        darkCheck.setText("🌙 Dark Mode: dunkles Farbschema");
-        darkCheck.setChecked(prefs.getDarkMode());
-        lay.addView(darkCheck);
-
-        CheckBox showProvCheck = new CheckBox(this);
-        showProvCheck.setText("🏷️ Provider anzeigen: zeigt unter jeder Antwort, welches Modell geantwortet hat");
-        showProvCheck.setChecked(prefs.getShowProvider());
-        lay.addView(showProvCheck);
-
-        CheckBox autoScrollCheck = new CheckBox(this);
-        autoScrollCheck.setText("📜 Auto-Scroll: bei neuer Antwort automatisch nach unten scrollen");
-        autoScrollCheck.setChecked(prefs.getAutoScroll());
-        lay.addView(autoScrollCheck);
-
-        CheckBox animCheck = new CheckBox(this);
-        animCheck.setText("🎬 Animationen: Einblend-Effekte für neue Nachrichten");
-        animCheck.setChecked(prefs.getAnimations());
-        lay.addView(animCheck);
-
-        CheckBox timeCheck = new CheckBox(this);
-        timeCheck.setText("🕒 Timestamps: Uhrzeit bei jeder Nachricht anzeigen");
-        timeCheck.setChecked(prefs.getShowTimestamps());
-        lay.addView(timeCheck);
-
-        CheckBox latCheck = new CheckBox(this);
-        latCheck.setText("⚡ Latenz anzeigen: Antwortzeit in ms unter der Antwort");
-        latCheck.setChecked(prefs.getShowLatency());
-        lay.addView(latCheck);
-
-        CheckBox notiCheck = new CheckBox(this);
-        notiCheck.setText("🔔 Benachrichtigungen: kurzer Hinweis, wenn eine Antwort fertig ist");
-        notiCheck.setChecked(prefs.getNotifications());
-        lay.addView(notiCheck);
-
-        CheckBox copyCheck = new CheckBox(this);
-        copyCheck.setText("📋 Copy-Button: Button zum Kopieren der letzten KI-Antwort");
-        copyCheck.setChecked(prefs.getCopyButton());
-        lay.addView(copyCheck);
-
-        // ---- Modell-Filter (An/Aus pro Kategorie, AND-Logik) ----
+        // ============ Karte 2: Modelle & Filter ============
+        LinearLayout c2 = card(lay, "Modelle & Filter",
+                withKey + " Provider mit Key · " + ModelCatalog.getAll().size() + " Modelle");
         TextView filterTitle = new TextView(this);
-        filterTitle.setText("🗂️ Modell-Filter (Haupt-Dropdown): nur Modelle anzeigen, auf die ALLE aktivierten Kategorien zutreffen. Alles aus = alle Modelle.");
+        filterTitle.setText("Dropdown zeigt nur Modelle, auf die ALLE aktivierten Kategorien zutreffen. Alles aus = alle Modelle.");
         filterTitle.setTextSize(12);
-        lay.addView(filterTitle);
+        c2.addView(filterTitle);
+        CheckBox fPaidCheck = new CheckBox(this); fPaidCheck.setText("Kostenpflichtig"); fPaidCheck.setChecked(prefs.getModelFilterPaid()); c2.addView(fPaidCheck);
+        CheckBox fFreeCheck = new CheckBox(this); fFreeCheck.setText("Kostenlos (Gratis-Tier / keyless)"); fFreeCheck.setChecked(prefs.getModelFilterFree()); c2.addView(fFreeCheck);
+        CheckBox fAnonymCheck = new CheckBox(this); fAnonymCheck.setText("Anonym (ohne Key/Registrierung, HF-Space)"); fAnonymCheck.setChecked(prefs.getModelFilterAnonym()); c2.addView(fAnonymCheck);
+        CheckBox fFilterlessCheck = new CheckBox(this); fFilterlessCheck.setText("Filterlos (No Filter)"); fFilterlessCheck.setChecked(prefs.getModelFilterFilterless()); c2.addView(fFilterlessCheck);
+        CheckBox fUncensoredCheck = new CheckBox(this); fUncensoredCheck.setText("Unzensiert (Kategorie Uncensored)"); fUncensoredCheck.setChecked(prefs.getModelFilterUncensored()); c2.addView(fUncensoredCheck);
+        c2.addView(label("Beispiel: Filterlos+Anonym = nur der anonyme HF-Space · Kostenlos+Kostenpflichtig = nichts"));
+        CheckBox onlyTestedCheck = new CheckBox(this);
+        onlyTestedCheck.setText("Nur positiv getestete Provider/Modelle anzeigen");
+        onlyTestedCheck.setChecked(prefs.isShowOnlyTested());
+        c2.addView(onlyTestedCheck);
+        Button testAllBtn = new Button(this);
+        testAllBtn.setText("Alle Provider & Modelle testen (speichert Vorab-Manifest)");
+        testAllBtn.setOnClickListener(v -> runAllProviderTests());
+        c2.addView(testAllBtn);
+        Button catalogBtn = new Button(this);
+        catalogBtn.setText("Modell-Katalog öffnen (" + ModelCatalog.getAll().size() + " Modelle)");
+        catalogBtn.setOnClickListener(v -> showModelCatalog());
+        c2.addView(catalogBtn);
 
-        CheckBox fPaidCheck = new CheckBox(this);
-        fPaidCheck.setText("💰 Kostenpflichtig (braucht API-Key, nicht gratis)");
-        fPaidCheck.setChecked(prefs.getModelFilterPaid());
-        lay.addView(fPaidCheck);
+        // ============ Karte 3: Keys & Sicherung ============
+        LinearLayout c3 = card(lay, "Keys & Sicherung", withKey + " Keys hinterlegt");
+        Button provBtn = new Button(this);
+        provBtn.setText("Provider & API-Keys (" + ApiClient.getAllProviderNames(prefs).size() + " Provider)");
+        provBtn.setOnClickListener(v -> showProviderPicker());
+        c3.addView(provBtn);
+        Button backupBtn = new Button(this);
+        backupBtn.setText("Keys sichern (Datei – überlebt App-Deinstallation)");
+        backupBtn.setOnClickListener(v -> keyExportLauncher.launch("fullaicontr-keys.json"));
+        c3.addView(backupBtn);
+        Button restoreBtn = new Button(this);
+        restoreBtn.setText("Keys laden (Sicherung importieren)");
+        restoreBtn.setOnClickListener(v -> keyImportLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}));
+        c3.addView(restoreBtn);
+        c3.addView(label("Die Sicherungsdatei enthält Keys im Klartext – nur auf eigenem Gerät. Auto-Sync aktualisiert sie bei jeder Änderung."));
 
-        CheckBox fFreeCheck = new CheckBox(this);
-        fFreeCheck.setText("🆓 Kostenlos (Gratis-Tier / keyless)");
-        fFreeCheck.setChecked(prefs.getModelFilterFree());
-        lay.addView(fFreeCheck);
-
-        CheckBox fAnonymCheck = new CheckBox(this);
-        fAnonymCheck.setText("🕶️ Anonym (ohne Key und ohne Registrierung, HF-Space)");
-        fAnonymCheck.setChecked(prefs.getModelFilterAnonym());
-        lay.addView(fAnonymCheck);
-
-        CheckBox fFilterlessCheck = new CheckBox(this);
-        fFilterlessCheck.setText("🔓 Filterlos (No Filter)");
-        fFilterlessCheck.setChecked(prefs.getModelFilterFilterless());
-        lay.addView(fFilterlessCheck);
-
-        CheckBox fUncensoredCheck = new CheckBox(this);
-        fUncensoredCheck.setText("🔞 Unzensiert (Kategorie Uncensored)");
-        fUncensoredCheck.setChecked(prefs.getModelFilterUncensored());
-        lay.addView(fUncensoredCheck);
-
-        TextView filterHint = new TextView(this);
-        filterHint.setText("Beispiele: 🔓+🕶️ an, Rest aus = nur anonyme unzensierte Modelle · 💰+🔓 = alle kostenpflichtigen No-Filter-Modelle · 🆓+💰 = nichts (kein Modell ist beides)");
-        filterHint.setTextSize(11);
-        filterHint.setTextColor(0xFF666666);
-        lay.addView(filterHint);
-
-        // ---- IP-Rotation (Anfragen pro IP aufgebraucht) ----
+        // ============ Karte 4: Netzwerk & Ausgabe ============
+        LinearLayout c4 = card(lay, "Netzwerk & Ausgabe",
+                "Fallback " + (prefs.getFallbackEnabled() ? "an" : "aus") + " · Streaming " + (prefs.isStreaming() ? "an" : "aus"));
+        CheckBox fallbackCheck = new CheckBox(this);
+        fallbackCheck.setText("Ausweichen (Fallback): bei Fehler/fehlendem Key andere Provider versuchen. AUS = echte Fehlerursache direkt anzeigen");
+        fallbackCheck.setChecked(prefs.getFallbackEnabled());
+        c4.addView(fallbackCheck);
         CheckBox ipRotateCheck = new CheckBox(this);
-        ipRotateCheck.setText("🌐 Automatischer IP-Wechsel bei aufgebrauchten Anfragen pro IP (anonymes HF-Space: ZeroGPU-Kontingent · 429/Rate-Limit). Wechselt zyklisch: direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys. Nur bei keyless-Providern sinnvoll.");
+        ipRotateCheck.setText("Automatischer IP-Wechsel bei aufgebrauchten Anfragen pro IP (direkt ↔ Tor/Orbot ↔ eigene Proxys)");
         ipRotateCheck.setChecked(prefs.isIpAutoRotate());
-        lay.addView(ipRotateCheck);
-
-        TextView ipProxiesLabel = new TextView(this);
-        ipProxiesLabel.setText("🌐 Eigene Rotations-Proxys (kommagetrennt, Format host:port:typ – z.B. 10.0.0.5:8080:http,192.168.1.7:1080:socks5):");
-        lay.addView(ipProxiesLabel);
+        c4.addView(ipRotateCheck);
+        c4.addView(label("Eigene Rotations-Proxys (kommagetrennt, host:port:typ):"));
         EditText ipProxiesInput = new EditText(this);
         ipProxiesInput.setText(prefs.getRotateProxies());
         ipProxiesInput.setHint("leer = nur direkt/Tor");
-        lay.addView(ipProxiesInput);
+        c4.addView(ipProxiesInput);
+        CheckBox streamingCheck = new CheckBox(this);
+        streamingCheck.setText("Streaming: Antwort wächst live mit (nur OpenAI-kompatible Provider)");
+        streamingCheck.setChecked(prefs.isStreaming());
+        c4.addView(streamingCheck);
 
-        // ---- Multi-Route / Clean-Vordergrund ----
-        CheckBox autoRouteCheck = new CheckBox(this);
-        autoRouteCheck.setText("♻️ Multi-Route: bei Limit/Quota automatisch über andere Modelle/Provider weitermachen (Nutzer-Wahl → keyless → Free-Tier mit Key), inkl. IP-Wechsel");
-        autoRouteCheck.setChecked(prefs.isAutoRoute());
-        lay.addView(autoRouteCheck);
-
-        CheckBox routeUnlimitedCheck = new CheckBox(this);
-        routeUnlimitedCheck.setText("∞ Unbegrenzt: nach erschöpften Routen weiter in Runden (15 s Pause, IP-Wechsel) bis Erfolg oder Stop");
-        routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
-        lay.addView(routeUnlimitedCheck);
-
-        CheckBox autoApproveCheck = new CheckBox(this);
-        autoApproveCheck.setText("🛡 Schreib-Operationen automatisch genehmigen (AUS = jeder write/edit/delete/task muss freigegeben werden)");
-        autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
-        lay.addView(autoApproveCheck);
-
-        CheckBox compressCheck = new CheckBox(this);
-        compressCheck.setText("🧠 Kontext-Kompression: älteren Verlauf automatisch zusammenfassen statt hart abzuschneiden");
-        compressCheck.setChecked(prefs.isContextCompression());
-        lay.addView(compressCheck);
-
-        CheckBox cleanViewCheck = new CheckBox(this);
-        cleanViewCheck.setText("🧹 Clean-Vordergrund: nur Frage/Antwort/Code/Dateien anzeigen – Agent-Events/Tool-Karten nur über die Ansicht-Buttons");
-        cleanViewCheck.setChecked(prefs.isCleanView());
-        lay.addView(cleanViewCheck);
-
-        TextView sizeLabel = new TextView(this);
-        sizeLabel.setText("🔤 Schriftgröße im Chat: " + prefs.getFontSize());
-        lay.addView(sizeLabel);
-        SeekBar sizeBar = new SeekBar(this);
-        sizeBar.setMax(30);
-        sizeBar.setProgress(prefs.getFontSize() - 10);
-        sizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int pr, boolean fromUser) { sizeLabel.setText("🔤 Schriftgröße im Chat: " + (pr + 10)); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        lay.addView(sizeBar);
-
-        TextView delLabel = new TextView(this);
-        delLabel.setText("🗑️ Auto-Löschen: Chatverlauf nach X Tagen automatisch entfernen (0 = deaktiviert): " + prefs.getAutoDeleteDays());
-        lay.addView(delLabel);
-        SeekBar delBar = new SeekBar(this);
-        delBar.setMax(30);
-        delBar.setProgress(prefs.getAutoDeleteDays());
-        delBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int pr, boolean fromUser) { delLabel.setText("🗑️ Auto-Löschen: Chatverlauf nach X Tagen automatisch entfernen (0 = deaktiviert): " + pr); }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        lay.addView(delBar);
-
-        // FIX: Auto-Loeschen ist jetzt echt aktiv (siehe loadHistory/saveHistory mit Zeitstempel)
-        TextView delHint = new TextView(this);
-        delHint.setText("✅ Auto-Löschen ist jetzt aktiv und wirkt beim naechsten App-Start.");
-        delHint.setTextSize(11);
-        delHint.setTextColor(0xFF2E7D32);
-        lay.addView(delHint);
+        // ============ Karte 5: Modellverhalten & Darstellung ============
+        LinearLayout c5 = card(lay, "Modellverhalten & Darstellung",
+                "Temp " + prefs.getTemperature() + " · " + prefs.getMaxTokens() + " Tokens · Schrift " + prefs.getFontSize());
+        TextView tempLabel = label("Temperatur (0 = präzise, 2 = kreativ): " + prefs.getTemperature());
+        c5.addView(tempLabel);
+        SeekBar tempBar = new SeekBar(this); tempBar.setMax(200); tempBar.setProgress((int) (prefs.getTemperature() * 100));
+        tempBar.setOnSeekBarChangeListener(simpleSeek(v -> tempLabel.setText("Temperatur (0 = präzise, 2 = kreativ): " + String.format("%.2f", v / 100.0))));
+        c5.addView(tempBar);
+        TextView tokLabel = label("Max. Tokens: " + prefs.getMaxTokens());
+        c5.addView(tokLabel);
+        SeekBar tokBar = new SeekBar(this); tokBar.setMax(4000); tokBar.setProgress(prefs.getMaxTokens());
+        tokBar.setOnSeekBarChangeListener(simpleSeek(v -> tokLabel.setText("Max. Tokens: " + v)));
+        c5.addView(tokBar);
+        c5.addView(label("System-Prompt (Grundanweisung an das Modell):"));
+        EditText promptInput = new EditText(this); promptInput.setText(prefs.getSystemPrompt()); promptInput.setMinLines(3);
+        c5.addView(promptInput);
+        TextView histLabel = label("Historie-Fenster (Kontext): " + prefs.getHistoryWindow());
+        c5.addView(histLabel);
+        SeekBar histBar = new SeekBar(this); histBar.setMax(30); histBar.setProgress(prefs.getHistoryWindow());
+        histBar.setOnSeekBarChangeListener(simpleSeek(v -> histLabel.setText("Historie-Fenster (Kontext): " + v)));
+        c5.addView(histBar);
+        TextView sizeLabel = label("Schriftgröße im Chat: " + prefs.getFontSize());
+        c5.addView(sizeLabel);
+        SeekBar sizeBar = new SeekBar(this); sizeBar.setMax(30); sizeBar.setProgress(prefs.getFontSize() - 10);
+        sizeBar.setOnSeekBarChangeListener(simpleSeek(v -> sizeLabel.setText("Schriftgröße im Chat: " + (v + 10))));
+        c5.addView(sizeBar);
+        CheckBox darkCheck = new CheckBox(this); darkCheck.setText("Dark Mode"); darkCheck.setChecked(prefs.getDarkMode()); c5.addView(darkCheck);
+        CheckBox showProvCheck = new CheckBox(this); showProvCheck.setText("Provider unter jeder Antwort anzeigen"); showProvCheck.setChecked(prefs.getShowProvider()); c5.addView(showProvCheck);
+        CheckBox autoScrollCheck = new CheckBox(this); autoScrollCheck.setText("Auto-Scroll"); autoScrollCheck.setChecked(prefs.getAutoScroll()); c5.addView(autoScrollCheck);
+        CheckBox animCheck = new CheckBox(this); animCheck.setText("Animationen"); animCheck.setChecked(prefs.getAnimations()); c5.addView(animCheck);
+        CheckBox timeCheck = new CheckBox(this); timeCheck.setText("Timestamps anzeigen"); timeCheck.setChecked(prefs.getShowTimestamps()); c5.addView(timeCheck);
+        CheckBox latCheck = new CheckBox(this); latCheck.setText("Latenz anzeigen"); latCheck.setChecked(prefs.getShowLatency()); c5.addView(latCheck);
+        CheckBox notiCheck = new CheckBox(this); notiCheck.setText("Benachrichtigungen"); notiCheck.setChecked(prefs.getNotifications()); c5.addView(notiCheck);
+        CheckBox copyCheck = new CheckBox(this); copyCheck.setText("Copy-Button"); copyCheck.setChecked(prefs.getCopyButton()); c5.addView(copyCheck);
+        TextView delLabel = label("Chatverlauf auto-löschen nach Tagen (0 = aus): " + prefs.getAutoDeleteDays());
+        c5.addView(delLabel);
+        SeekBar delBar = new SeekBar(this); delBar.setMax(30); delBar.setProgress(prefs.getAutoDeleteDays());
+        delBar.setOnSeekBarChangeListener(simpleSeek(v -> delLabel.setText("Chatverlauf auto-löschen nach Tagen (0 = aus): " + v)));
+        c5.addView(delBar);
 
         sc.addView(lay);
-
         new AlertDialog.Builder(this)
-                .setTitle("⚙️ Einstellungen")
+                .setTitle("Einstellungen")
                 .setView(sc)
                 .setPositiveButton("Speichern", (d, w) -> {
                     prefs.setTemperature(tempBar.getProgress() / 100.0);
@@ -753,35 +684,96 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setShowLatency(latCheck.isChecked());
                     prefs.setNotifications(notiCheck.isChecked());
                     prefs.setCopyButton(copyCheck.isChecked());
+                    prefs.setFontSize(sizeBar.getProgress() + 10);
+                    chatAdapter.setFontSize(prefs.getFontSize());
+                    prefs.setAutoDeleteDays(delBar.getProgress());
+                    copyButton.setVisibility(copyCheck.isChecked() ? View.VISIBLE : View.GONE);
+                    prefs.setAutoRoute(autoRouteCheck.isChecked());
+                    prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
+                    prefs.setAgentAutoApprove(autoApproveCheck.isChecked());
+                    prefs.setContextCompression(compressCheck.isChecked());
+                    prefs.setCleanView(cleanViewCheck.isChecked());
+                    try { prefs.setBudgetMaxPerProvider(Integer.parseInt(budgetMaxInput.getText().toString().trim())); } catch (Exception ignored) { }
+                    prefs.setBudgetFreeOnly(freeOnlyCheck.isChecked());
+                    prefs.setRoleModelPlanner(rolePlanner.getText().toString().trim());
+                    prefs.setRoleModelExplorer(roleExplorer.getText().toString().trim());
+                    prefs.setRoleModelCoder(roleCoder.getText().toString().trim());
+                    prefs.setRoleModelReviewer(roleReviewer.getText().toString().trim());
                     prefs.setModelFilterPaid(fPaidCheck.isChecked());
                     prefs.setModelFilterFree(fFreeCheck.isChecked());
                     prefs.setModelFilterAnonym(fAnonymCheck.isChecked());
                     prefs.setModelFilterFilterless(fFilterlessCheck.isChecked());
                     prefs.setModelFilterUncensored(fUncensoredCheck.isChecked());
+                    prefs.setShowOnlyTested(onlyTestedCheck.isChecked());
                     prefs.setIpAutoRotate(ipRotateCheck.isChecked());
                     prefs.setRotateProxies(ipProxiesInput.getText().toString());
-                    prefs.setAutoRoute(autoRouteCheck.isChecked());
-                    prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
-                    prefs.setCleanView(cleanViewCheck.isChecked());
-                    prefs.setShowOnlyTested(onlyTestedCheck.isChecked());
-                    prefs.setAgentAutoApprove(autoApproveCheck.isChecked());
-                    prefs.setContextCompression(compressCheck.isChecked());
-                    prefs.setFontSize(sizeBar.getProgress() + 10);
-                    chatAdapter.setFontSize(prefs.getFontSize());
-                    prefs.setAutoDeleteDays(delBar.getProgress());
-                    copyButton.setVisibility(copyCheck.isChecked() ? View.VISIBLE : View.GONE);
-
+                    prefs.setStreaming(streamingCheck.isChecked());
                     if (darkCheck.isChecked()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
                     else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
-
                     refreshModels(currentFilter());
-                    Toast.makeText(this, "✅ Einstellungen gespeichert", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Einstellungen gespeichert", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
     }
 
-    /** Liste aller Provider (built-in + eigene) mit Key-Status; Tap oeffnet den Provider-Dialog. */
+    /** Aufklappbare Einstellungs-Karte: Header (Titel + Kurzinfo + Pfeil) toggelt den Inhalt. */
+    private LinearLayout card(LinearLayout parent, String title, String summary) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setPadding(dp(4), dp(10), dp(4), dp(10));
+        header.setClickable(true);
+        TextView t = new TextView(this);
+        t.setText(title); t.setTextSize(16); t.setTypeface(null, android.graphics.Typeface.BOLD);
+        TextView s = new TextView(this);
+        s.setText(" — " + summary); s.setTextSize(12); s.setTextColor(0xFF666666);
+        TextView arrow = new TextView(this);
+        arrow.setText("▸"); arrow.setTextSize(16); arrow.setPadding(dp(6), 0, 0, 0);
+        header.addView(t); header.addView(s); header.addView(arrow);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(8), 0, 0, dp(8));
+        content.setVisibility(View.GONE);
+        header.setOnClickListener(v -> {
+            boolean open = content.getVisibility() == View.VISIBLE;
+            content.setVisibility(open ? View.GONE : View.VISIBLE);
+            arrow.setText(open ? "▸" : "▾");
+        });
+        wrap.addView(header);
+        wrap.addView(content);
+        parent.addView(wrap);
+        return content;
+    }
+
+    private TextView label(String text) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(12);
+        return t;
+    }
+
+    private EditText textInput(String hint, String value) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setText(value == null ? "" : value);
+        e.setTextSize(12);
+        return e;
+    }
+
+    private EditText numberInput(String value) {
+        EditText e = new EditText(this);
+        e.setText(value); e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); e.setTextSize(12);
+        return e;
+    }
+
+    private android.widget.SeekBar.OnSeekBarChangeListener simpleSeek(java.util.function.IntConsumer onUpdate) {
+        return new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar s, int v, boolean fromUser) { onUpdate.accept(v); }
+            public void onStartTrackingTouch(android.widget.SeekBar s) { }
+            public void onStopTrackingTouch(android.widget.SeekBar s) { }
+        };
+    }
+
     private void showProviderPicker() {
         final List<String> names = ApiClient.getAllProviderNames(prefs);
         List<String> labels = new ArrayList<>();
@@ -1233,28 +1225,98 @@ public class MainActivity extends AppCompatActivity {
         }).start();
     }
 
+    /** 🖼 Gewähltes Bild laden (Cap ~3.5 MB), Base64 (NO_WRAP) merken + Button-Highlight.
+     *  Das Bild wird erst mit der nächsten Chat-Nachricht konsumiert (sendMessage). */
+    private void handlePickedImage(Uri uri) {
+        if (uri == null) return;
+        try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) { Toast.makeText(this, "❌ Bild konnte nicht geöffnet werden", Toast.LENGTH_SHORT).show(); return; }
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > IMAGE_CAP_BYTES) {
+                    Toast.makeText(this, "🖼 Bild zu groß (max ~3.5 MB)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                bo.write(buf, 0, n);
+            }
+            pendingImageMime = safeMime(uri);
+            pendingImageBase64 = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+            attachButton.setAlpha(1f);   // Highlight bis gesendet
+            Toast.makeText(this, "🖼 Bild angehängt (" + Math.max(1, total / 1024) + " KB) – wird mitgesendet", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            pendingImageBase64 = null;
+            attachButton.setAlpha(ATTACH_ALPHA_IDLE);
+            Toast.makeText(this, "❌ Bild konnte nicht geladen werden: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void sendMessage() {
         if (isProcessing.get()) return;
         String userText = inputText.getText().toString().trim();
         if (userText.isEmpty()) return;
+        final boolean agentMode = prefs.isAgentMode();
+        // 🖼 Bild-Anhang sichern und verbrauchen (Highlight zurück) – nur der Chat-Pfad sendet es (Agent = P2)
+        final String imageB64 = agentMode ? null : pendingImageBase64;
+        if (!agentMode && imageB64 != null) {
+            pendingImageBase64 = null;
+            attachButton.setAlpha(ATTACH_ALPHA_IDLE);
+        }
         inputText.setText("");
         addMessage(userText, true, null);
-        history.add(new ChatMessage(ChatMessage.TYPE_USER, userText, false));
+        if (imageB64 != null) chatAdapter.last().imageBase64 = imageB64;   // Bild-Vorschau über dem Text
+        ChatMessage userMsg = new ChatMessage(ChatMessage.TYPE_USER, userText, false);
+        userMsg.imageBase64 = imageB64;   // nur in-memory (saveHistory serialisiert das Feld nicht)
+        history.add(userMsg);
         addSystemMessage(prefs.isAgentMode() ? "⏳ Agent arbeitet ..." : "⏳ Antwort wird geladen...");
         isProcessing.set(true);
         sendButton.setEnabled(false);
         stopButton.setEnabled(true);
         stopButton.setAlpha(1.0f);
         final int gen = ++currentRequestGen;   // FIX #2
-        if (prefs.isAgentMode()) { runAgent(userText, gen); return; }   // DESIGN.md §13
+        if (agentMode) {
+            if (pendingImageBase64 != null)
+                Toast.makeText(this, "ℹ️ Bild-Anhang wird im Agent-Modus noch nicht mitgesendet (nur Chat-Modus)", Toast.LENGTH_LONG).show();
+            runAgent(userText, gen); return;   // DESIGN.md §13
+        }
         currentThread = new Thread(() -> {
+            // Antwort-Streaming (Chat): Live-Deltas in die letzte Bot-Message. Nur der
+            // openai-kompatible Pfad streamt wirklich; andere Protokolle liefern alles
+            // am Stück (dann bleibt appendToLast unbeutzt). Agent-Pfad: kein Streaming.
+            final boolean live = prefs.isStreaming();
+            final int[] liveIdx = {-1};   // Position der Live-Bot-Message in ALLEN items
+            if (live) {
+                ApiClient.TEXT_CHUNK = chunk -> runOnUiThread(() -> {
+                    if (gen != currentRequestGen || !isProcessing.get()) return;   // FIX #2: veraltete Deltas verwerfen
+                    if (liveIdx[0] == -1) {
+                        chatAdapter.appendToLast(chunk);   // legt Bot-Message an (letzte ist die ⏳-System-Message)
+                        liveIdx[0] = chatAdapter.size() - 1;
+                    } else if (liveIdx[0] < chatAdapter.size() && chatAdapter.get(liveIdx[0]).type == ChatAdapter.TYPE_BOT) {
+                        chatAdapter.get(liveIdx[0]).text += chunk;
+                        chatAdapter.notifyDataSetChanged();
+                    } else {
+                        chatAdapter.appendToLast(chunk);   // Defensive: Zwischen-Item gelandet -> neue Message
+                        liveIdx[0] = chatAdapter.size() - 1;
+                    }
+                    if (prefs.getAutoScroll()) scrollToBottom();
+                });
+            }
             try {
                 final ModelCatalog.ModelEntry entry = currentEntry;
+                // 🖼 Bild für callOpenAICompatible/callGemini bereitstellen (eine Anfrage
+                // gleichzeitig via isProcessing-Guard); finally löscht es wieder.
+                ApiClient.PENDING_IMAGE_BASE64 = imageB64;
+                ApiClient.PENDING_IMAGE_MIME = pendingImageMime;
                 ApiClient.Result result = entry != null
                         ? ApiClient.callWithFallback(entry, prefs, history, userText)
                         : ApiClient.callWithFallback(currentProvider, prefs, history, userText, currentCategory);
                 runOnUiThread(() -> {
                     if (gen != currentRequestGen || !isProcessing.get()) return;  // FIX #2: veraltete Antwort verwerfen
+                    ApiClient.TEXT_CHUNK = null;
+                    if (liveIdx[0] >= 0) chatAdapter.removeAt(liveIdx[0]);   // Live-Message entfernen (VOR removeLastSystemMessage, sonst bleibt ⏳ hängen)
                     removeLastSystemMessage();
                     if (result.isError) {
                         addMessage("❌ Fehler: " + result.text, false, null);
@@ -1277,6 +1339,8 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (gen != currentRequestGen || !isProcessing.get()) return;  // FIX #2
+                    ApiClient.TEXT_CHUNK = null;
+                    if (liveIdx[0] >= 0) chatAdapter.removeAt(liveIdx[0]);
                     removeLastSystemMessage();
                     addMessage("❌ Fehler: " + e.getMessage(), false, null);
                     isProcessing.set(false);
@@ -1284,6 +1348,9 @@ public class MainActivity extends AppCompatActivity {
                     stopButton.setEnabled(false);
                     stopButton.setAlpha(0.4f);
                 });
+            } finally {
+                ApiClient.PENDING_IMAGE_BASE64 = null;   // 🖼 nie für Folge-Requests aktiv lassen
+                ApiClient.TEXT_CHUNK = null;   // auch bei Exception/Stop – nie für Folge-Requests aktiv lassen
             }
         });
         currentThread.start();
@@ -1360,7 +1427,7 @@ public class MainActivity extends AppCompatActivity {
                     tm.toolStatus = r.success ? 1 : 2;
                     tm.toolDetail = buildToolDetail(c, r);
                     tm.toolDiff = r.diff;
-                    if (idx >= 0) chatAdapter.notifyItemChanged(idx);
+                    if (idx >= 0) chatAdapter.notifyItemAt(idx);   // FIX: items-Index -> sichtbare Position
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
@@ -1391,11 +1458,8 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 0; i < cands.size(); i++) {
                     ModelCatalog.ModelEntry c = cands.get(i);
                     if (AgentLoop.CANCELLED || gen != currentRequestGen) return;   // Stop wurde bereits im UI bedient
-                    if (!prefs.isCleanView()) {
-                        final String status = "♻️ Route " + (i + 1) + "/" + routes.size() + " · "
-                                + c.provider + " · " + c.modelId + " (Runde " + round + ")";
-                        runOnUiThread(() -> { if (!stale(gen)) addSystemMessage(status); });
-                    }
+                    final String status = "♻️ Route " + (i + 1) + "/" + routes.size() + " · " + c.provider + " (Runde " + round + ")";
+                    runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(status); if (!prefs.isCleanView()) addSystemMessage(status); } });
                     // Recorder: Ergebnis des Sub-Loops fangen, UI nicht doppelt bedienen
                     final String[] res = {null};
                     final int[] resTools = {0}, resIters = {0};
@@ -1575,8 +1639,9 @@ public class MainActivity extends AppCompatActivity {
             if (is == null) throw new IllegalStateException("Datei nicht lesbar");
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            int n; long total = 0;
+            while ((n = is.read(buf)) > 0) { bo.write(buf, 0, n); total += n;
+                if (total > 2_000_000) throw new IllegalStateException("Datei zu groß (max ~2 MB) – ist das wirklich eine Key-Sicherung?"); }
             String json = new String(bo.toByteArray(), "UTF-8");
             int count = prefs.restoreProviderPrefs(KeyBackup.parsePrefs(json));
             String cp = KeyBackup.parseCustomProviders(json);
@@ -1610,6 +1675,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // FIX (Review): App-/Activity-Ende bricht den Lauf ab (statische Felder sonst Cross-Talk)
+        currentRequestGen++;
+        AgentLoop.CANCELLED = true;
+        ApiClient.cancelActiveCall();
         AgentForegroundService.stop(this);   // falls Agent noch läuft: Notification + WakeLock sauber beenden
         super.onDestroy();
     }
@@ -1692,7 +1761,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void scrollToBottom() {
-        chatRecycler.post(() -> { if (chatAdapter.size() > 0) chatRecycler.smoothScrollToPosition(chatAdapter.size() - 1); });
+        chatRecycler.post(() -> { int p = chatAdapter.getItemCount() - 1; if (p >= 0) chatRecycler.smoothScrollToPosition(p); });   // FIX: sichtbare Position
     }
 
     private void copyLastMessage() {

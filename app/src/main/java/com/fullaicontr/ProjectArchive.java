@@ -19,8 +19,10 @@ import java.util.zip.ZipOutputStream;
  * <ul>
  *   <li><b>Export</b>: zippt ALLES im Arbeits-Root ({@link Workspace#getRoot()}, also das
  *       aktive Projekt bzw. den Workspace-Root) rekursiv; Eintraege mit relativen
- *       Pfaden ({@code ws.relPath()}, '/'-Trenner). Dateien, deren Name ".tmp" enthaelt
- *       (Atomic-Write-Temp-Reste), werden uebersprungen; Verzeichnis-Eintraege mit
+ *       Pfaden ({@code ws.relPath()}, '/'-Trenner). Ohne aktives Projekt wird der Export
+ *       abgelehnt (IllegalStateException – sonst würde der ganze Workspace gezippt).
+ *       Atomic-Write-Temp-Reste mit Name {@code <datei>.tmp<nanoTime>} (RegExp
+ *       {@code .*\.tmp\d{9,}}) werden uebersprungen; Verzeichnis-Eintraege mit
  *       Endslash bleiben erhalten (auch leere Ordner). Cap {@value #MAX_FILES} Dateien.</li>
  *   <li><b>Import</b> legt IMMER ein NEUES Projekt an (Name wird normalisiert+validiert,
  *       existiert es schon -> IllegalStateException), aktiviert es und entpackt die ZIP
@@ -79,6 +81,10 @@ public final class ProjectArchive {
      * {@code finish()}) und schliesst den Stream NICHT selbst.
      */
     public static Stats exportZip(Workspace ws, OutputStream out) throws IOException {
+        // Root-Guard: ohne aktives Projekt wäre der Arbeits-Root der ganze Workspace
+        // (inkl. projects/ aller anderen Projekte + .checkpoints/) – nichts davon zippen.
+        if (ws.getActiveProject() == null)
+            throw new IllegalStateException("Kein Projekt aktiv – Export würde den ganzen Workspace (inkl. projects/ + .checkpoints/) zippen.");
         Stats stats = new Stats();
         ZipOutputStream zip = new ZipOutputStream(out);
         walkExport(ws, ws.getRoot(), zip, stats);
@@ -97,6 +103,13 @@ public final class ProjectArchive {
         files.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
 
         for (File d : dirs) {
+            // Defense-in-Depth: .checkpoints/ und projects/ gehören NICHT ins aktive Projekt –
+            // direkt unter dem Arbeits-Root werden sie sicherheitshalber nie mitgezippt.
+            if (dir.getAbsolutePath().equals(ws.getRoot().getAbsolutePath())
+                    && (Workspace.PROJECTS_DIR.equals(d.getName()) || CheckpointManager.CHECKPOINTS_DIR.equals(d.getName()))) {
+                stats.skipped++;
+                continue;
+            }
             if (stats.files >= MAX_FILES) { markTruncated(stats); return false; }
             zipEntrySafe(ws, d, true, null, zip, stats);
             if (!walkExport(ws, d, zip, stats)) return false;
@@ -104,7 +117,7 @@ public final class ProjectArchive {
         for (File f : files) {
             if (stats.files >= MAX_FILES) { markTruncated(stats); return false; }
             String name = f.getName();
-            if (name.contains(".tmp")) { stats.skipped++; continue; }  // Atomic-Temp-Reste
+            if (name.matches(".*\\.tmp\\d{9,}")) { stats.skipped++; continue; }  // Atomic-Temp-Reste (.tmp<nanoTime>)
             try (InputStream in = new FileInputStream(f)) {
                 zipEntrySafe(ws, f, false, in, zip, stats);
                 stats.bytes += f.length();

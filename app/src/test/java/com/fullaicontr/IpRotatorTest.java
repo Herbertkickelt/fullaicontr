@@ -126,4 +126,13 @@ public class IpRotatorTest {
         assertEquals(0, IpRotator.waitSeconds(null));
         assertTrue(IpRotator.waitSeconds("Please wait 99999 seconds") <= 300);   // Cap
     }
+
+    // ---------- waitSeconds: Overflow/NFE-Sicherheit (FIX: App-Death bei riesigen Zahlen) ----------
+
+    @Test public void waitSecondsHugeNumbersCapAt300WithoutCrashing() {
+        assertEquals(300, IpRotator.waitSeconds("please wait 99999999999 seconds"));   // 11 Ziffern > 10
+        assertEquals(300, IpRotator.waitSeconds("every 88888888888 seconds"));          // 11 Ziffern > 10
+        assertEquals(300, IpRotator.waitSeconds("Please wait 2147483648 seconds"));     // > Integer.MAX_VALUE
+        assertEquals(300, IpRotator.waitSeconds("Please wait 9999999999 seconds"));     // 10 Ziffern, > Cap
+    }
 }

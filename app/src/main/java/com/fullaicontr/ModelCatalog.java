@@ -287,7 +287,7 @@ public class ModelCatalog {
         // ===================== CODING / GUENSTIG =====================
         list.add(new ModelEntry("DeepSeek V3 (Coder)", "DeepSeek API", "deepseek-chat", CODE, NF_, "Sehr guenstig, stark bei Code", true, false, DEEPSEEK));
         list.add(new ModelEntry("DeepSeek Coder", "DeepSeek API", "deepseek-coder", CODE, NF_, "Code-Spezialist", true, false, DEEPSEEK));
-        list.add(new ModelEntry("Command R (Cohere)", "Cohere", "command-r-08-2024", C, NF_, "128k, $0.15/M", true, false, COHERE));
+        list.add(new ModelEntry("Command A (Cohere)", "Cohere", "command-a-03-2025", C, NF_, "Neueste Generation, 256k", true, false, COHERE));   // FIX: command-r(-08-2024) wurde vom Provider entfernt (404)
         list.add(new ModelEntry("Mistral Large", "Mistral", "mistral-large-latest", C, NF_, "Mistral Flaggschiff", true, false, MISTRAL));
         list.add(new ModelEntry("Sonar (Perplexity)", "Perplexity", "sonar", C, NF_, "Mit Websuche, 128k", true, false, PERPLEXITY));
         list.add(new ModelEntry("Sonar Pro (Perplexity)", "Perplexity", "sonar-pro", C, NF_, "Mit Websuche, staerker", true, false, PERPLEXITY));

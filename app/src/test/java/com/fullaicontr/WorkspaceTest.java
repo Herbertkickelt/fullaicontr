@@ -1,5 +1,6 @@
 package com.fullaicontr;
 
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -163,6 +164,47 @@ public class WorkspaceTest {
         assertFalse(dir.exists());
         // fehlende Datei -> IOException
         assertThrows(IOException.class, () -> ws.deleteFile(ws.resolve("gibtsnicht.txt")));
+    }
+
+    // ===================== cleanupTempFiles / Symlink-Sicherheit =====================
+
+    /** cleanupTempFiles löscht Atomic-Write-Reste (<name>.tmp<nanoTime>) rekursiv, normale Dateien bleiben. */
+    @Test
+    public void cleanupTempFilesRemovesTmpRestes() throws Exception {
+        ws.writeFile(ws.resolve("normal.txt"), "bleibt");
+        ws.writeFile(ws.resolve("sub/inner.txt"), "bleibt-auch");
+        File tmpRest = new File(ws.getRoot(), "kaputt.tmp123456789012");       // NanoTime-Suffix (12 Stellen)
+        assertTrue(tmpRest.createNewFile());
+        File tmpRestDeep = new File(ws.getRoot(), "sub/kaputt2.tmp987654321"); // 9 Stellen
+        assertTrue(tmpRestDeep.createNewFile());
+
+        ws.cleanupTempFiles();
+
+        assertFalse("Temp-Rest im Root muss weg sein", tmpRest.exists());
+        assertFalse("Temp-Rest in Unterordnern muss weg sein", tmpRestDeep.exists());
+        assertTrue("normale Datei muss bleiben", ws.resolve("normal.txt").exists());
+        assertTrue("normale Datei in Unterordnern muss bleiben", ws.resolve("sub/inner.txt").exists());
+    }
+
+    /** Symlink-Zyklus (a/loop -> a) darf beim deleteFile keinen StackOverflowError werfen. */
+    @Test
+    public void deleteFileSurvivesSymlinkCycle() throws Exception {
+        File a = tmp.newFolder("a");
+        ws.writeFile(ws.resolve("a/inhalt.txt"), "x");
+        File loop = new File(a, "loop");
+        try {
+            java.nio.file.Files.createSymbolicLink(loop.toPath(), a.toPath());
+        } catch (UnsupportedOperationException | IOException notSupported) {
+            Assume.assumeTrue("Dateisystem erlaubt keine Symlinks – Zyklus nicht prüfbar", false);
+            return;
+        }
+        try {
+            ws.deleteFile(a);   // alt: StackOverflowError; neu: Link wird gelöscht, nicht abgestiegen
+        } catch (Throwable t) {
+            if (t instanceof Error) fail("deleteFile darf bei Symlink-Zyklus keinen Error werfen: " + t);
+            throw t;
+        }
+        assertFalse("Zyklus-Ordner muss gelöscht sein", a.exists());
     }
 
     // ===================== Projekte (Arbeits-Ordner) =====================

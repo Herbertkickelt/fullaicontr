@@ -127,16 +127,31 @@ public final class IpRotator {
     }
 
     /** Wartezeit aus Limit-Text lesen ("Please wait 41 seconds", "every 45 seconds") – 0 wenn keine.
-     *  Konkreter "wait"-Hinweis dominiert über die Policy-Rate ("every N seconds"). */
+     *  Konkreter "wait"-Hinweis dominiert über die Policy-Rate ("every N seconds").
+     *  Zahl-Sicherheit: >10 Ziffern werden vorab abgelehnt, Parse-Fehler → Cap 300 – KEIN
+     *  NumberFormatException mehr (das war ein App-Crash im Agent-Thread). */
     public static int waitSeconds(String text) {
         if (text == null) return 0;
         int out = 0;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(
                 "every\\s+(\\d+)\\s*seconds?", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
-        if (m.find()) out = Integer.parseInt(m.group(1));
+        if (m.find()) out = parseSeconds(m.group(1));
         m = java.util.regex.Pattern.compile(
                 "wait(?:ing)?\\s+(\\d+)\\s*(?:s\\b|sec|seconds?)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
-        if (m.find()) out = Integer.parseInt(m.group(1));   // konkretes "wait" gewinnt
+        if (m.find()) out = parseSeconds(m.group(1));   // konkretes "wait" gewinnt
         return Math.min(out, 300);   // sinnvolles Cap
+    }
+
+    /** Zahl sicher parsen: >10 Ziffern vorab ablehnen, NFE/Overflow → 300 (Cap statt Crash). */
+    static int parseSeconds(String digits) {
+        if (digits == null || digits.isEmpty()) return 0;
+        String d = digits.trim();
+        if (d.length() > 10) return 300;   // absurde Zahlen vorab ablehnen
+        try {
+            long v = Long.parseLong(d);
+            return v > 300 ? 300 : (int) v;   // Cap direkt hier, kein int-Overflow
+        } catch (NumberFormatException e) {
+            return 300;   // Cap bei Parse-Fehlern (kein Crash im Agent-Thread)
+        }
     }
 }

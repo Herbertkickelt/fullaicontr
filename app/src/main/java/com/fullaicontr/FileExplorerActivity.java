@@ -4,6 +4,11 @@ import android.app.AlertDialog;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.text.format.DateUtils;
 import android.provider.OpenableColumns;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -46,6 +51,11 @@ public class FileExplorerActivity extends AppCompatActivity {
     private FileAdapter adapter;
     private final List<Entry> entries = new ArrayList<>();
     private final Set<File> expandedDirs = new HashSet<>();
+    /** Aktiver Dateiname-Filter (kleingeschrieben, getrimmt; leer = Baum-Modus). */
+    private String searchFilter = "";
+    /** Debounce für die Suchzeile: 250ms nach der letzten Eingabe wird rebuild() ausgelöst. */
+    private final Handler searchDebounce = new Handler(Looper.getMainLooper());
+    private Runnable searchDebounceRunnable;
 
     /** SAF: "Exportieren" fragt den Ziel-Ort ab (Name vorbefüllt = aktives Projekt + ".zip"). */
     private androidx.activity.result.ActivityResultLauncher<String> zipExportLauncher;
@@ -75,6 +85,7 @@ public class FileExplorerActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
         if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);   // FIX: sonst folgt die App dem System-Theme trotz Einstellung "aus"
         ws = Workspace.forContext(this);
         // Zuletzt gewähltes Projekt aktivieren (Agent arbeitet danach nur darin)
         try { ws.setActiveProject(prefs.getActiveProject()); }
@@ -93,6 +104,26 @@ public class FileExplorerActivity extends AppCompatActivity {
         recycler.setLayoutManager(new LinearLayoutManager(this));
         adapter = new FileAdapter();
         recycler.setAdapter(adapter);
+
+        // Suchzeile: Filter mit 250ms-Debounce (Thread-Sache bleibt im UI-Thread, Liste ist klein)
+        EditText searchInput = findViewById(R.id.searchInput);
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (searchDebounceRunnable != null) searchDebounce.removeCallbacks(searchDebounceRunnable);
+                final String text = s.toString();
+                searchDebounceRunnable = () -> {
+                    searchFilter = text.trim().toLowerCase(Locale.ROOT);
+                    rebuild();
+                };
+                searchDebounce.postDelayed(searchDebounceRunnable, 250);
+            }
+        });
+        findViewById(R.id.searchClear).setOnClickListener(v -> {
+            if (searchInput.getText().length() > 0) searchInput.setText("");   // TextWatcher löst rebuild() aus
+            else rebuild();
+        });
 
         findViewById(R.id.fabNewFile).setOnClickListener(v -> showCreateDialog(true));
 
@@ -115,6 +146,7 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        searchDebounce.removeCallbacksAndMessages(null);   // ausstehenden Filter-Rebuild verwerfen
         closeZipImportStream();   // FIX (Review): SAF-Stream bei Zerstörung schließen (FD-Leak)
         super.onDestroy();
     }
@@ -357,8 +389,21 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     private void rebuild() {
         entries.clear();
-        walk(ws.getRoot(), 0);
+        if (searchFilter.isEmpty()) {
+            walk(ws.getRoot(), 0);
+        } else {
+            // Flat-Modus: rekursiv alle Dateien des Arbeits-Roots, Dirs ausblenden, Depth 0
+            // (kein Padding), nur Treffer – Name ODER relativer Pfad enthält den Filter.
+            for (File f : ws.listFiles(ws.getRoot(), true, 2000)) {
+                if (f.isDirectory()) continue;
+                String name = f.getName().toLowerCase(Locale.ROOT);
+                String path = ws.relPath(f).toLowerCase(Locale.ROOT);
+                if (name.contains(searchFilter) || path.contains(searchFilter))
+                    entries.add(new Entry(f, 0, false));
+            }
+        }
         adapter.notifyDataSetChanged();
+        updateDashboard();
     }
 
     private void walk(File dir, int depth) {
@@ -374,6 +419,40 @@ public class FileExplorerActivity extends AppCompatActivity {
         if (expandedDirs.contains(dir)) expandedDirs.remove(dir);
         else expandedDirs.add(dir);
         rebuild();
+    }
+
+    // =====================================================================================
+    // Dashboard-Kopf: Projekt-Statistik über den gesamten Arbeits-Root (<3000 Einträge, UI-Thread)
+    // =====================================================================================
+
+    /** Setzt dashboardHead: "📁 <Projekt> · N Dateien · M Ordner · X KB · zuletzt: <relativ>". */
+    private void updateDashboard() {
+        TextView head = findViewById(R.id.dashboardHead);
+        if (head == null) return;
+        int files = 0, dirs = 0;
+        long bytes = 0, newest = 0;
+        for (File f : ws.listFiles(ws.getRoot(), true, 3000)) {
+            if (f.isDirectory()) { dirs++; continue; }
+            files++;
+            bytes += f.length();
+            long lm = f.lastModified();
+            if (lm > newest) newest = lm;
+        }
+        String proj = ws.getActiveProject();
+        StringBuilder sb = new StringBuilder("📁 ")
+                .append(proj == null || proj.isEmpty() ? "Workspace" : proj)
+                .append(" · ").append(files).append(files == 1 ? " Datei" : " Dateien")
+                .append(" · ").append(dirs).append(dirs == 1 ? " Ordner" : " Ordner")
+                .append(" · ").append(bytesLabel(bytes));
+        if (newest > 0) sb.append(" · zuletzt: ").append(DateUtils.getRelativeTimeSpanString(newest));
+        head.setText(sb.toString());
+    }
+
+    /** Kompakte Gesamtgröße (B/KB/MB, deutsche Dezimalstellen) für den Dashboard-Kopf. */
+    private static String bytesLabel(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) return String.format(Locale.GERMAN, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.GERMAN, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     // =====================================================================================

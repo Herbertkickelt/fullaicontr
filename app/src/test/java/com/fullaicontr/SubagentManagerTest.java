@@ -161,6 +161,45 @@ public class SubagentManagerTest {
         assertFalse(r.success);
     }
 
+    // ---------- Per-Rolle-Modellwahl (Feature: roleEngines) ----------
+
+    @Test
+    public void roleEngineIsPreferredOverDefaultEngine() throws Exception {
+        FakeEngine defaultEngine = new FakeEngine("openai", () -> openAiText("DEFAULT-ANTWORT"));
+        FakeEngine coderEngine = new FakeEngine("openai", () -> openAiText("CODER-ANTWORT"));
+        AgentConfig cfg = new AgentConfig().withRoleEngine("coder", coderEngine);
+        // Withers dürfen die bestehende Instanz nicht verändern (immutable)
+        assertEquals(1, cfg.roleEngines.size());
+        assertSame(coderEngine, cfg.roleEngines.get("coder"));
+
+        ToolResult r = SubagentManager.runTask("coder", "Baue etwas", defaultEngine, null, cfg, null, ws);
+        assertTrue(r.success);
+        assertTrue(r.output, r.output.contains("CODER-ANTWORT"));
+        assertEquals("Rollen-Engine muss genutzt werden", 1, coderEngine.calls);
+        assertEquals("Default-Engine darf bei Rollen-Override nicht laufen", 0, defaultEngine.calls);
+    }
+
+    @Test
+    public void unknownRoleFallsBackToDefaultEngine() throws Exception {
+        FakeEngine defaultEngine = new FakeEngine("openai", () -> openAiText("DEFAULT-ANTWORT"));
+        FakeEngine coderEngine = new FakeEngine("openai", () -> openAiText("CODER-ANTWORT"));
+        AgentConfig cfg = new AgentConfig().withRoleEngine("coder", coderEngine);
+
+        // "reviewer" hat keinen roleEngines-Eintrag → Default-Engine
+        ToolResult r = SubagentManager.runTask("reviewer", "Prüfe etwas", defaultEngine, null, cfg, null, ws);
+        assertTrue(r.success);
+        assertTrue(r.output, r.output.contains("DEFAULT-ANTWORT"));
+        assertEquals(0, coderEngine.calls);
+        assertEquals(1, defaultEngine.calls);
+
+        // Ohne roleEngines ganz (cfg == null) ebenfalls Default
+        ToolResult r2 = SubagentManager.runTask("coder", "Nochwas", defaultEngine, null, null, null, ws);
+        assertTrue(r2.success);
+        assertTrue(r2.output, r2.output.contains("DEFAULT-ANTWORT"));
+        assertEquals(0, coderEngine.calls);
+        assertEquals(2, defaultEngine.calls);
+    }
+
     // ---------- eigener Loop ----------
 
     @Test

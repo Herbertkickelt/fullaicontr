@@ -114,21 +114,144 @@ public class AgentLoop {
                     return;
                 }
                 List<ToolResult> results = new ArrayList<>();
-                for (ToolCall c : calls) {
-                    if (CANCELLED) { doneCancelled(toolCalls, iterations); return; }
-                    listener.onToolCall(c);
-                    ToolResult r = ToolRegistry.execute(c, ws, engine, entry, cfg, prefs);
-                    listener.onToolResult(c, r);
-                    results.add(r);
-                    toolCalls++;
+                int taskCount = 0;
+                for (ToolCall c : calls) if (ToolRegistry.TOOL_TASK.equals(c.name)) taskCount++;
+                if (taskCount >= 2 && calls.size() >= 2) {
+                    // Feature: Parallele task-Calls (Claude-Code-Stil). UI-Karten für ALLE Calls
+                    // in Original-Reihenfolge anlegen, dann die task-Calls parallel ausführen
+                    // (max 3 Threads); Datei-Tools bleiben sequentiell.
+                    for (ToolCall c : calls) listener.onToolCall(c);
+                    results = executeTasksParallel(calls, taskCount);
+                    for (int i = 0; i < calls.size(); i++) {
+                        listener.onToolResult(calls.get(i), results.get(i));
+                        toolCalls++;
+                    }
+                    // CANCELLED bewusst NICHT hier abbrechen: parallele Tasks melden selbst
+                    // "(Abgebrochen)"-Ergebnisse, der Schleifenkopf der nächsten Iteration
+                    // macht den Abschluss.
+                } else {
+                    for (ToolCall c : calls) {
+                        if (CANCELLED) { doneCancelled(toolCalls, iterations); return; }
+                        listener.onToolCall(c);
+                        ToolResult r = ToolRegistry.execute(c, ws, engine, entry, cfg, prefs);
+                        listener.onToolResult(c, r);
+                        results.add(r);
+                        toolCalls++;
+                    }
                 }
                 SubagentManager.appendToolResults(engine.protocol(), messages, calls, results);
             }
             // maxIter ohne Finaltext erreicht
             listener.onDone("(Maximale Iterationen erreicht – Aufgabe noch nicht abgeschlossen. 'Weiter' schreiben.)",
                     toolCalls, iterations);
+        } catch (Throwable t) {
+            // Letzter Fallback: Errors (StackOverflowError/OutOfMemoryError) duerfen die App
+            // nicht toeten (Thread-Grenzen) – melden statt crashen.
+            listener.onError(fallbackMsg(t));
+        }
+    }
+
+    /** Fehlermeldung fuer den aeusseren Catch: Errors nie als getMessage(null) durchreichen. */
+    private static String fallbackMsg(Throwable t) {
+        if (t instanceof Error) return "Interner Fehler (" + t.getClass().getSimpleName() + ")";
+        return t.getMessage() != null ? t.getMessage() : t.toString();
+    }
+
+    /**
+     * Parallele Ausführung einer Iteration mit ≥2 task-Calls (Feature: Claude-Code-Stil):
+     * task-Calls laufen in einem lokalen Fixed-Pool (max 3 Threads) parallel, alle anderen
+     * Tools sequentiell im Aufrufer-Thread (beim Einsammeln). Die Ergebnisliste kommt
+     * GARANTIERT in der Original-Reihenfolge der Calls zurück – Pflicht für
+     * appendToolResults (Protokoll-Correlation via Call-Id) und die UI-Zuordnung.
+     *
+     * DEPTH (SubagentManager-ThreadLocal) wird je Pool-Thread vom Eltern-Wert auf den
+     * Startwert gesetzt und im finally restauriert (Defense-in-Depth: Pool-Threads werden
+     * wiederverwendet; runTask räumt selbst auf, hier nur Absicherung).
+     *
+     * Approval-Gate: task-Calls laufen ggf. mit einem APPROVAL-Handler – würden bis zu 3
+     * Threads GLEICHZEITIG approve() aufrufen, käme es zu gestapelten Dialogen. Deshalb
+     * werden ALLE Freigaben VORAB sequentiell im Aufrufer-Thread eingeholz; während des
+     * Batches ist ToolRegistry.APPROVAL null (Task-Threads und Subagent-intern fragen
+     * nicht erneut), im finally wird der vorherige Stand restauriert. Gleichzeitige
+     * Chat-Threads sind ausgeschlossen (isProcessing-Guard der UI).
+     *
+     * Per-Task-Fehlerbehandlung: ein geworfener Throwable in EINEM task-Call erzeugt nur
+     * für diesen ein fail-Ergebnis – die übrigen Ergebnisse der Iteration bleiben erhalten.
+     * CANCELLED prüft jedes runTask selbst (fail "(Abgebrochen)"); sequentielle Datei-Tools
+     * werden nach Abbruch nicht mehr ausgeführt, sondern als fail-Ergebnis gemeldet.
+     */
+    private List<ToolResult> executeTasksParallel(List<ToolCall> calls, int taskCount) throws Exception {
+        // Freigaben für alle gated task-Calls VORAB und sequentiell einholen (kein Race)
+        ApprovalHandler prevApproval = ToolRegistry.APPROVAL;   // Top-Level-Interface, gleiches Package
+        Boolean[] approved = new Boolean[calls.size()];
+        for (int i = 0; i < calls.size(); i++) {
+            ToolCall c = calls.get(i);
+            if (ToolRegistry.TOOL_TASK.equals(c.name) && prevApproval != null) {
+                approved[i] = prevApproval.approve(c.name, taskApprovalSummary(c));
+            }
+        }
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors
+                .newFixedThreadPool(Math.max(1, Math.min(3, taskCount)));
+        try {
+            ToolRegistry.APPROVAL = null;   // Gate während des Batches aus (vorab entschieden)
+            Integer parentDepthBoxed = SubagentManager.DEPTH.get();
+            final int parentDepth = parentDepthBoxed == null ? 0 : parentDepthBoxed;
+            // null = Marker für sequentielle Ausführung (Datei-Tools)
+            List<java.util.concurrent.Future<ToolResult>> futures = new ArrayList<>(calls.size());
+            for (int i = 0; i < calls.size(); i++) {
+                final ToolCall c = calls.get(i);
+                if (ToolRegistry.TOOL_TASK.equals(c.name)) {
+                    final boolean allowed = approved[i] == null || approved[i];
+                    futures.add(pool.submit(() -> {
+                        if (!allowed) return ToolResult.fail("Vom Nutzer abgelehnt: " + c.name);
+                        SubagentManager.DEPTH.set(parentDepth);
+                        try {
+                            return ToolRegistry.execute(c, ws, engine, entry, cfg, prefs);
+                        } finally {
+                            SubagentManager.DEPTH.set(parentDepth);   // restaurieren (Thread-Wiederverwendung)
+                        }
+                    }));
+                } else {
+                    futures.add(null);
+                }
+            }
+            List<ToolResult> results = new ArrayList<>(calls.size());
+            for (int i = 0; i < calls.size(); i++) {
+                java.util.concurrent.Future<ToolResult> f = futures.get(i);
+                if (f == null) {
+                    results.add(CANCELLED
+                            ? ToolResult.fail("(Abgebrochen)")
+                            : ToolRegistry.execute(calls.get(i), ws, engine, entry, cfg, prefs));
+                } else {
+                    // Per-Call-Fehlerbehandlung: EIN task-Fehler verwirft nicht die ganze Iteration
+                    try {
+                        results.add(f.get());
+                    } catch (java.util.concurrent.ExecutionException e) {
+                        Throwable cause = e.getCause();
+                        results.add(ToolResult.fail("Task-Fehler: " + (cause == null ? "unbekannt"
+                                : (cause.getMessage() != null ? cause.getMessage() : cause.toString()))));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        results.add(ToolResult.fail("(Abgebrochen)"));
+                    }
+                }
+            }
+            return results;
+        } finally {
+            ToolRegistry.APPROVAL = prevApproval;   // Gate-Zustand restaurieren
+            pool.shutdownNow();   // lokaler Pool: hängt nichts in der Session
+        }
+    }
+
+    /** Menschenlesbare Kurzfassung eines task-Calls für das Approval-Dialog-Fenster. */
+    private static String taskApprovalSummary(ToolCall c) {
+        try {
+            JSONObject args = c.argsJson != null && !c.argsJson.trim().isEmpty()
+                    ? new JSONObject(c.argsJson) : new JSONObject();
+            String s = "role=" + args.optString("role", "?") + ": " + args.optString("prompt", "");
+            return s.length() > 80 ? s.substring(0, 80) + "…" : s;
         } catch (Exception e) {
-            listener.onError(e.getMessage() != null ? e.getMessage() : e.toString());
+            return c.argsJson == null ? "" : c.argsJson;
         }
     }
 

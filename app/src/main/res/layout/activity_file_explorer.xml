@@ -22,6 +22,47 @@
             app:subtitleTextColor="#CFD8DC"/>
     </com.google.android.material.appbar.AppBarLayout>
 
+    <!-- Dashboard-Kopf: Projekt-Statistik (Dateien · Ordner · Größe · zuletzt geändert). -->
+    <TextView
+        android:id="@+id/dashboardHead"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_chat"
+        android:ellipsize="end"
+        android:padding="12dp"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="12sp"/>
+
+    <!-- Suchzeile: Dateiname-Filter (aktiv = flache Trefferliste statt Baum). -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/searchInput"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="🔍 Dateien filtern…"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLines="1"
+            android:padding="12dp"/>
+
+        <TextView
+            android:id="@+id/searchClear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Filter leeren"
+            android:padding="12dp"
+            android:text="✕"
+            android:textSize="16sp"/>
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

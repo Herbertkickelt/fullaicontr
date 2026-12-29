@@ -57,16 +57,24 @@ public class SubagentManager {
         if (engine == null) return ToolResult.fail("Keine Engine für Subagent verfügbar");
         if (role == null || role.trim().isEmpty()) return ToolResult.fail("Parameter 'role' fehlt");
         if (prompt == null || prompt.trim().isEmpty()) return ToolResult.fail("Parameter 'prompt' fehlt");
+        // Per-Rolle-Modellwahl: ist für diese Rolle eine eigene Engine konfiguriert
+        // (AgentConfig.withRoleEngine, befüllt aus Prefs "role_model_<rolle>"), wird sie
+        // statt der Loop-Engine verwendet – inkl. Protokoll und verschachtelten Tool-Calls.
+        Engine runEngine = engine;
+        if (cfg != null && cfg.roleEngines != null && cfg.roleEngines.containsKey(role)
+                && cfg.roleEngines.get(role) != null) {
+            runEngine = cfg.roleEngines.get(role);
+        }
         DEPTH.set(d + 1);
         try {
             JSONArray messages = new JSONArray();
             messages.put(new JSONObject().put("role", "system")
                     .put("content", rolePrompt(role) + "\n\nWorkspace:\n" + (ws == null ? "" : ws.tree())));
             messages.put(new JSONObject().put("role", "user").put("content", prompt));
-            String protocol = engine.protocol();
+            String protocol = runEngine.protocol();
             for (int iter = 0; iter < MAX_ITER; iter++) {
                 if (AgentLoop.CANCELLED) return ToolResult.fail("(Abgebrochen)");   // FIX: Stop auch im Subagent-Loop
-                JSONObject resp = engine.call(messages, ToolRegistry.schemasJson());
+                JSONObject resp = runEngine.call(messages, ToolRegistry.schemasJson());
                 if (resp != null && resp.has("_error")) {
                     return ToolResult.fail("Subagent-Fehler: " + resp.optString("_error", "unbekannt"));
                 }
@@ -78,7 +86,7 @@ public class SubagentManager {
                 }
                 List<ToolResult> results = new ArrayList<>();
                 for (ToolCall c : calls) {
-                    results.add(ToolRegistry.execute(c, ws, engine, entry, cfg, prefs));
+                    results.add(ToolRegistry.execute(c, ws, runEngine, entry, cfg, prefs));
                 }
                 appendToolResults(protocol, messages, calls, results);
             }

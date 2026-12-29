@@ -46,8 +46,13 @@ public class Workspace {
         Workspace s = shared;
         if (s == null) {
             synchronized (Workspace.class) {
-                if (shared == null) shared = new Workspace(ctx.getApplicationContext());
-                s = shared;
+                if (shared == null) {
+                    shared = new Workspace(ctx.getApplicationContext());
+                    // Einmalig nach App-Start/Prozess-Kill: Atomic-Write-Temp-Reste aufräumen
+                    // (Exceptions werden in cleanupTempFiles geschluckt – startet nie in den Fehler).
+                    shared.cleanupTempFiles();
+                    s = shared;
+                }
             }
         }
         return s;
@@ -325,13 +330,58 @@ public class Workspace {
         }
     }
 
-    /** Loescht eine Datei; bei Verzeichnissen rekursiv. Wirft IOException, wenn der Pfad fehlt oder nicht loeschbar ist. */
+    /** Loescht eine Datei; bei Verzeichnissen rekursiv. Wirft IOException, wenn der Pfad fehlt oder nicht loeschbar ist.
+     *  Symlinks auf Verzeichnisse werden NICHT rekursiv abgestiegen – nur das Link-Objekt selbst wird geloescht
+     *  (Schutz vor StackOverflow durch Symlink-Zyklen); die Rekursionstiefe ist auf {@link #MAX_DEPTH} begrenzt. */
     public void deleteFile(File f) throws IOException {
+        deleteFile(f, 0);
+    }
+
+    private void deleteFile(File f, int depth) throws IOException {
         if (!f.exists()) throw new IOException("Nicht gefunden: " + f.getAbsolutePath());
+        if (depth > MAX_DEPTH) throw new IOException("Struktur zu tief (> " + MAX_DEPTH + "): " + f.getAbsolutePath());
         if (f.isDirectory()) {
+            // Symlink auf Ordner: nicht absteigen (Zyklus-/Escape-Schutz), nur das Link-Objekt loeschen
+            if (Files.isSymbolicLink(f.toPath())) {
+                if (!f.delete()) throw new IOException("Konnte nicht löschen: " + f.getAbsolutePath());
+                return;
+            }
             File[] children = f.listFiles();
-            if (children != null) for (File c : children) deleteFile(c);
+            if (children != null) for (File c : children) deleteFile(c, depth + 1);
         }
         if (!f.delete()) throw new IOException("Konnte nicht löschen: " + f.getAbsolutePath());
+    }
+
+    // ===================== Temp-Reste aufräumen =====================
+
+    /** Max. Rekursionstiefe für rekursive Operationen (Schutz vor Symlink-Zyklen/zu tiefen Strukturen). */
+    private static final int MAX_DEPTH = 200;
+    /** Name-Muster der Atomic-Write-Temp-Reste aus {@link #writeFile}: {@code <datei>.tmp<nanoTime>}. */
+    private static final String TMP_REST_PATTERN = ".*\\.tmp\\d{9,}";
+
+    /**
+     * Loescht Temp-Reste von abgebrochenen Atomic-Writes ({@code <datei>.tmp<nanoTime>},
+     * z.B. nach Prozess-Kill) rekursiv ueber den gesamten Workspace-Root. Symlinks werden
+     * nicht gefolgt; Fehler werden geschluckt – das Aufraeumen darf den App-Start nie stoeren.
+     */
+    public void cleanupTempFiles() {
+        try {
+            cleanupTempFiles(root, 0);
+        } catch (Throwable ignored) {
+            // Aufräumen ist best-effort
+        }
+    }
+
+    private void cleanupTempFiles(File dir, int depth) {
+        if (dir == null || depth > MAX_DEPTH) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File c : children) {
+            if (c.isDirectory()) {
+                if (!Files.isSymbolicLink(c.toPath())) cleanupTempFiles(c, depth + 1);   // Symlinks nicht folgen
+            } else if (c.isFile() && c.getName().matches(TMP_REST_PATTERN)) {
+                try { c.delete(); } catch (Throwable ignored) { }
+            }
+        }
     }
 }

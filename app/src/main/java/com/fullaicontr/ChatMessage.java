@@ -7,6 +7,10 @@ public class ChatMessage {
     public boolean isError;
     public Date timestamp;
 
+    /** 🖼 Bild-Anhang (Vision): Base64 (NO_WRAP), null = kein Bild. Nur in-memory –
+     *  saveHistory serialisiert das Feld NICHT (zu groß für die Persistenz). */
+    public String imageBase64;
+
     // Agent-Modus (DESIGN.md §12): Tool-Karte im Chat. toolStatus: 0=running, 1=ok, 2=fail.
     public String toolName, toolArgsSummary, toolDetail, toolDiff;
     public int toolStatus;

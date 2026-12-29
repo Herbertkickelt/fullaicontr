@@ -33,12 +33,12 @@ public class ToolRegistry {
      */
     public static volatile ApprovalHandler APPROVAL;
 
-    /** Tools, die den Workspace verändern können (task indirekt via Subagent) → Approval-Gate. */
+    /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command"));
 
     // =====================================================================================
-    // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree
+    // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree + web_fetch + run_command
     // =====================================================================================
     public static JSONArray schemasJson() {
         try {
@@ -92,6 +92,29 @@ public class ToolRegistry {
             tools.put(fn(TOOL_TREE,
                     "Gibt den Workspace als kompakten ASCII-Baum zurück (max. 200 Zeilen).",
                     props(), null));
+            tools.put(fn("web_fetch",
+                    "Ruft eine http(s)-URL ab und liefert den Text-Inhalt (HTML wird zu Text umgewandelt). Nur öffentliche Adressen (localhost/Intranet blockiert), Ports 80/443, max 20000 Zeichen.",
+                    props()
+                            .put("url", new JSONObject().put("type", "string").put("description", "Abzurufende http(s)-URL"))
+                            .put("maxChars", new JSONObject().put("type", "integer").put("description", "Maximale Zeichen im Ergebnis, default 20000")),
+                    new String[]{"url"}));
+            tools.put(fn("run_command",
+                    "Führt einen Shell-Befehl (toybox) im Workspace aus; destruktive Befehle sind blockiert. String wird an Whitespace zerlegt (keine Quotes-Logik), stdout/stderr kombiniert, Output max 10000 Zeichen. Benötigt Freigabe.",
+                    props()
+                            .put("command", new JSONObject().put("type", "string").put("description", "Befehl als String (Whitespace-Split) oder Array von Strings"))
+                            .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 20000, max 60000"))
+                            .put("cwd", new JSONObject().put("type", "string").put("description", "Arbeitsverzeichnis relativ zum Workspace, default '.'")),
+                    new String[]{"command"}));
+            tools.put(fn("checkpoint_save",
+                    "Speichert einen Schnappschuss des gesamten aktiven Projekts (Rollback-Punkt). Args: id (kurzer Name, z.B. vor-refactor).",
+                    props()
+                            .put("id", new JSONObject().put("type", "string").put("description", "Name des Checkpoints (A-Z, 0-9, _ -, max 64)")),
+                    new String[]{"id"}));
+            tools.put(fn("checkpoint_restore",
+                    "Stellt einen früheren Projekt-Schnappschuss wieder her – ALLE aktuellen Dateien werden ersetzt! Benötigt Freigabe. Args: id.",
+                    props()
+                            .put("id", new JSONObject().put("type", "string").put("description", "Name des wiederherzustellenden Checkpoints")),
+                    new String[]{"id"}));
             return tools;
         } catch (Exception e) {
             return new JSONArray();
@@ -247,6 +270,10 @@ public class ToolRegistry {
                     return SubagentManager.runTask(role, prompt, engine, entry, cfg, prefs, ws);
                 }
                 case TOOL_TREE: return ToolResult.ok(ws.tree());
+                case "web_fetch": return WebTools.fetch(ws, args, "FullAiContr/1.0");
+                case "run_command": return RunTools.run(ws, args);
+                case "checkpoint_save": return checkpointTool(ws, args, false);
+                case "checkpoint_restore": return checkpointTool(ws, args, true);
                 default: return ToolResult.fail("Unbekanntes Tool: " + call.name);
             }
         } catch (Exception e) {
@@ -271,6 +298,12 @@ public class ToolRegistry {
                             + "→" + trunc(args.optString("newText", ""), 40);
                 case TOOL_TASK:
                     return "role=" + args.optString("role", "?") + ": " + trunc(args.optString("prompt", ""), 60);
+                case "checkpoint_restore":
+                case "run_command": {
+                    Object cmd = args.opt("command");
+                    String cmdText = cmd instanceof JSONArray ? ((JSONArray) cmd).join(" ") : String.valueOf(cmd);
+                    return "cmd=" + trunc(cmdText, 80);
+                }
                 default:
                     return trunc(argsJson == null ? "" : argsJson, 120);
             }
@@ -282,5 +315,27 @@ public class ToolRegistry {
     private static String trunc(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+
+    /** checkpoint_save / checkpoint_restore: CheckpointManager im aktiven Projekt. */
+    private static ToolResult checkpointTool(com.fullaicontr.Workspace ws, JSONObject args, boolean restore) {
+        try {
+            String project = ws.getActiveProject();
+            if (project == null) return ToolResult.fail("Kein Projekt aktiv – Checkpoints brauchen ein gewähltes Projekt.");
+            String id = args == null ? "" : args.optString("id", "").trim();
+            if (!com.fullaicontr.CheckpointManager.isValidId(id))
+                return ToolResult.fail("Ungültige Checkpoint-ID: \"" + id + "\" (erlaubt: A-Z, 0-9, _ -, max 64)");
+            com.fullaicontr.CheckpointManager cm = new com.fullaicontr.CheckpointManager(ws.getWorkspaceRoot());
+            if (restore) {
+                com.fullaicontr.CheckpointManager.Stats st = cm.restore(project, id, ws.getRoot());
+                return ToolResult.ok("Wiederhergestellt: " + st.summary());
+            }
+            com.fullaicontr.CheckpointManager.Stats st = cm.snapshot(project, id, ws.getRoot());
+            return ToolResult.ok("Checkpoint gespeichert: " + id + " – " + st.summary());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ToolResult.fail(e.getMessage());
+        } catch (Exception e) {
+            return ToolResult.fail("Checkpoint-Fehler: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
     }
 }

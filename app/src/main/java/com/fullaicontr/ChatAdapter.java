@@ -3,6 +3,8 @@ package com.fullaicontr;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -13,6 +15,7 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -55,6 +58,8 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         public boolean agentEvent;
         /** true nur bei task-Tool-Karten (Subagent-Delegation). */
         public boolean subagentEvent;
+        /** 🖼 Bild-Anhang (nur TYPE_USER, v1): Base64, null = kein Bild. Nur in-memory. */
+        public String imageBase64;
 
         public DisplayMessage(int type, String text, String meta, boolean isError) {
             this.type = type; this.text = text; this.meta = meta; this.isError = isError;
@@ -131,6 +136,37 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
     }
 
+    /** Streaming (Chat): Delta-Text anhängen – an die letzte Bot-Message, sonst neue anlegen.
+     *  Aufruf nur vom UI-Thread (MainActivity schaltet runOnUiThread davor). */
+    public void appendToLast(String delta) {
+        if (!items.isEmpty() && items.get(items.size() - 1).type == TYPE_BOT) {
+            items.get(items.size() - 1).text += delta;
+        } else {
+            items.add(new DisplayMessage(TYPE_BOT, delta, null, false));
+        }
+        rebuildVisible();
+        notifyDataSetChanged();
+    }
+
+    /** Entfernt das Item an Position idx (Index in ALLEN items, wie get()) – zum Aufräumen
+     *  der Live-Streaming-Message vor dem finalen addMessage. */
+    public void removeAt(int idx) {
+        if (idx >= 0 && idx < items.size()) {
+            items.remove(idx);
+            rebuildVisible();
+            notifyDataSetChanged();
+        }
+    }
+
+    /** FIX (Review): notifyItemChanged mit ITEMS-Index (wie get()) – wandelt in die Adapter-
+     *  Position (visible-Index) um. Vorher führte ein direkter notifyItemChanged(itemsIndex)
+     *  bei aktiven Ansichts-Filtern (VIEW_TEXT/VIEW_AGENT/VIEW_SUBS) zu IOOBE/Inkonsistenz.
+     *  Unsichtbar (gefiltert) -> kein Update nötig. */
+    public void notifyItemAt(int itemIdx) {
+        int p = visible.indexOf(itemIdx);
+        if (p >= 0) notifyItemChanged(p);
+    }
+
     public DisplayMessage last() {
         return items.isEmpty() ? null : items.get(items.size() - 1);
     }
@@ -198,7 +234,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             renderBotMessage(h, m, ctx);
         } else {
             h.tvText.setText(m.text);
-            if (m.type == TYPE_USER) h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+            if (m.type == TYPE_USER) {
+                h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+                bindUserImage(h, m, ctx);   // 🖼 Bild-Vorschau (vorher alte dynamische ImageViews entfernen)
+            }
             // Kopierbar: System-/User-Messages per Long-Press (auch 📁-Zusammenfassungen)
             h.tvText.setOnLongClickListener(v -> { copy(ctx, m.text, "📋 Nachricht kopiert"); return true; });
         }
@@ -211,6 +250,66 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 h.tvMeta.setVisibility(View.GONE);
             }
         }
+    }
+
+    /** FIX (Review): Bitmap-Cache für Bild-Vorschauen – Streaming rebindet pro Chunk, ohne
+     *  Cache würde jedes Bind neu dekodieren. Key = hashCode+":"+Länge (Base64 selbst als
+     *  Key wäre zu groß); maxSize = 8 MB, gewichtet mit getByteCount(). */
+    private static final android.util.LruCache<String, Bitmap> BITMAP_CACHE =
+            new android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+                @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+            };
+
+    /** 🖼 Bild-Vorschau bei User-Nachrichten: dynamische ImageView (Tag "chat_image") als
+     *  erstes Kind des Sprechblasen-Containers (über tvText). Recycling-sicher: alte
+     *  dynamische ImageViews werden vor jedem Bind entfernt. Downsample auf max ~1024 px.
+     *  FIX (Review): Decode nur bei Cache-Miss (Streaming rebindet pro Chunk). */
+    private void bindUserImage(MessageViewHolder h, DisplayMessage m, Context ctx) {
+        ViewGroup container = (ViewGroup) h.tvText.getParent();
+        if (container == null) return;
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            View child = container.getChildAt(i);
+            if ("chat_image".equals(child.getTag())) container.removeView(child);
+        }
+        if (m.imageBase64 == null) return;
+        ImageView iv = new ImageView(ctx);
+        iv.setTag("chat_image");
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dpPx(ctx, 240));
+        lp.setMargins(0, 0, 0, dpPx(ctx, 6));   // Abstand zum Text darunter
+        iv.setLayoutParams(lp);
+        String key = m.imageBase64.hashCode() + ":" + m.imageBase64.length();
+        Bitmap bmp = BITMAP_CACHE.get(key);
+        if (bmp == null) {
+            bmp = decodeSampled(m.imageBase64, 1024);
+            if (bmp != null) BITMAP_CACHE.put(key, bmp);
+        }
+        if (bmp != null) iv.setImageBitmap(bmp);
+        container.addView(iv, 0);   // index 0: Bild über dem Text
+    }
+
+    /** Base64 -> Bitmap mit inSampleSize-Downsampling (längste Kante ~ maxDim). null bei
+     *  Kaputt/OOM – FIX (Review): Throwable statt Exception, damit auch OutOfMemoryError
+     *  abgefangen wird (Bild wird übersprungen, kein Crash). */
+    private static Bitmap decodeSampled(String b64, int maxDim) {
+        try {
+            byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+            int sample = 1;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDim) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static int dpPx(Context ctx, int dp) {
+        return Math.round(dp * ctx.getResources().getDisplayMetrics().density);
     }
 
     /**

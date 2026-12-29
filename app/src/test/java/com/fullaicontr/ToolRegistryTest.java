@@ -220,9 +220,9 @@ public class ToolRegistryTest {
     // ---------- schemasJson ----------
 
     @Test
-    public void schemasContainAllEightWellFormedTools() throws Exception {
+    public void schemasContainAllTwelveWellFormedTools() throws Exception {
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals(8, tools.length());
+        assertEquals(12, tools.length());
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < tools.length(); i++) {
             JSONObject t = tools.getJSONObject(i);
@@ -233,7 +233,7 @@ public class ToolRegistryTest {
             assertEquals("object", fn.getJSONObject("parameters").optString("type"));
             assertTrue(fn.optString("name"), fn.getJSONObject("parameters").has("properties"));
         }
-        assertEquals(8, names.size());
+        assertEquals(12, names.size());
         assertTrue(names.contains("list_files"));
         assertTrue(names.contains("read_file"));
         assertTrue(names.contains("write_file"));
@@ -242,6 +242,8 @@ public class ToolRegistryTest {
         assertTrue(names.contains("search_files"));
         assertTrue(names.contains(ToolRegistry.TOOL_TASK));
         assertTrue(names.contains(ToolRegistry.TOOL_TREE));
+        assertTrue(names.contains("web_fetch"));
+        assertTrue(names.contains("run_command"));
     }
 
     @Test
@@ -306,5 +308,74 @@ public class ToolRegistryTest {
         ToolResult r = ToolRegistry.execute(new ToolCall("x", "task",
                 new JSONObject().put("role", "explorer").toString()), ws, null, null, null, null);
         assertFalse(r.success);
+    }
+
+    // ---------- web_fetch / run_command ----------
+
+    @Test
+    public void schemasOfWebFetchAndRunCommandAreWellFormed() throws Exception {
+        JSONArray tools = ToolRegistry.schemasJson();
+        JSONObject webFetch = null;
+        JSONObject runCommand = null;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject fn = tools.getJSONObject(i).getJSONObject("function");
+            if ("web_fetch".equals(fn.optString("name"))) webFetch = fn;
+            if ("run_command".equals(fn.optString("name"))) runCommand = fn;
+        }
+        assertNotNull("web_fetch-Schema fehlt", webFetch);
+        assertNotNull("run_command-Schema fehlt", runCommand);
+
+        assertEquals("url", webFetch.getJSONObject("parameters").getJSONArray("required").getString(0));
+        JSONObject webProps = webFetch.getJSONObject("parameters").getJSONObject("properties");
+        assertTrue(webProps.has("url"));
+        assertTrue(webProps.has("maxChars"));
+
+        assertEquals("command", runCommand.getJSONObject("parameters").getJSONArray("required").getString(0));
+        JSONObject runProps = runCommand.getJSONObject("parameters").getJSONObject("properties");
+        assertTrue(runProps.has("command"));
+        assertTrue(runProps.has("timeoutMs"));
+        assertTrue(runProps.has("cwd"));
+    }
+
+    @Test
+    public void executeRunCommandBlocklistFailsWithoutApprovalHandler() throws Exception {
+        ToolRegistry.APPROVAL = null; // Blocklist greift OHNE Approval-Handler
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "run_command",
+                new JSONObject().put("command", "rm irgendwas.txt").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Blockiert"));
+    }
+
+    @Test
+    public void approvalRejectBlocksRunCommand() throws Exception {
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "run_command",
+                new JSONObject().put("command", "echo sollte-nicht-laufen").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("abgelehnt"));
+    }
+
+    @Test
+    public void approvalAcceptRunsCommandAndSummaryShowsCmd() throws Exception {
+        final List<String> seen = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(summary); return true; };
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "run_command",
+                new JSONObject().put("command", "echo gate-ok").toString()), ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertTrue(r.output, r.output.startsWith("exit=0"));
+        assertTrue(r.output, r.output.contains("gate-ok"));
+        assertEquals(1, seen.size());
+        assertTrue(seen.get(0), seen.get(0).startsWith("cmd="));
+        assertTrue(seen.get(0), seen.get(0).contains("gate-ok"));
+    }
+
+    @Test
+    public void webFetchIsNotGatedAndValidatesSchemeInDispatch() throws Exception {
+        ToolRegistry.APPROVAL = (toolName, summary) -> false; // web_fetch NICHT gated → Handler wird ignoriert
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "web_fetch",
+                new JSONObject().put("url", "file:///etc/passwd").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertFalse("web_fetch darf das Approval-Gate nicht durchlaufen", r.output.contains("abgelehnt"));
+        assertTrue(r.output, r.output.contains("Nur http/https"));
     }
 }

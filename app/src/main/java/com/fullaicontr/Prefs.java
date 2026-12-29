@@ -122,6 +122,15 @@ public class Prefs {
     }
 
     // =====================================================================================
+    // Antwort-Streaming (Chat): Token-für-Token-Anzeige während der Antwort (default an).
+    // Wirkt nur im openai-kompatiblen Chat-Pfad ("stream": true + SSE); anthropic/gemini/
+    // uai/gradio/local und der Agent-Modus antworten weiterhin blockierend.
+    // =====================================================================================
+    /** Antwort-Streaming im Chat (SSE-Deltas live anzeigen, default true). */
+    public boolean isStreaming() { return sp.getBoolean("chat_streaming", true); }
+    public void setStreaming(boolean v) { sp.edit().putBoolean("chat_streaming", v).apply(); }
+
+    // =====================================================================================
     // Agent-Modus (DESIGN.md §15): Modus-Schalter, Iterationen und Approval-Verhalten.
     // =====================================================================================
     /** Agent-Modus ein/aus (default true) – anstatt Plain-Chat startet sendMessage den AgentLoop. */
@@ -135,6 +144,34 @@ public class Prefs {
     /** Auto-Approve: Schreib-Tools ohne Bestätigung ausführen (default true). */
     public boolean isAgentAutoApprove() { return sp.getBoolean("agent_auto_approve", true); }
     public void setAgentAutoApprove(boolean v) { sp.edit().putBoolean("agent_auto_approve", v).apply(); }
+
+    // ---- Lauf-State für Crash-Recovery/Session-Resume (JSON von AgentRunState) ----
+    /** Lauf-State für Crash-Recovery/Session-Resume (JSON von AgentRunState). */
+    public String getAgentRunState() { return sp.getString("agent_run_state", ""); }
+    public void setAgentRunState(String v) { sp.edit().putString("agent_run_state", v == null ? "" : v).apply(); }
+
+    /** Crushed-Flag (wird beim Start geprüft; App-Kill während Lauf = status bleibt "running" → gilt als crashed). */
+    public boolean hasCrashedRun() {
+        String s = getAgentRunState();
+        if (s == null || s.isEmpty()) return false;
+        AgentRunState st = AgentRunState.parse(s);
+        return st != null && st.isRunning();
+    }
+    public void clearAgentRunState() { setAgentRunState(""); }
+
+    // ---- Rollen-Modell-Overrides für Subagenten (Feature: Per-Rolle-Modellwahl) ----
+    /** Format "Provider|Modell-Id"; leer = Loop-Entry des Haupt-Agenten. */
+    public String getRoleModelPlanner() { return sp.getString("role_model_planner", ""); }
+    public void setRoleModelPlanner(String v) { sp.edit().putString("role_model_planner", v == null ? "" : v).apply(); }
+
+    public String getRoleModelExplorer() { return sp.getString("role_model_explorer", ""); }
+    public void setRoleModelExplorer(String v) { sp.edit().putString("role_model_explorer", v == null ? "" : v).apply(); }
+
+    public String getRoleModelCoder() { return sp.getString("role_model_coder", ""); }
+    public void setRoleModelCoder(String v) { sp.edit().putString("role_model_coder", v == null ? "" : v).apply(); }
+
+    public String getRoleModelReviewer() { return sp.getString("role_model_reviewer", ""); }
+    public void setRoleModelReviewer(String v) { sp.edit().putString("role_model_reviewer", v == null ? "" : v).apply(); }
 
     // ---- Modell-Filter (An/Aus pro Kategorie, AND-Logik; alle aus = alle Modelle anzeigen) ----
     public boolean getModelFilterPaid() { return sp.getBoolean("model_filter_paid", false); }
@@ -176,6 +213,20 @@ public class Prefs {
     /** Clean-Vordergrund: nur Frage/Antwort/Code/Dateien zeigen – Agent-/Tool-Events nur auf Wunsch (default true). */
     public boolean isCleanView() { return sp.getBoolean("agent_clean_view", true); }
     public void setCleanView(boolean v) { sp.edit().putBoolean("agent_clean_view", v).apply(); }
+
+    // ---- Budget / Kosten-Management (K15): Limits, Billig-Modus, Zähler-State ----
+
+    /** Budget: max. Requests pro Provider und Tag (0 = unbegrenzt, default 0). */
+    public int getBudgetMaxPerProvider() { return sp.getInt("budget_max_per_provider", 0); }
+    public void setBudgetMaxPerProvider(int v) { sp.edit().putInt("budget_max_per_provider", Math.max(0, v)).apply(); }
+
+    /** Billig-Modus: nur keyless/Gratis-Modelle als Routen (kein Key-Provider) (default false). */
+    public boolean isBudgetFreeOnly() { return sp.getBoolean("budget_free_only", false); }
+    public void setBudgetFreeOnly(boolean v) { sp.edit().putBoolean("budget_free_only", v).apply(); }
+
+    /** Budget-Zähler-State (BudgetManager-JSON). */
+    public String getBudgetState() { return sp.getString("budget_state", "{}"); }
+    public void setBudgetState(String v) { sp.edit().putString("budget_state", v == null ? "{}" : v).apply(); }
 
     // ---- Key-/Konfigurations-Sicherung (überlebt App-Deinstallation) ----
 

@@ -83,6 +83,36 @@ public class ApiClient {
         finally { ACTIVE_CALL.compareAndSet(call, null); }
     }
 
+    // =====================================================================================
+    // Antwort-Streaming (Chat): Wenn TEXT_CHUNK gesetzt ist (und der Prefs-Schalter
+    // "chat_streaming" an), streamt der openai-kompatible Chat-Pfad (callOpenAICompatible)
+    // mit "stream": true und meldet jeden NEUEN Delta-Textabschnitt (Append-Semantik)
+    // an den Consumer. null = kein Streaming, blockierend wie bisher (alle bestehenden
+    // Tests laufen unverändert). Nur der openai-Chat-Pfad streamt – anthropic/gemini/
+    // uai/gradio/local und der Agent-Modus nicht.
+    // =====================================================================================
+    public static volatile java.util.function.Consumer<String> TEXT_CHUNK;
+
+    // =====================================================================================
+    // 🖼 Bild-Eingabe (Vision): MainActivity legt hier die Base64-Data des angehängten Bilds
+    // ab (null = kein Bild), VOR dem Aufruf der Chat-Methode, und löscht sie im finally.
+    // Minimal-invasiv ohne Signatur-Änderung der callWithFallback-Kette; Thread-sicher
+    // genug, da nur eine Anfrage gleichzeitig läuft (isProcessing-Guard in MainActivity).
+    // Verwendet von callOpenAICompatible (content-Array + image_url) und callGemini
+    // (inline_data-Part). Agent-Modus/Bild ist P2.
+    // =====================================================================================
+    public static volatile String PENDING_IMAGE_BASE64;
+
+    /** 🖼 FIX (Review): MIME-Typ des Bild-Anhangs (MainActivity setzt ihn vor dem Aufruf;
+     *  null/leer = image/jpeg wie bisher). Volatile: UI-Thread setzt, Netz-Thread liest. */
+    public static volatile String PENDING_IMAGE_MIME;
+
+    /** Aktiver Bild-MIME mit Default image/jpeg (wenn nichts/leer gesetzt). */
+    static String imageMime() {
+        String m = PENDING_IMAGE_MIME;
+        return (m == null || m.isEmpty()) ? "image/jpeg" : m;
+    }
+
     // FIX: Anfragen an localhost/127.0.0.1 gehen NIEMALS durch den Proxy.
     // Sonst scheitert z.B. LocalLLM (llama.cpp auf dem Geraet) sobald der
     // Geheim-Modus mit Tor aktiv ist: "failed to connect to /127.0.0.1:9050".
@@ -180,7 +210,7 @@ public class ApiClient {
                 "https://cloud.cerebras.ai/account/api-keys", "Gratis-Tier, extrem schnell");
         reg("Mistral", "https://api.mistral.ai/v1/chat/completions", "mistral-small-3.2-24b-instruct",
                 "https://console.mistral.ai/api-keys/", "Gratis-Tier (La Plateforme, 1 Anfrage/s)");
-        reg("Cohere", "https://api.cohere.ai/compatibility/v1/chat/completions", "command-r",
+        reg("Cohere", "https://api.cohere.ai/compatibility/v1/chat/completions", "command-r7b-12-2024",
                 "https://dashboard.cohere.com/api-keys", "Trial-Keys: 1000 Anfragen/min gratis");
         reg("Perplexity", "https://api.perplexity.ai/chat/completions", "sonar",
                 "https://www.perplexity.ai/settings/api", "Mit Websuche, kein Gratis-Tier");
@@ -333,7 +363,11 @@ public class ApiClient {
         }
         if ("uai".equals(type)) {
             // Supabase-Projekt-Basis; der Chat-Endpoint wird in callUncensoredAI angehaengt.
-            if (u.endsWith("/chat-streaming")) u = u.substring(0, u.length() - "/functions/v1/chat-streaming".length());
+            // FIX (Review): Suffixe sequenziell und exakt abschneiden – vorher wurden bei
+            // "/chat-streaming" pauschal 28 Zeichen ("/functions/v1/chat-streaming") abgeschnitten
+            // -> StringIndexOutOfBoundsException bei kurzen URLs wie "http://x/chat-streaming".
+            if (u.endsWith("/chat-streaming")) u = u.substring(0, u.length() - "/chat-streaming".length());
+            if (u.endsWith("/functions/v1")) u = u.substring(0, u.length() - "/functions/v1".length());
             else if (u.endsWith("/functions/v1")) u = u.substring(0, u.length() - "/functions/v1".length());
             return u;
         }
@@ -542,11 +576,104 @@ public class ApiClient {
         int ws = Math.max(0, history.size()-prefs.getHistoryWindow());
         for (int i=ws; i<history.size(); i++) {
             ChatMessage m = history.get(i);
+            // FIX (Review): MainActivity hängt die neue userMsg VOR dem Aufruf an die History
+            // an – ohne diesen Check stünde die User-Nachricht doppelt im Body.
+            if (i == history.size()-1 && m.type==ChatMessage.TYPE_USER && m.text != null && m.text.equals(userText)) continue;
             if (m.isError) continue;
             msgs.put(new JSONObject().put("role", m.type==ChatMessage.TYPE_USER?"user":"assistant").put("content", m.text));
         }
         msgs.put(new JSONObject().put("role","user").put("content", userText));
-        return msgs;
+        return truncateMessages(msgs, 120000);
+    }
+
+    /**
+     * Auto-Truncation (ROADMAP K4): verhindert Provider-Limit-Fehler. Übersteigt die
+     * Summe aller content-Längen das Budget, werden die ältesten Nachrichten (von
+     * vorne) ganz weggelassen, bis unter dem Budget. Die erste system-Message wird
+     * nie entfernt, aber auf max. 4000 Zeichen gekürzt; die letzte Nachricht (die
+     * aktuelle User-Eingabe) bleibt immer erhalten – passt selbst sie nicht mehr,
+     * wird sie auf das Restbudget gekürzt.
+     */
+    static JSONArray truncateMessages(JSONArray msgs, int budgetChars) throws JSONException {
+        int n = msgs.length();
+        if (n == 0 || budgetChars <= 0) return msgs;
+        int[] lens = new int[n];
+        int total = 0;
+        for (int i=0;i<n;i++) {
+            lens[i] = msgs.getJSONObject(i).optString("content","").length();
+            total += lens[i];
+        }
+        if (total <= budgetChars) return msgs; // unter Budget: unverändert
+        boolean firstIsSystem = "system".equals(msgs.getJSONObject(0).optString("role"));
+        int sysLen = 0;
+        int from = 0;
+        if (firstIsSystem) {
+            sysLen = Math.min(lens[0], 4000); // System max. 4000 Zeichen
+            from = 1;
+        }
+        int lastIdx = n - 1;
+        int used = sysLen + lens[lastIdx];
+        for (int k=from;k<lastIdx;k++) used += lens[k];
+        // Älteste (von vorne, nach evtl. System) ganz weglassen, bis unter Budget
+        int keepFrom = from;
+        while (keepFrom < lastIdx && used > budgetChars) {
+            used -= lens[keepFrom];
+            keepFrom++;
+        }
+        JSONArray out = new JSONArray();
+        if (firstIsSystem) {
+            String c = msgs.getJSONObject(0).optString("content","");
+            if (c.length() > 4000) c = c.substring(0, 4000);
+            out.put(new JSONObject().put("role", "system").put("content", c));
+        }
+        for (int k=keepFrom;k<lastIdx;k++) out.put(msgs.getJSONObject(k));
+        // Letzte Nachricht (userText) nie ganz entfernen; im Äußerstfall kürzen
+        String lastContent = msgs.getJSONObject(lastIdx).optString("content","");
+        if (used > budgetChars) {
+            int maxLast = budgetChars - sysLen;
+            if (maxLast < 1) maxLast = 1;
+            if (lastContent.length() > maxLast) lastContent = lastContent.substring(0, maxLast);
+        }
+        out.put(new JSONObject().put("role", msgs.getJSONObject(lastIdx).optString("role"))
+                .put("content", lastContent));
+        return out;
+    }
+
+    /** 🖼 Bild an die LETZTE user-Nachricht hängen (OpenAI-Format): der content-String wird
+     *  zum content-Array [{"type":"text"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,…"}}].
+     *  b64 null/leer -> unverändert. Package-private für JVM-Test (ImageInputTest). */
+    static JSONArray applyImageToLastUser(JSONArray msgs, String b64) throws JSONException {
+        if (b64 == null || b64.isEmpty()) return msgs;
+        int lastUser = -1;
+        for (int i = 0; i < msgs.length(); i++)
+            if ("user".equals(msgs.getJSONObject(i).optString("role"))) lastUser = i;
+        if (lastUser < 0) return msgs;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < msgs.length(); i++) {
+            JSONObject m = msgs.getJSONObject(i);
+            if (i == lastUser) {
+                JSONArray content = new JSONArray()
+                        .put(new JSONObject().put("type", "text").put("text", m.optString("content")))
+                        .put(new JSONObject().put("type", "image_url")
+                                .put("image_url", new JSONObject().put("url", "data:" + imageMime() + ";base64," + b64)));
+                out.put(new JSONObject().put("role", "user").put("content", content));
+            } else {
+                out.put(m);
+            }
+        }
+        return out;
+    }
+
+    /** 🖼 Bild-Part für Gemini-parts anhängen: {"inline_data":{"mime_type":"image/jpeg","data":…}}
+     *  kommt HINTER die vorhandenen parts (parts:[{text},{inline_data}]). b64 null/leer -> unverändert.
+     *  Package-private für JVM-Test (ImageInputTest). */
+    static JSONArray applyImageToGeminiParts(JSONArray parts, String b64) throws JSONException {
+        if (b64 == null || b64.isEmpty()) return parts;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < parts.length(); i++) out.put(parts.get(i));
+        out.put(new JSONObject().put("inline_data", new JSONObject()
+                .put("mime_type", imageMime()).put("data", b64)));
+        return out;
     }
 
     private static String callGemini(String url, String key, String model, Prefs prefs, List<ChatMessage> history, String userText, String sysPrompt) throws IOException {
@@ -564,6 +691,17 @@ public class ApiClient {
             JSONObject u = new JSONObject(); u.put("role","user");
             u.put("parts", new JSONArray().put(new JSONObject().put("text", userText)));
             contents.put(u);
+            // 🖼 Bild-Anhang: inline_data-Part an die letzte user-Nachricht (die neue Eingabe)
+            if (PENDING_IMAGE_BASE64 != null) {
+                for (int i = contents.length() - 1; i >= 0; i--) {
+                    JSONObject c = contents.getJSONObject(i);
+                    if ("user".equals(c.optString("role"))) {
+                        c.put("parts", applyImageToGeminiParts(c.getJSONArray("parts"), PENDING_IMAGE_BASE64));
+                        break;
+                    }
+                }
+            }
+
             JSONObject body = new JSONObject(); body.put("contents", contents);
             if (sysPrompt != null && !sysPrompt.trim().isEmpty()) {
                 JSONObject sys = new JSONObject(); sys.put("parts", new JSONArray().put(new JSONObject().put("text", sysPrompt)));
@@ -574,7 +712,7 @@ public class ApiClient {
             Request req = new Request.Builder().url(url).addHeader("x-goog-api-key",key)
                     .post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
             try (Response r = execute(clientFor(url).newCall(req))) {
-                String json = r.body().string();
+                String json = readBodyCapped(r, 2_000_000);   // FIX (Review): Leselimit
                 if (!r.isSuccessful()) return "Fehler "+r.code()+": "+json;
                 return new JSONObject(json).getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
@@ -601,7 +739,7 @@ public class ApiClient {
                     .post(RequestBody.create(MediaType.parse("application/json"), body.toString()))
                     .build();
             try (Response r = execute(clientFor(url).newCall(req))) {
-                String json = r.body().string();
+                String json = readBodyCapped(r, 2_000_000);   // FIX (Review): Leselimit
                 if (!r.isSuccessful()) return "Fehler "+r.code()+": "+json;
                 JSONObject obj = new JSONObject(json);
                 JSONArray content = obj.optJSONArray("content");
@@ -621,15 +759,35 @@ public class ApiClient {
             JSONArray msgs = new JSONArray();
             if (sysPrompt != null && !sysPrompt.trim().isEmpty()) msgs.put(new JSONObject().put("role","system").put("content",sysPrompt));
             JSONArray conv = buildMessages(prefs, history, userText);
+            // 🖼 Bild-Anhang: letzte user-Nachricht bekommt content-Array mit image_url
+            // (NACH buildMessages/Truncation – das Base64 zählt nicht ins Zeichen-Budget)
+            if (PENDING_IMAGE_BASE64 != null) conv = applyImageToLastUser(conv, PENDING_IMAGE_BASE64);
             for (int i = 0; i < conv.length(); i++) msgs.put(conv.get(i));
             JSONObject body = new JSONObject(); body.put("model",model); body.put("messages",msgs);
             body.put("temperature",prefs.getTemperature()); body.put("max_tokens",prefs.getMaxTokens());
+            // Streaming nur wenn Schalter an + Live-Consumer gesetzt – sonst exakt alter Pfad.
+            boolean stream = prefs != null && prefs.isStreaming() && TEXT_CHUNK != null;
+            if (stream) body.put("stream", true);
             Request.Builder builder = new Request.Builder().url(url);
             if (!key.isEmpty()) builder.addHeader("Authorization","Bearer "+key);
             Request req = builder.post(RequestBody.create(MediaType.parse("application/json"), body.toString())).build();
             for (int attempt=0; attempt<2; attempt++) {
-                try (Response r = execute(clientFor(url).newCall(req))) {
-                    String json = r.body().string();
+                okhttp3.Call call = clientFor(url).newCall(req);
+                try (Response r = execute(call)) {
+                    // Streaming (nur bei Erfolg): SSE-Zeilenweise lesen, Deltas an TEXT_CHUNK.
+                    // Bei HTTP-Fehlern bleibt der JSON-Pfad unten – der Fehler-Body wird
+                    // komplett gelesen, kein SSE dort.
+                    // FIX (Review): Content-Type prüfen – Provider, die stream:true ignorieren,
+                    // liefern normalen JSON-Body (kein text/event-stream). Der würde in
+                    // readSseStream "" ergeben (zählt als SUCCESS, bricht die Fallback-Kette).
+                    // Ohne SSE -> unten den bestehenden JSON-Pfad ausführen.
+                    if (stream && r.isSuccessful()) {
+                        String contentType = r.header("Content-Type");
+                        if (contentType != null && contentType.contains("text/event-stream"))
+                            return readSseStream(r, call);
+                        // Provider hat stream:true ignoriert -> normalen JSON-Body lesen
+                    }
+                    String json = readBodyCapped(r, 2_000_000);   // FIX (Review): Leselimit
                     if (r.isSuccessful()) {
                         JSONObject obj = new JSONObject(json);
                         // Manche Gateways liebern bei Ueberlastung 200 + error-Body
@@ -653,6 +811,84 @@ public class ApiClient {
             return "Unbekannter Fehler";
         } catch (Exception e) {
             return "Parsing-Fehler: "+e.getMessage();
+        }
+    }
+
+    /** SSE-Stream lesen (openai-Chat, nur wenn stream:true + TEXT_CHUNK gesetzt): Zeilen
+     *  "data: {...}" im OpenAI-Delta-Format, Ende bei "data: [DONE]". role-only-Deltas
+     *  (content null/leer) werden übersprungen, kaputte JSON-Zeilen ignoriert. Liefert den
+     *  vollständigen Antworttext. Bricht die Verbindung mitten im Stream, wird der bereits
+     *  empfangene Text + Hinweis zurückgegeben (bessere UX als kompletter Fehler); ohne
+     *  bislang empfangenen Text wird die IOException weitergereicht (Retry/ioError wie bisher). */
+    private static String readSseStream(Response r, okhttp3.Call call) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        // FIX (Review): execute() trägt den Call im finally direkt nach dem Header wieder aus
+        // ACTIVE_CALL aus – cancelActiveCall() (Stop) würde den blockierenden Body-Read nicht
+        // mehr erreichen. Deshalb hier WIEDER registrieren und erst am Ende (finally) abmelden.
+        ACTIVE_CALL.set(call);
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(r.body().byteStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                // FIX (Review): Stop setzt TEXT_CHUNK = null -> Abbruchsignal; Schleife verlassen
+                // und den bisher empfangenen Text zurückgeben (Partial-Text-Logik unten).
+                if (TEXT_CHUNK == null) break;
+                if (!line.startsWith("data:")) continue;   // Kommentare/Leerzeilen/Multibyte-Reste
+                String payload = line.substring(5).trim();
+                if ("[DONE]".equals(payload)) break;
+                String delta = sseDeltaContent(payload);
+                if (delta == null || delta.isEmpty()) continue;
+                if (sb.length() < 2_000_000) sb.append(delta);   // FIX (Review): OOM-Schutz
+                java.util.function.Consumer<String> c = TEXT_CHUNK;   // volatile snapshot
+                if (c != null) { try { c.accept(delta); } catch (Exception ignored) { } }
+            }
+        } catch (IOException e) {
+            if (sb.length() > 0) return sb + "\n\n(Verbindung unterbrochen)";
+            throw e;   // noch nichts da -> wie bisher behandeln (Retry, dann ioError)
+        } finally {
+            ACTIVE_CALL.getAndSet(null);
+        }
+        return sb.length() == 0 ? "Keine Antwort vom Modell." : sb.toString();
+    }
+
+    /** FIX (Review): Response-Body mit Leselimit einlesen (max. maxBytes, UTF-8) – schützt
+     *  vor OOM bei riesigen/fehlerhaften Provider-Antworten. Ersetzt r.body().string() an
+     *  den kritischen Stellen (openai-kompatibel, gemini, anthropic). */
+    static String readBodyCapped(Response r, int maxBytes) throws IOException {
+        okhttp3.ResponseBody body = r.body();
+        if (body == null) return "";
+        java.io.InputStream in = body.byteStream();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        try {
+            int n;
+            while (out.size() < maxBytes
+                    && (n = in.read(buf, 0, (int) Math.min(buf.length, (long) maxBytes - out.size()))) != -1) {
+                out.write(buf, 0, n);
+            }
+        } finally {
+            try { in.close(); } catch (IOException ignored) { }
+        }
+        return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** SSE-Einzelzeile (Payload NACH "data:") -> Delta-Content. "[DONE]" -> null, sonst
+     *  choices[0].delta.content (null/"", wenn fehlt/role-only). Wirft nie – kaputte
+     *  Zeilen geben null zurück, damit der Stream weitergelesen werden kann. Package-private
+     *  für JVM-Test (SseTest). */
+    static String sseDeltaContent(String payload) {
+        if (payload == null) return null;
+        String p = payload.trim();
+        if (p.isEmpty() || "[DONE]".equals(p)) return null;
+        try {
+            JSONObject o = new JSONObject(p);
+            JSONArray choices = o.optJSONArray("choices");
+            if (choices == null || choices.length() == 0) return null;
+            JSONObject msg = choices.getJSONObject(0).optJSONObject("message");   // Nicht-Stream-Antwort im Stream-Body (Provider ignoriert stream:true)
+            if (msg != null) return msg.optString("content", "");
+            JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
+            return delta == null ? null : delta.optString("content", "");
+        } catch (Exception e) {
+            return null;
         }
     }
 

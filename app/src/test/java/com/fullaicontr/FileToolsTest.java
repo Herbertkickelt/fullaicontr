@@ -268,4 +268,39 @@ public class FileToolsTest {
         assertTrue(r.output, r.output.contains("a.b"));
         assertFalse(r.output, r.output.contains("axb"));
     }
+
+    // ---------- search_files: Backtracking-/SOE-Schutz ----------
+
+    /** FIX: katastrophaler Regex wird zu sauberem fail (catch Throwable) statt SOE/Hang.
+     *  Der kleine explizite Thread-Stack simuliert die knappen ART-Thread-Stacks der App –
+     *  auf Desktop-JVMs mit riesigen Stacks grindet der Regex sonst "nur" exponentiell. */
+    @Test(timeout = 20_000)
+    public void searchWithCatastrophicRegexFailsCleanly() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 5_000; i++) sb.append('a');
+        ws.writeFile(ws.resolve("bomb.txt"), sb + "\nzeile ohne Bombe");
+        final JSONObject bombArgs = new JSONObject().put("query", "(a|aa)+b").put("regex", true);
+        final ToolResult[] holder = new ToolResult[1];
+        Thread bomb = new Thread(null, () -> holder[0] = FileTools.searchFiles(ws, bombArgs), "regex-bomb", 128 * 1024);
+        bomb.start();
+        bomb.join(15_000);
+        assertFalse("Regex-Bombe muss schnell abgefangen werden (kein Hang)", bomb.isAlive());
+        ToolResult r = holder[0];
+        assertNotNull(r);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Regex zu komplex"));
+    }
+
+    /** FIX: Zeilen werden vor dem Match auf 4096 Zeichen gecappt (Treffer dahinter zählt nicht). */
+    @Test
+    public void searchCapsVeryLongLinesBeforeMatching() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 10_000; i++) sb.append('x');
+        sb.append("TREFFER");
+        ws.writeFile(ws.resolve("lang.txt"), sb + "\nkurze Zeile mit TREFFER");
+        ToolResult r = FileTools.searchFiles(ws, new JSONObject().put("query", "TREFFER"));
+        assertTrue(r.success);
+        assertTrue(r.output, r.output.contains("lang.txt:2"));
+        assertFalse(r.output, r.output.contains("lang.txt:1"));   // gecappte Zeile: kein Match mehr
+    }
 }

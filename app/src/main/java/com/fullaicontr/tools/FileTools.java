@@ -22,6 +22,8 @@ public class FileTools {
     static final int DEFAULT_READ_LIMIT = 400;
     static final int MAX_READ_CHARS = 60_000;
     static final int MAX_SEARCH_HITS = 50;
+    /** Zeilen werden vor dem Regex-Match auf diese Länge gecappt (Backtracking-/SOE-Schutz). */
+    static final int MAX_SEARCH_LINE_CHARS = 4096;
     static final long MAX_TEXT_FILE_BYTES = 512 * 1024;
 
     // =====================================================================================
@@ -188,8 +190,20 @@ public class FileTools {
                 if (!f.isFile() || f.length() > MAX_TEXT_FILE_BYTES || isBinary(f)) continue;
                 String[] lines = linesOf(ws.readFile(f));
                 for (int i = 0; i < lines.length; i++) {
-                    Matcher m = p.matcher(lines[i]);
-                    if (!m.find()) continue;
+                    // Zeile vor dem Match cappen – sehr lange Zeilen können katastrophales
+                    // Regex-Backtracking bis zum StackOverflowError auslösen.
+                    String line = lines[i].length() > MAX_SEARCH_LINE_CHARS
+                            ? lines[i].substring(0, MAX_SEARCH_LINE_CHARS) : lines[i];
+                    Matcher m = p.matcher(line);
+                    boolean found;
+                    try {
+                        found = m.find();
+                    } catch (Throwable t) {
+                        // StackOverflowError & Co. (Error, nicht Exception) → Suche sauber abbrechen
+                        return ToolResult.fail("Regex zu komplex: "
+                                + (t.getMessage() != null ? t.getMessage() : t.toString()));
+                    }
+                    if (!found) continue;
                     sb.append(ws.relPath(f)).append(':').append(i + 1).append(": ").append(snippet(lines[i])).append('\n');
                     hits++;
                     if (hits >= MAX_SEARCH_HITS) return ToolResult.ok(sb.append("… (max ").append(MAX_SEARCH_HITS).append(" Treffer)").toString());

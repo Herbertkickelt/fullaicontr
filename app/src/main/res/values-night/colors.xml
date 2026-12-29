@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark Mode: überschreibt die hellen Standard-Farben (gleiche Namen). -->
+<resources>
+    <color name="bg_chat">#121417</color>
+    <color name="bubble_user">#1C5FA8</color>
+    <color name="bubble_bot">#1E2124</color>
+    <color name="bubble_bot_text">#E6E6E6</color>
+    <color name="bubble_system_bg">#23272E</color>
+    <color name="bubble_system_text">#A9B4C0</color>
+</resources>

@@ -145,27 +145,80 @@ public class ProjectArchiveTest {
         assertTrue("Temp-Reste: " + tmpReste, tmpReste.isEmpty());
     }
 
+    // ---------- Export ohne aktives Projekt wird abgelehnt ----------
+
+    /** MAJOR-Fix: ohne aktives Projekt wäre getRoot() der ganze Workspace (inkl. projects/ + .checkpoints/). */
+    @Test
+    public void exportZipWithoutActiveProjectThrows() throws Exception {
+        // Kein Projekt aktiv: datei.txt läge direkt im Workspace-Root
+        ws.writeFile(new File(ws.getWorkspaceRoot(), "datei.txt"), "geheim");
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ProjectArchive.exportZip(ws, tmp.newFile("nope.zip")));
+        assertTrue(e.getMessage(), e.getMessage().contains("Kein Projekt aktiv"));
+
+        // Auch die Stream-Variante lehnt ab (gleicher Code-Pfad)
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        assertThrows(IllegalStateException.class, () -> ProjectArchive.exportZip(ws, bos));
+        assertEquals("Im Fehlerfall darf keine ZIP geschrieben werden", 0, bos.size());
+    }
+
     // ---------- Export überspringt .tmp-Dateien ----------
 
     @Test
     public void exportSkipsTmpFiles() throws Exception {
+        ws.createProject("Alpha");
+        ws.setActiveProject("Alpha");
         ws.writeFile(ws.resolve("ok.txt"), "hallo");
-        // Atomic-Temp-Rest manuell anlegen (Name enthält ".tmp" wie writeFile-Temp-Dateien)
-        File tmpRest = new File(ws.getRoot(), "foo.tmp123");
+        // Atomic-Temp-Rest wie writeFile ihn hinterlassen würde: <name>.tmp<nanoTime>
+        File tmpRest = new File(ws.getRoot(), "foo.tmp123456789012");
         assertTrue(tmpRest.createNewFile());
+        // Zu kurzer Suffix ist KEIN NanoTime-Rest -> wird als normale Datei exportiert
+        File shortTmp = new File(ws.getRoot(), "foo.tmp123");
+        assertTrue(shortTmp.createNewFile());
 
         File zip = tmp.newFile("out.zip");
         ProjectArchive.Stats s = ProjectArchive.exportZip(ws, zip);
-        assertEquals("tmp-Reste zählen nicht als Dateien", 1, s.files);
-        assertTrue("tmp-Reste werden als übersprungen gezählt", s.skipped >= 1);
+        assertEquals("nur ok.txt + kurz-Suffix zählen als Dateien", 2, s.files);
+        assertTrue("NanoTime-Temp-Reste werden als übersprungen gezählt", s.skipped >= 1);
 
-        // Und die ZIP enthält den Eintrag wirklich nicht
+        // Und die ZIP enthält den NanoTime-Rest wirklich nicht
         List<String> names = new ArrayList<>();
         try (InputStream in = new FileInputStream(zip); ZipInputStream zis = new ZipInputStream(in)) {
             ZipEntry e;
             while ((e = zis.getNextEntry()) != null) names.add(e.getName());
         }
-        for (String n : names) assertFalse("tmp-Eintrag in ZIP: " + n, n.contains(".tmp"));
+        for (String n : names)
+            assertFalse("NanoTime-Temp-Eintrag in ZIP: " + n, n.matches(".*\\.tmp\\d{9,}"));
         assertTrue(names.contains("ok.txt"));
+        assertTrue("zu kurzer Suffix bleibt normale Datei", names.contains("foo.tmp123"));
+    }
+
+    // ---------- Defense-in-Depth: projects/ + .checkpoints/ im Arbeits-Root werden nie gezippt ----------
+
+    @Test
+    public void exportSkipsCheckpointsAndProjectsDirsInRoot() throws Exception {
+        ws.createProject("Alpha");
+        ws.setActiveProject("Alpha");
+        ws.writeFile(ws.resolve("ok.txt"), "ok");
+        // Unexpected (Defensive): diese Ordner dürfen NIE direkt unter dem Arbeits-Root liegen
+        assertTrue(new File(ws.getRoot(), Workspace.PROJECTS_DIR).mkdirs());
+        assertTrue(new File(ws.getRoot(), Workspace.PROJECTS_DIR + "/leak.txt").createNewFile());
+        assertTrue(new File(ws.getRoot(), CheckpointManager.CHECKPOINTS_DIR).mkdirs());
+        assertTrue(new File(ws.getRoot(), CheckpointManager.CHECKPOINTS_DIR + "/leak.txt").createNewFile());
+
+        File zip = tmp.newFile("out.zip");
+        ProjectArchive.Stats s = ProjectArchive.exportZip(ws, zip);
+
+        List<String> names = new ArrayList<>();
+        try (InputStream in = new FileInputStream(zip); ZipInputStream zis = new ZipInputStream(in)) {
+            ZipEntry e;
+            while ((e = zis.getNextEntry()) != null) names.add(e.getName());
+        }
+        for (String n : names) {
+            assertFalse("projects/-Eintrag in ZIP: " + n, n.startsWith(Workspace.PROJECTS_DIR + "/"));
+            assertFalse(".checkpoints/-Eintrag in ZIP: " + n, n.startsWith(CheckpointManager.CHECKPOINTS_DIR + "/"));
+        }
+        assertTrue(names.contains("ok.txt"));
+        assertTrue("beide Ordner müssen als übersprungen zählen, war " + s.skipped, s.skipped >= 2);
     }
 }
