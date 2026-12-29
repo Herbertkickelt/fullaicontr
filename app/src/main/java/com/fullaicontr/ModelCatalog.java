@@ -49,6 +49,7 @@ public class ModelCatalog {
     private static final String HF      = "https://router.huggingface.co/v1";
     private static final String SMB     = "https://api.sambanova.ai/v1";
     private static final String ZAI     = "https://api.z.ai/api/paas/v4";
+    private static final String ZAI_CODING = "https://api.z.ai/api/coding/paas/v4";
     private static final String DASH    = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
     private static final String MS      = "https://api-inference.modelscope.cn/v1";
     private static final String SF      = "https://api.siliconflow.cn/v1";
@@ -285,6 +286,8 @@ public class ModelCatalog {
         // ===================== KOSTENLOS: Z.ai / DashScope / ModelScope / SiliconFlow =====================
         list.add(new ModelEntry("GLM 4.5 Flash (Z.ai, gratis)", "Z.ai", "glm-4.5-flash", C, NF_, "Dauerhaft gratis", true, true, ZAI));
         list.add(new ModelEntry("GLM 5.3 (Z.ai)", "Z.ai", "glm-5.3", C, NF_, "Flaggschiff, guenstig", true, false, ZAI));
+        list.add(new ModelEntry("GLM 5.4 (Z.ai)", "Z.ai", "glm-5.4", C, NF_, "Neueste Generation (2026-Doku)", true, false, ZAI));
+        list.add(new ModelEntry("GLM 4.6 (Z.ai Coding Plan)", "Z.ai Coding", "glm-4.6", C, NF_, "Coding-Plan-Key (Endpoint coding/paas/v4)", true, false, ZAI_CODING));
         list.add(new ModelEntry("Qwen Plus (DashScope)", "DashScope", "qwen-plus", C, NF_, "Alibaba, 1 Mio. Gratis-Token", true, true, DASH));
         list.add(new ModelEntry("Qwen3 Max (DashScope)", "DashScope", "qwen3-max", R, NF_, "Alibaba, 1 Mio. Gratis-Token", true, true, DASH));
         list.add(new ModelEntry("Qwen3 Coder Plus (DashScope)", "DashScope", "qwen3-coder-plus", CODE, NF_, "Alibaba, Coding", true, true, DASH));

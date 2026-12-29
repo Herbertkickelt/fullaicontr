@@ -181,8 +181,10 @@ public class ApiClient {
                 "https://huggingface.co/settings/tokens", "Gratis (rate-limitiert)");
         reg("SambaNova", "https://api.sambanova.ai/v1/chat/completions", "gpt-oss-120b",
                 "https://cloud.sambanova.ai/apis", "Gratis-Tier (GLM-5.3, gpt-oss, Gemma 4)");
-        reg("Z.ai", "https://api.z.ai/api/paas/v4/chat/completions", "glm-4.5-flash",
+                reg("Z.ai", "https://api.z.ai/api/paas/v4/chat/completions", "glm-4.5-flash",
                 "https://z.ai/manage-apikey/apikey-list", "GLM-4.5-Flash ist gratis");
+        reg("Z.ai Coding", "https://api.z.ai/api/coding/paas/v4/chat/completions", "glm-4.6",
+                "https://z.ai/manage-apikey/apikey-list", "GLM Coding Plan Key (coding/paas/v4 Endpoint)");
         reg("DashScope", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen-plus",
                 "https://dashscope.console.aliyun.com/apiKey", "Alibaba Qwen: 1 Mio. Gratis-Token");
         reg("ModelScope", "https://api-inference.modelscope.cn/v1/chat/completions", "Qwen/Qwen3-235B-A22B",
