@@ -1,49 +1,49 @@
 package com.fullaicontr;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * Immutable Agent-Konfiguration (DESIGN.md §7). Public final Felder + Wither-Methoden
- * (Builder-artig) statt Getter-Boilerplate – im Stil von ChatMessage/ToolResult.
- * Prefs/Workspace werden nur in fromPrefs() gelesen; die Klasse selbst ist Android-frei
- * und damit JVM-testbar.
+ * Immutable Agent-Konfiguration (DESIGN.md §7): maxIter, Temperatur, maxTokens, System-Prompt-Extra,
+ * Rollen-Engines (Per-Rolle-Modellwahl) und allowTools (Tools dem Modell anbieten? — false bei
+ * trivialem Input wie "hi", damit keine Workspace-Zugriffe/Calls möglich sind). JVM-testbar.
  */
 public class AgentConfig {
 
     public final int maxIter;
-    /** Temperatur in Promille (700 = 0.7), damit kein double-Vergleich nötig ist. */
     public final int temperaturePromille;
     public final int maxTokens;
-    /** Optionaler Zusatz an den Systemprompt (z. B. Projekt-Regeln). */
     public final String systemExtra;
-    /**
-     * Per-Rolle-Modellwahl (Feature: coder=stark, explorer=gratis …): Role-Name
-     * ("planner"|"explorer"|"coder"|"reviewer") → Engine, die SubagentManager.runTask
-     * statt der Loop-Engine verwendet. Immutable Kopie, default leer.
-     */
-    public final java.util.Map<String, Engine> roleEngines;
+    public final Map<String, Engine> roleEngines;
+    /** false = dem Modell werden KEINE Tool-Schemata angeboten (reine Antwort). */
+    public final boolean allowTools;
 
     public AgentConfig() {
-        this(12, 700, 4096, "");
+        this(12, 700, 4096, "", null, true);
     }
 
     public AgentConfig(int maxIter, int temperaturePromille, int maxTokens, String systemExtra) {
-        this(maxIter, temperaturePromille, maxTokens, systemExtra, null);
+        this(maxIter, temperaturePromille, maxTokens, systemExtra, null, true);
     }
 
-    private AgentConfig(int maxIter, int temperaturePromille, int maxTokens, String systemExtra,
-                        java.util.Map<String, Engine> roleEngines) {
+    public AgentConfig(int maxIter, int temperaturePromille, int maxTokens, String systemExtra,
+                       Map<String, Engine> roleEngines, boolean allowTools) {
         this.maxIter = maxIter > 0 ? maxIter : 12;
         this.temperaturePromille = temperaturePromille;
         this.maxTokens = maxTokens > 0 ? maxTokens : 4096;
         this.systemExtra = systemExtra == null ? "" : systemExtra;
         this.roleEngines = roleEngines == null || roleEngines.isEmpty()
-                ? java.util.Collections.<String, Engine>emptyMap()
-                : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(roleEngines));
+                ? Collections.<String, Engine>emptyMap()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(roleEngines));
+        this.allowTools = allowTools;
     }
 
-    public AgentConfig withMaxIter(int v) { return new AgentConfig(v, temperaturePromille, maxTokens, systemExtra, roleEngines); }
-    public AgentConfig withTemperaturePromille(int v) { return new AgentConfig(maxIter, v, maxTokens, systemExtra, roleEngines); }
-    public AgentConfig withMaxTokens(int v) { return new AgentConfig(maxIter, temperaturePromille, v, systemExtra, roleEngines); }
-    public AgentConfig withSystemExtra(String v) { return new AgentConfig(maxIter, temperaturePromille, maxTokens, v, roleEngines); }
+    public AgentConfig withMaxIter(int v) { return new AgentConfig(v, temperaturePromille, maxTokens, systemExtra, roleEngines, allowTools); }
+    public AgentConfig withTemperaturePromille(int v) { return new AgentConfig(maxIter, v, maxTokens, systemExtra, roleEngines, allowTools); }
+    public AgentConfig withMaxTokens(int v) { return new AgentConfig(maxIter, temperaturePromille, v, systemExtra, roleEngines, allowTools); }
+    public AgentConfig withSystemExtra(String v) { return new AgentConfig(maxIter, temperaturePromille, maxTokens, v, roleEngines, allowTools); }
+    public AgentConfig withAllowTools(boolean v) { return new AgentConfig(maxIter, temperaturePromille, maxTokens, systemExtra, roleEngines, v); }
 
     /**
      * Rollen-Engine setzen (neue Instanz, bestehende Konfig bleibt unverändert).
@@ -51,9 +51,9 @@ public class AgentConfig {
      */
     public AgentConfig withRoleEngine(String role, Engine engine) {
         if (role == null || role.trim().isEmpty()) return this;
-        java.util.Map<String, Engine> m = new java.util.LinkedHashMap<>(roleEngines);
+        Map<String, Engine> m = new LinkedHashMap<>(roleEngines);
         if (engine == null) m.remove(role); else m.put(role, engine);
-        return new AgentConfig(maxIter, temperaturePromille, maxTokens, systemExtra, m);
+        return new AgentConfig(maxIter, temperaturePromille, maxTokens, systemExtra, m, allowTools);
     }
 
     /**
@@ -68,7 +68,7 @@ public class AgentConfig {
     public static AgentConfig fromPrefs(Prefs prefs, Workspace unused) {
         int maxIter = prefs != null ? prefs.getAgentMaxIter() : 12;
         double temp = prefs != null ? prefs.getTemperature() : 0.7;
-        AgentConfig cfg = new AgentConfig(maxIter, (int) Math.round(temp * 1000), 4096, "", null);
+        AgentConfig cfg = new AgentConfig(maxIter, (int) Math.round(temp * 1000), 4096, "", null, true);
         if (prefs != null) {
             String[][] roles = {
                     {"planner", prefs.getRoleModelPlanner()},

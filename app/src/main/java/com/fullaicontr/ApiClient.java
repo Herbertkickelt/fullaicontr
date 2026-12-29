@@ -1115,6 +1115,7 @@ public class ApiClient {
                 if (resp.body() == null) return "Fehler (HF Space): leere Antwort";
                 BufferedReader r = new BufferedReader(new InputStreamReader(resp.body().byteStream(), "UTF-8"));
                 String line, lastEvent = "", lastData = null;
+                String emitted = "";   // bereits an TEXT_CHUNK gestreamter Text (kumulative Deltas)
                 while ((line = r.readLine()) != null) {
                     if (line.startsWith("event:")) lastEvent = line.substring(6).trim();
                     else if (line.startsWith("data:")) {
@@ -1125,6 +1126,19 @@ public class ApiClient {
                         // mit error-Feld im Data-Array (nicht als event: error):
                         String inlineErr = gradioInlineError(lastData);
                         if (inlineErr != null) return "Fehler (HF Space): " + gradioErrorText(inlineErr);
+                        // 📡 Live-Streaming: Gradio liefert kumulativen Inhalt -> Differenz an TEXT_CHUNK
+                        if (prefs.isStreaming() && TEXT_CHUNK != null && lastData != null && !"null".equals(lastData)) {
+                            try {
+                                String full = extractGradioText(lastData);
+                                if (full != null && !full.startsWith("Fehler") && full.length() > emitted.length()
+                                        && full.startsWith(emitted)) {
+                                    String delta = full.substring(emitted.length());
+                                    emitted = full;
+                                    java.util.function.Consumer<String> tc = TEXT_CHUNK;
+                                    if (tc != null && !delta.isEmpty()) tc.accept(delta);
+                                }
+                            } catch (Exception ignored) { }
+                        }
                     }
                 }
                 if ("error".equals(lastEvent) && lastData != null) return "Fehler (HF Space): " + gradioErrorText(lastData);

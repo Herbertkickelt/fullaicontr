@@ -303,4 +303,13 @@ public class FileToolsTest {
         assertTrue(r.output, r.output.contains("lang.txt:2"));
         assertFalse(r.output, r.output.contains("lang.txt:1"));   // gecappte Zeile: kein Match mehr
     }
+
+    @Test public void listFilesUnknownDirShowsRootEntriesHint() throws Exception {
+        ws.writeFile(ws.resolve("existing.txt"), "x");
+        org.json.JSONObject args = new org.json.JSONObject().put("path", "Projekt");
+        com.fullaicontr.tools.ToolResult r = FileTools.listFiles(ws, args);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Wurzel-Einträge"));
+        assertTrue(r.output, r.output.contains("existing.txt"));
+    }
 }

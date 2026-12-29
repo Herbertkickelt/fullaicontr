@@ -1738,6 +1738,7 @@ public class MainActivity extends AppCompatActivity {
         ToolRegistry.APPROVAL = null;
         prefs.clearAgentRunState();   // abgebrochener Lauf gilt nicht als crashed
         ApiClient.TEXT_CHUNK = null;
+        ApiClient.TEXT_CHUNK = null;
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
@@ -1770,8 +1771,9 @@ public class MainActivity extends AppCompatActivity {
         ToolRegistry.APPROVAL = prefs.isAgentAutoApprove() ? null : buildApprovalHandler();   // Foreground-Service + WakeLock: Lauf überlebt Hintergrund
                 ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));   // Custom-Tools aus .fullaicontr/tools.json
         String mem = ContextInjector.combined(ws);   // AGENT.md + Skills (Projekt-Konventionen)
+        boolean trivial = isTrivialInput(userText);   // "hi" & Co: keine Tools, direkte Antwort
         final AgentConfig cfg = (mem.isEmpty() ? AgentConfig.fromPrefs(prefs, null)
-                : AgentConfig.fromPrefs(prefs, null).withSystemExtra(mem));
+                : AgentConfig.fromPrefs(prefs, null).withSystemExtra(mem)).withAllowTools(!trivial);
         final long start = System.currentTimeMillis();
         // 💰 Budget-Zähler (persistiert sofort)
         budget = new BudgetManager(prefs.getBudgetState());
@@ -1798,6 +1800,23 @@ public class MainActivity extends AppCompatActivity {
 
         // 📡 SUBAGENT-Streaming: was Subagenten tun/treiben wird live in ihre task-Karte gestreamt
         // (Sichtbar im "Subagenten"-Tab). Haupt-Antworten erscheinen NUR fertig nach Abschluss (Nutzerwunsch).
+        // 📡 Antwort-Streaming (Nutzer bestätigt gewollt): Haupt-Antwort live im Chat, Subagent-Deltas in deren task-Karten
+        final int[] liveIdx = {-1};
+        final long[] lastNotify = {0};
+        ApiClient.TEXT_CHUNK = chunk -> runIfAlive(() -> {
+            if (stale(gen)) return;
+            if (liveIdx[0] < 0) {
+                chatAdapter.add(new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_BOT, chunk, null, false));
+                liveIdx[0] = chatAdapter.size() - 1;
+            } else {
+                ChatAdapter.DisplayMessage lm = chatAdapter.get(liveIdx[0]);
+                if (lm != null) lm.text = (lm.text == null ? "" : lm.text) + chunk;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastNotify[0] >= 150) { lastNotify[0] = now; chatAdapter.notifyItemAt(liveIdx[0]); }   // Throttle 150 ms
+            }
+            if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
+        });
+        // 🔍 Subagent-Deltas -> in die zugehörige task-Karte streamen (Subagenten-Tab)
         ApiClient.SUB_TEXT_CHUNK = delta -> runIfAlive(() -> {
             if (stale(gen)) return;
             int idx = chatAdapter.findLastRunningTool("task");
@@ -1819,6 +1838,7 @@ public class MainActivity extends AppCompatActivity {
                     statusLine.setText("🤖 " + c.name + " " + buildArgsSummary(c));
                     chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
                     chatAdapter.setDashboard(dash.render());
+                    if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }   // Zwischentext der Iteration entfernen
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
@@ -2034,6 +2054,7 @@ public class MainActivity extends AppCompatActivity {
                         + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
                 if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
                 if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
+                if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }
                 addMessage(fFinal, false, meta);
                 history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
                 if (prefs.isTts()) tts.speak(fFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)
@@ -2445,9 +2466,29 @@ public class MainActivity extends AppCompatActivity {
         suggestionRow.setVisibility(chatAdapter.getItemCount() == 0 ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
+    /**
+     * Triviale Eingabe (Begrüßung/Kurzfrage): der Agent bekommt KEINE Tools und antwortet
+     * direkt — kein get_workspace_tree, kein planner-Subagent (Nutzerbefund bei "hi").
+     */
+    static boolean isTrivialInput(String text) {
+        if (text == null) return true;
+        String t = text.trim();
+        if (t.isEmpty() || t.length() > 24) return false;
+        String low = t.toLowerCase(java.util.Locale.ROOT);
+        // Workspace-/Aufgaben-Signale verhindern Trivial-Einstufung
+        if (low.contains("/") || low.contains(".java") || low.contains(".md") || low.contains(".py")
+                || low.contains(".kt") || low.contains(".txt") || low.contains(".json")) return false;
+        String[] taskWords = {"erstell", "schreib", "mache", "mach ", "fixe", "reparier", "lese", "prüf",
+                "teste", "refactor", "implementier", "lösch", "lösche", "ändere", "baue", "debugg",
+                "suche", "füge hinzu", "entferne", "benenne", "refaktorier", "erstelle", "generier"};
+        for (String w : taskWords) if (low.contains(w)) return false;
+        return true;   // kurze Eingabe ohne Aufgaben-Signal → reine Antwort
+    }
+
     private void finishProcessingUI() {
         AgentForegroundService.stop(this);
         ToolRegistry.APPROVAL = null;   // Lauf fertig: Foreground-Notification + WakeLock beenden
+        ApiClient.TEXT_CHUNK = null;
         prefs.setAgentRunState(AgentRunState.toJson(runningTask == null ? "" : runningTask,
                 currentEntry != null ? currentEntry.provider : currentProvider,
                 System.currentTimeMillis(), AgentRunState.STATUS_DONE,

@@ -34,8 +34,20 @@ public class FileTools {
             String path = args == null ? "." : args.optString("path", ".");
             boolean recursive = args != null && args.optBoolean("recursive", false);
             File dir = ws.resolve(path);
-            if (!dir.exists()) return ToolResult.fail("Verzeichnis nicht gefunden: " + path);
-            if (!dir.isDirectory()) return ToolResult.fail("Kein Verzeichnis: " + path);
+            if (!dir.exists() || !dir.isDirectory()) {
+                // Selbstkorrektur-Hilfe: dem Modell die Wurzel-Einträge zeigen, damit es den
+                // richtigen Pfad findet (Befund: Agent rief list_files("Projekt") bei anderem Namen).
+                StringBuilder hint = new StringBuilder("Verzeichnis/Datei nicht gefunden: " + path);
+                try {
+                    List<File> root = ws.listFiles(ws.getRoot(), false, 30);
+                    if (!root.isEmpty()) {
+                        hint.append("\nWurzel-Einträge: ");
+                        for (int i = 0; i < root.size() && i < 30; i++)
+                            hint.append(i == 0 ? "" : ", ").append(ws.relPath(root.get(i)));
+                    }
+                } catch (Exception ignored) { }
+                return ToolResult.fail(hint.toString());
+            }
             List<File> all = ws.listFiles(dir, recursive, MAX_LIST + 1);
             boolean capped = all.size() > MAX_LIST;
             if (capped) all = all.subList(0, MAX_LIST);

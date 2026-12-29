@@ -263,7 +263,7 @@ public class AgentLoopTest {
         @Override public synchronized JSONObject call(JSONArray messages, JSONArray tools) {
             try {
                 String sys = messages.getJSONObject(0).optString("content");
-                if (messages.length() == 2 && sys.contains("Subagent")) {
+                if (messages.length() == 2 && sys.contains("Subagent.")) {
                     String prompt = messages.getJSONObject(1).optString("content");
                     String text = prompt.contains("A") ? "INNER-A" : "INNER-B";
                     innerTexts.add(text);
@@ -367,7 +367,7 @@ public class AgentLoopTest {
             @Override public synchronized JSONObject call(JSONArray messages, JSONArray tools) {
                 try {
                     String sys = messages.getJSONObject(0).optString("content");
-                    if (messages.length() == 2 && sys.contains("Subagent")) {
+                    if (messages.length() == 2 && sys.contains("Subagent.")) {
                         String prompt = messages.getJSONObject(1).optString("content");
                         if (prompt.contains("Explo-A")) throw new AssertionError("boom");
                         return openAiTextJson("INNER-B");

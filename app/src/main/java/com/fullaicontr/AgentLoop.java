@@ -42,6 +42,8 @@ public class AgentLoop {
             + "- Wenn Du KEINE Datei-Tools nutzen kannst (keine Tool-Calls möglich): gib Dateien im Text aus –\n"
             + "  jede Datei mit einer eigenen Zeile '=== DATEI: relativer/pfad/name.ext ===' direkt gefolgt vom\n"
             + "  vollständigen Inhalt in einem Codeblock (``` ). Die App legt die Dateien dann automatisch an.\n"
+            + "- Bei Grüßen, Smalltalk oder einfachen Fragen OHNE Aufgabe (z.B. \"hi\"): antworte direkt und kurz —\n"
+            + "  OHNE Tools, OHNE Workspace-Zugriff, OHNE Subagenten. Tools nur bei echten Workspace-Aufgaben.\n"
             + "- Am Ende eine kurze Zusammenfassung der getätigten Änderungen geben.";
 
     private final Engine engine;
@@ -101,7 +103,7 @@ public class AgentLoop {
             while (iterations < maxIter) {
                 if (CANCELLED) { doneCancelled(toolCalls, iterations); return; }
                 iterations++;
-                JSONObject resp = engine.call(messages, ToolRegistry.schemasJson());
+                JSONObject resp = engine.call(messages, cfg.allowTools ? ToolRegistry.schemasJson() : null);
                 if (resp != null && resp.has("_error")) {
                     listener.onError(resp.optString("_error", "Unbekannter Fehler"));
                     return;
