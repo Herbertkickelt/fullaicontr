@@ -47,6 +47,26 @@ public class SubagentManager {
         }
     }
 
+    /**
+     * Rollen-Prompt mit Custom-Override (Feature: editierbare Rollen-Prompts): custom nicht-leer
+     * → Custom-Prompt, sonst eingebauter rolePrompt(role). Rein funktional (Prefs selbst ist
+     * Android-gebunden und im JVM-Test nicht instanziierbar) – daher als String-Parameter testbar.
+     */
+    public static String resolveRolePrompt(String role, String custom) {
+        if (custom != null && !custom.trim().isEmpty()) return custom;
+        return rolePrompt(role);
+    }
+
+    /** Custom-Prompt für eine Rolle aus Prefs ("" wenn nicht gesetzt oder prefs == null, z. B. in Tests). */
+    static String customRolePrompt(String role, Prefs prefs) {
+        if (prefs == null) return "";
+        if ("planner".equals(role)) return prefs.getRolePromptPlanner();
+        if ("explorer".equals(role)) return prefs.getRolePromptExplorer();
+        if ("coder".equals(role)) return prefs.getRolePromptCoder();
+        if ("reviewer".equals(role)) return prefs.getRolePromptReviewer();
+        return "";
+    }
+
     // =====================================================================================
     // task-Tool-Einstieg
     // =====================================================================================
@@ -68,8 +88,10 @@ public class SubagentManager {
         DEPTH.set(d + 1);
         try {
             JSONArray messages = new JSONArray();
+            // Rollen-Prompt: Prefs-Override (role_prompt_<rolle>) gewinnt, sonst eingebauter Prompt
             messages.put(new JSONObject().put("role", "system")
-                    .put("content", rolePrompt(role) + "\n\nWorkspace:\n" + (ws == null ? "" : ws.tree())));
+                    .put("content", resolveRolePrompt(role, customRolePrompt(role, prefs))
+                            + "\n\nWorkspace:\n" + (ws == null ? "" : ws.tree())));
             messages.put(new JSONObject().put("role", "user").put("content", prompt));
             String protocol = runEngine.protocol();
             for (int iter = 0; iter < MAX_ITER; iter++) {
@@ -99,6 +121,34 @@ public class SubagentManager {
                                           // bei d>0 nur zuruecksetzen (remove() wuerde die Eltern-Tiefe loeschen,
                                           // Geschwister-Tasks liefen dann mit Tiefe 0 statt d)
         }
+    }
+
+    // =====================================================================================
+    // Reviewer-Gate (Feature: Team-Workflow): EIN reviewer-Run + FREIGABE/ABLEHNUNG-Auswertung
+    // =====================================================================================
+
+    /**
+     * Fuehrt EINEN reviewer-Subagent-Run zur letzten Aenderung/Aufgabe aus und bewertet den
+     * Finaltext: enthaelt er "FREIGABE" (aber nicht "ABLEHNUNG") → ok(text), sonst
+     * fail("Review abgelehnt: …") – fail-closed, d. h. Engine-Fehler/Abbruch blockieren ebenso.
+     * Was bei fail passiert (z. B. Loop mit dem Feedback weiterlaufen lassen), entscheidet der
+     * Aufrufer. runTask wendet hierbei automatisch den Custom-Reviewer-Prompt aus Prefs an.
+     *
+     * @param taskSummary Zusammenfassung der zu prüfenden Änderung/Aufgabe (auf 2000 Zeichen gekürzt)
+     */
+    public static ToolResult runReview(String taskSummary, Engine engine, ModelCatalog.ModelEntry entry,
+                                       AgentConfig cfg, Prefs prefs, Workspace ws) {
+        String summary = taskSummary == null ? "" : cap(taskSummary.trim(), 2000);
+        String prompt = "Prüfe die letzte Änderung/Aufgabe: " + summary
+                + "\n\nPrüfe die betroffenen Dateien im Workspace (read_file/list_files) und liste deine "
+                + "Befunde auf – je Befund 'OK' oder 'PROBLEM: <Beschreibung>'. "
+                + "Antworte final mit 'FREIGABE' oder 'ABLEHNUNG: <Grund>'.";
+        ToolResult review = runTask("reviewer", prompt, engine, entry, cfg, prefs, ws);
+        String text = review == null || review.output == null ? "" : review.output;
+        if (text.contains("FREIGABE") && !text.contains("ABLEHNUNG")) {
+            return ToolResult.ok(cap(text, MAX_RESULT_CHARS));
+        }
+        return ToolResult.fail("Review abgelehnt: " + cap(text, 2000));
     }
 
     // =====================================================================================

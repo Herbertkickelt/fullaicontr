@@ -71,12 +71,21 @@ public class MainActivity extends AppCompatActivity {
     private androidx.activity.result.ActivityResultLauncher<String> keyExportLauncher;
     private androidx.activity.result.ActivityResultLauncher<String[]> keyImportLauncher;
 
+    // Chat als Markdown exportieren (SAF CreateDocument): Zieldatei vom Nutzer wählen lassen
+    private androidx.activity.result.ActivityResultLauncher<String> markdownExportLauncher;
+
     // 🖼 Bild-Eingabe (Vision, v1 nur Chat-Pfad): GetContent-Launcher + gemerktes Base64 des
     // angehängten Bilds (null = kein Bild). Wird vor dem ApiClient-Aufruf in
     // ApiClient.PENDING_IMAGE_BASE64 übernommen und dort im finally wieder gelöscht.
     private androidx.activity.result.ActivityResultLauncher<String> imagePickerLauncher;
     private String pendingImageBase64;
     private String pendingImageMime = "image/jpeg";
+
+    /** @-Mentions expandieren (Datei-I/O); Fehler → Original-Text. */
+    private static String safeExpand(String text, Workspace ws) {
+        try { return MentionExpander.expand(text, MentionExpander.forWorkspace(ws)); }
+        catch (Exception e) { return text; }
+    }
 
     private String safeMime(android.net.Uri u) {
         String t = getContentResolver().getType(u);
@@ -237,6 +246,11 @@ public class MainActivity extends AppCompatActivity {
                 this::handlePickedImage);
         attachButton.setOnClickListener(v -> imagePickerLauncher.launch("image/*"));
 
+        // Chat-Export: SAF "Datei erstellen" mit Markdown-MIME; geschrieben wird in exportChatTo()
+        markdownExportLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown"),
+                this::exportChatTo);
+
         loadHistory();
         if (secretMode) {
             addSystemMessage("🕵️ Geheim-Modus aktiv – Verlauf wird nicht gespeichert");
@@ -309,6 +323,12 @@ public class MainActivity extends AppCompatActivity {
         if (id == R.id.action_image) { showImageDialog(); return true; }
         if (id == R.id.action_server) { toggleLocalServer(); return true; }
         if (id == R.id.action_secret) { toggleSecretMode(); return true; }
+        if (id == R.id.action_search) { showSearchDialog(); return true; }
+        if (id == R.id.action_share_last) { shareLastAnswer(); return true; }
+        if (id == R.id.action_stats) { showStatsDialog(); return true; }
+        if (id == R.id.action_diffs) { showDiffsDialog(); return true; }
+        if (id == R.id.action_export_md) { markdownExportLauncher.launch("fullaicontr-verlauf.md"); return true; }
+        if (id == R.id.action_regen) { resendLast(); return true; }
         if (id == R.id.action_clear) { confirmClearChat(); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -557,6 +577,15 @@ public class MainActivity extends AppCompatActivity {
         freeOnlyCheck.setText("Billig-Modus: nur keyless/Gratis-Routen");
         freeOnlyCheck.setChecked(prefs.isBudgetFreeOnly());
         c1.addView(freeOnlyCheck);
+        CheckBox reviewGateCheck = new CheckBox(this);
+        reviewGateCheck.setText("Reviewer-Gate: finale Antwort muss von der reviewer-Rolle freigegeben werden");
+        reviewGateCheck.setChecked(prefs.isReviewerGate());
+        c1.addView(reviewGateCheck);
+        c1.addView(label("Rollen-Prompts (leer = eingebaut):"));
+        EditText promptPlanner = textInput("planner", prefs.getRolePromptPlanner()); c1.addView(promptPlanner);
+        EditText promptExplorer = textInput("explorer", prefs.getRolePromptExplorer()); c1.addView(promptExplorer);
+        EditText promptCoder = textInput("coder", prefs.getRolePromptCoder()); c1.addView(promptCoder);
+        EditText promptReviewer = textInput("reviewer", prefs.getRolePromptReviewer()); c1.addView(promptReviewer);
         c1.addView(label("Subagent-Rollen-Modell (Format Provider|ModellId, leer = Haupt-Modell):"));
         EditText rolePlanner = textInput("planner: " + prefs.getRoleModelPlanner(), prefs.getRoleModelPlanner()); c1.addView(rolePlanner);
         EditText roleExplorer = textInput("explorer: " + prefs.getRoleModelExplorer(), prefs.getRoleModelExplorer()); c1.addView(roleExplorer);
@@ -699,6 +728,11 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setRoleModelExplorer(roleExplorer.getText().toString().trim());
                     prefs.setRoleModelCoder(roleCoder.getText().toString().trim());
                     prefs.setRoleModelReviewer(roleReviewer.getText().toString().trim());
+                    prefs.setReviewerGate(reviewGateCheck.isChecked());
+                    prefs.setRolePromptPlanner(promptPlanner.getText().toString().trim());
+                    prefs.setRolePromptExplorer(promptExplorer.getText().toString().trim());
+                    prefs.setRolePromptCoder(promptCoder.getText().toString().trim());
+                    prefs.setRolePromptReviewer(promptReviewer.getText().toString().trim());
                     prefs.setModelFilterPaid(fPaidCheck.isChecked());
                     prefs.setModelFilterFree(fFreeCheck.isChecked());
                     prefs.setModelFilterAnonym(fAnonymCheck.isChecked());
@@ -728,7 +762,7 @@ public class MainActivity extends AppCompatActivity {
         TextView t = new TextView(this);
         t.setText(title); t.setTextSize(16); t.setTypeface(null, android.graphics.Typeface.BOLD);
         TextView s = new TextView(this);
-        s.setText(" — " + summary); s.setTextSize(12); s.setTextColor(0xFF666666);
+        s.setText(" — " + summary); s.setTextSize(12); s.setTextColor(0xFF8A93A0);
         TextView arrow = new TextView(this);
         arrow.setText("▸"); arrow.setTextSize(16); arrow.setPadding(dp(6), 0, 0, 0);
         header.addView(t); header.addView(s); header.addView(arrow);
@@ -1255,8 +1289,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void sendMessage() {
+        submit(inputText.getText().toString());
+    }
+
+    /** Gemeinsamer Einstieg für Senden UND "Letzte Antwort neu generieren" (resendLast):
+     *  Text als Parameter statt direkt aus inputText, alles andere identisch zu vorher. */
+    private void submit(String rawText) {
         if (isProcessing.get()) return;
-        String userText = inputText.getText().toString().trim();
+        String userText = rawText == null ? "" : rawText.trim();
         if (userText.isEmpty()) return;
         final boolean agentMode = prefs.isAgentMode();
         // 🖼 Bild-Anhang sichern und verbrauchen (Highlight zurück) – nur der Chat-Pfad sendet es (Agent = P2)
@@ -1283,6 +1323,8 @@ public class MainActivity extends AppCompatActivity {
             runAgent(userText, gen); return;   // DESIGN.md §13
         }
         currentThread = new Thread(() -> {
+            // @-Mentions vor dem Senden expandieren (Datei-I/O im Worker-Thread, kein UI-Block)
+            final String fUser = safeExpand(userText, Workspace.forContext(this));
             // Antwort-Streaming (Chat): Live-Deltas in die letzte Bot-Message. Nur der
             // openai-kompatible Pfad streamt wirklich; andere Protokolle liefern alles
             // am Stück (dann bleibt appendToLast unbeutzt). Agent-Pfad: kein Streaming.
@@ -1436,6 +1478,8 @@ public class MainActivity extends AppCompatActivity {
         };
 
         currentThread = new Thread(() -> {
+            // @-Mentions im Agent-Pfad (Worker-Thread, Datei-I/O blockiert nicht das UI)
+            final String fUser = safeExpand(userText, ws);
             // ---- Multi-Route-Kandidaten: ∞-Modus = Modell-Pool (kein Dedupe), sonst Provider-Wechsel ----
             List<ModelCatalog.ModelEntry> cands = prefs.isAutoRoute()
                     ? (prefs.isRouteUnlimited()
@@ -1449,6 +1493,7 @@ public class MainActivity extends AppCompatActivity {
             int maxRounds = prefs.isRouteUnlimited() ? Integer.MAX_VALUE : 3;
 
             String finalText = null, failLog = "";
+            Engine winEngine = null;
             ModelCatalog.ModelEntry winner = null;
             int winTools = 0, winIters = 0;
             boolean cooldownDone = false;   // Cooldown-Route (z.B. Pollinations 45 s) max. 1x pro Lauf
@@ -1469,9 +1514,10 @@ public class MainActivity extends AppCompatActivity {
                         @Override public void onDone(String t, int tc, int it) { res[0] = t; resTools[0] = tc; resIters[0] = it; }
                         @Override public void onError(String m) { res[0] = "__ERR__" + m; }
                     };
+                    Engine candEngine = ApiClient.engineFor(c, prefs);
                     try {
-                        new AgentLoop(ApiClient.engineFor(c, prefs), ws, cfg, prefs, c, recorder)
-                                .run(new ArrayList<>(history.subList(0, Math.max(0, history.size() - 1))), userText);
+                        new AgentLoop(candEngine, ws, cfg, prefs, c, recorder)
+                                .run(new ArrayList<>(history.subList(0, Math.max(0, history.size() - 1))), fUser);
                     } catch (Exception e) {
                         res[0] = "__ERR__" + (e.getMessage() == null ? e.toString() : e.getMessage());
                     }
@@ -1504,6 +1550,7 @@ public class MainActivity extends AppCompatActivity {
                         continue;
                     }
                     winner = c; finalText = r; winTools = resTools[0]; winIters = resIters[0];
+                    winEngine = candEngine;   // 🔍 Reviewer-Gate nutzt die Gewinner-Engine
                     break outer;
                 }
                 // Runde erschöpft: im ∞-Modus pausieren und erneut (Stop bricht ab)
@@ -1518,7 +1565,22 @@ public class MainActivity extends AppCompatActivity {
 
             final String fFailLog = failLog;
             final ModelCatalog.ModelEntry fWinner = winner;
+            final Engine fWinEngine = winEngine;
             final String fFinal = finalText;
+            // 🔍 Reviewer-Gate: finale Antwort muss von der reviewer-Rolle freigegeben werden (max. 2 Runden Feedback)
+            if (prefs.isReviewerGate() && fFinal != null && fWinEngine != null && !AgentLoop.CANCELLED) {
+                for (int rr = 1; rr <= 2; rr++) {
+                    final String roundHint = "🔍 Review-Runde " + rr + "/2 …";
+                    runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(roundHint); if (!prefs.isCleanView()) addSystemMessage(roundHint); } });
+                    ToolResult rev = SubagentManager.runReview(fFinal, fWinEngine, fWinner, cfg, prefs, ws);
+                    if (rev.success) break;
+                    runIfAlive(() -> { if (!stale(gen)) addSystemMessage("❌ Review abgelehnt (Runde " + rr + "/2): "
+                            + (rev.output.length() > 600 ? rev.output.substring(0, 600) + "…" : rev.output)
+                            + "\n↳ 'Weiter' schreiben, damit der Agent die Befunde behebt."); });
+                    break;   // 1 Feedback-Runde: Ablehnung wird sichtbar, Nutzer steuert weiter (kein ∞-Review-Loop)
+                }
+            }
+
             final int fTools = winTools, fIters = winIters;
             runOnUiThread(() -> {
                 if (stale(gen)) return;
@@ -1683,6 +1745,46 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    /** 📊 Statistik-Panel: Budget heute + Verlauf-Nutzung (StatsPanel, ROADMAP K10/K15). */
+    private void showStatsDialog() {
+        BudgetManager bm = new BudgetManager(prefs.getBudgetState());
+        String text = StatsPanel.combinedPanel(bm, prefs.getBudgetMaxPerProvider(), prefs.isBudgetFreeOnly(), history);
+        runIfAlive(() -> new AlertDialog.Builder(this)
+                .setTitle("📊 Statistik")
+                .setMessage(text)
+                .setPositiveButton("OK", null)
+                .show());
+    }
+
+    /** 🔍 Diff-Zentralansicht: alle Datei-Diffs der Tool-Karten im Verlauf gesammelt. */
+    private void showDiffsDialog() {
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (ChatAdapter.DisplayMessage m : chatAdapter.snapshotItems()) {
+            if (m.type == ChatAdapter.TYPE_TOOL && m.toolDiff != null && !m.toolDiff.isEmpty()) {
+                count++;
+                if (sb.length() > 0) sb.append("\n\n─────\n\n");
+                sb.append("🛠 ").append(m.toolName == null ? "?" : m.toolName)
+                  .append("  ").append(m.toolArgsSummary == null ? "" : m.toolArgsSummary)
+                  .append("\n").append(m.toolDiff);
+                if (sb.length() > 40_000) { sb.append("\n… (gekürzt)"); break; }
+            }
+        }
+        if (count == 0) { Toast.makeText(this, "Keine Datei-Diffs im Verlauf", Toast.LENGTH_SHORT).show(); return; }
+        final int fCount = count; final String fText = sb.toString();
+        runIfAlive(() -> {
+            TextView tv = new TextView(this);
+            tv.setText(fText); tv.setTextSize(11); tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+            ScrollView s = new ScrollView(this); s.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("Diffs (" + fCount + ")")
+                    .setView(s)
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
+    }
+
     /** 🛡 Approval-Handler: UI-Dialog pro Schreib-Operation; Worker-Thread blockiert (max. 90 s → ablehnen). */
     private ApprovalHandler buildApprovalHandler() {
         return (toolName, summary) -> {
@@ -1771,6 +1873,177 @@ public class MainActivity extends AppCompatActivity {
             cm.setPrimaryClip(android.content.ClipData.newPlainText("Copied Text", last.text));
             Toast.makeText(this, "📋 Kopiert!", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // =====================================================================================
+    // Chat-UX: 🔍 Verlauf-Suche · 📤 Teilen · 📝 Markdown-Export · 🔄 Regenerieren
+    // =====================================================================================
+
+    /** 🔍 Verlauf-Suche: AlertDialog mit EditText + Live-Ergebnisliste (dynamisches
+     *  LinearLayout in ScrollView, kein extra Layout-File). Durchsucht text, toolDetail, toolName. */
+    private void showSearchDialog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        root.setPadding(pad, pad, pad, pad);
+
+        final EditText input = new EditText(this);
+        input.setHint("Suchbegriff …");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        root.addView(input);
+
+        final ScrollView scroll = new ScrollView(this);
+        final LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(results);
+        root.addView(scroll);
+
+        new AlertDialog.Builder(this)
+                .setTitle("🔍 Verlauf durchsuchen")
+                .setView(root)
+                .setNegativeButton("Schließen", null)
+                .show();
+
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                renderSearchResults(s.toString(), results);
+            }
+        });
+    }
+
+    /** Live-Ergebnisliste: pro Treffer "Typ: Anfang des Texts (100 Zeichen)";
+     *  Klick springt zur (sichtbaren) Position + kurzes Toast "Treffer i/j". */
+    private void renderSearchResults(String query, LinearLayout results) {
+        results.removeAllViews();
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) {
+            results.addView(searchResultView("Tippe, um den Verlauf zu durchsuchen …"));
+            return;
+        }
+        String needle = q.toLowerCase(Locale.getDefault());
+        List<ChatAdapter.DisplayMessage> items = chatAdapter.snapshotItems();
+        List<Integer> hits = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            if (chatItemMatches(items.get(i), needle)) hits.add(i);
+        }
+        if (hits.isEmpty()) {
+            results.addView(searchResultView("Keine Treffer."));
+            return;
+        }
+        for (int h = 0; h < hits.size(); h++) {
+            final int itemIdx = hits.get(h);
+            final int no = h + 1;
+            final int total = hits.size();
+            TextView tv = searchResultView(typeLabel(items.get(itemIdx).type) + ": "
+                    + preview(searchText(items.get(itemIdx)), 100));
+            tv.setOnClickListener(v -> jumpToSearchHit(itemIdx, no, total));
+            results.addView(tv);
+        }
+    }
+
+    private static boolean chatItemMatches(ChatAdapter.DisplayMessage m, String needleLower) {
+        String t = searchText(m);
+        return t != null && t.toLowerCase(Locale.getDefault()).contains(needleLower);
+    }
+
+    /** Such-/Vorschau-Text eines Items: Bot-/User-Text, bei Tool-Karten das Detail (sonst Name). */
+    private static String searchText(ChatAdapter.DisplayMessage m) {
+        if (m.text != null && !m.text.isEmpty()) return m.text;
+        if (m.toolDetail != null && !m.toolDetail.isEmpty()) return m.toolDetail;
+        return m.toolName;
+    }
+
+    private static String typeLabel(int type) {
+        switch (type) {
+            case ChatAdapter.TYPE_USER: return "Nutzer";
+            case ChatAdapter.TYPE_BOT: return "Bot";
+            case ChatAdapter.TYPE_TOOL: return "Tool";
+            default: return "System";
+        }
+    }
+
+    private static String preview(String s, int max) {
+        if (s == null) return "";
+        String flat = s.replace("\n", " ").trim();
+        return flat.length() <= max ? flat : flat.substring(0, max) + "…";
+    }
+
+    private TextView searchResultView(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+        int pad = dp(8);
+        tv.setPadding(pad, pad, pad, pad);
+        return tv;
+    }
+
+    /** Sprung zum Treffer: sichtbare Adapter-Position (visibleIndexOf respektiert den
+     *  Ansichts-Filter; bei ausgeblendeten Items nur Toast ohne Sprung – best effort). */
+    private void jumpToSearchHit(int itemIdx, int hitNo, int total) {
+        int pos = chatAdapter.visibleIndexOf(itemIdx);
+        if (pos >= 0) chatRecycler.scrollToPosition(pos);
+        Toast.makeText(this, "Treffer " + hitNo + "/" + total
+                + (pos < 0 ? " (in aktueller Ansicht ausgeblendet)" : ""), Toast.LENGTH_SHORT).show();
+    }
+
+    /** 📤 Letzte Bot-Antwort über den System-Share-Dialog teilen (ACTION_SEND, text/plain). */
+    private void shareLastAnswer() {
+        ChatAdapter.DisplayMessage lastBot = null;
+        for (int i = chatAdapter.size() - 1; i >= 0; i--) {
+            if (chatAdapter.get(i).type == ChatAdapter.TYPE_BOT) { lastBot = chatAdapter.get(i); break; }
+        }
+        if (lastBot == null || lastBot.text == null || lastBot.text.isEmpty()) {
+            Toast.makeText(this, "Keine Antwort zum Teilen", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, lastBot.text);
+        startActivity(Intent.createChooser(send, "Antwort teilen"));
+    }
+
+    /** 📝 Chat-Items als Markdown-Datei schreiben (SAF-Ziel, UTF-8) – Aufbau in ChatExport. */
+    private void exportChatTo(Uri uri) {
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+            if (os == null) throw new IllegalStateException("Zieldatei nicht beschreibbar");
+            String md = ChatExport.toMarkdown(chatAdapter.snapshotItems());
+            os.write(md.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Toast.makeText(this, "✅ Chat als Markdown exportiert", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "❌ Export fehlgeschlagen: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 🔄 Letzte Antwort neu generieren (nur bei !isProcessing und mind. 1 Assistant-Eintrag):
+     *  letzte beantwortete USER-Nachricht + alles danach aus history und Adapter entfernen,
+     *  dann exakt denselben submit()-Fluss wie sendMessage mit dem alten Text starten. */
+    private void resendLast() {
+        if (isProcessing.get()) {
+            Toast.makeText(this, "Bitte warten – eine Anfrage läuft bereits.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int userIdx = ChatExport.lastUserBeforeAssistant(history);
+        if (userIdx < 0) {
+            Toast.makeText(this, "Keine Antwort zum Neugenerieren", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String lastUserText = history.get(userIdx).text;
+        // History-Bereinigung: (letzte beantwortete) USER-Nachricht + alles danach weg –
+        // submit() fügt die USER-Nachricht neu ein (kein Duplikat).
+        while (history.size() > userIdx) history.remove(history.size() - 1);
+        // Adapter-Bereinigung: alle Karten ab der letzten USER-Karte entfernen
+        // (gleiches removeAt-Pattern wie beim Streaming-Remove der Live-Message)
+        int lastUserItem = -1;
+        for (int i = chatAdapter.size() - 1; i >= 0; i--) {
+            if (chatAdapter.get(i).type == ChatAdapter.TYPE_USER) { lastUserItem = i; break; }
+        }
+        if (lastUserItem >= 0) {
+            while (chatAdapter.size() > lastUserItem) chatAdapter.removeAt(chatAdapter.size() - 1);
+        }
+        saveHistory();
+        submit(lastUserText);
     }
 
     // ----- Historie: jetzt MIT Zeitstempel + echtem Auto-Loeschen (vorher nur eine Attrappe) -----

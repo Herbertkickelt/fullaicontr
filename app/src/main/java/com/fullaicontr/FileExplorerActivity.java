@@ -32,11 +32,17 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Datei-Browser für den Agent-Workspace (DESIGN.md §11): RecyclerView-Baum mit ein/ausklappbaren
@@ -162,6 +168,7 @@ public class FileExplorerActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_new_folder) { showCreateDialog(false); return true; }
         if (id == R.id.action_projects) { showProjectsDialog(); return true; }
+        if (id == R.id.action_versions) { showCheckpointsDialog(); return true; }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -384,6 +391,266 @@ public class FileExplorerActivity extends AppCompatActivity {
     }
 
     // =====================================================================================
+    // Checkpoint-Historie: Snapshots ansehen / wiederherstellen / vergleichen / löschen.
+    // Speicherort: <workspaceRoot>/.checkpoints/<projekt>/<id> (AUSSERHALB des Arbeits-Roots,
+    // daher nie im Baum sichtbar). CheckpointManager wird nur genutzt, nicht verändert.
+    // =====================================================================================
+
+    /** Frischer CheckpointManager auf dem Workspace-Root (zustandslos, nutzt nur java.io). */
+    private CheckpointManager checkpoints() {
+        return new CheckpointManager(ws.getWorkspaceRoot());
+    }
+
+    /** Historie-Dialog des aktiven Projekts; ohne aktives Projekt nur Hinweis-Toasts. */
+    private void showCheckpointsDialog() {
+        final String proj = ws.getActiveProject();
+        if (proj == null || proj.isEmpty()) { toast("Erst ein Projekt wählen (🗂️ Projekte)"); return; }
+
+        List<String> cps = checkpoints().listCheckpoints(proj);
+        final AlertDialog[] historyHolder = new AlertDialog[1];   // Long-Click-Handler brauchen die Dialog-Ref
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        lay.setPadding(pad, pad, pad, pad);
+
+        TextView hint = new TextView(this);
+        hint.setText("Long-Press auf eine Version = Wiederherstellen / Vergleichen / Löschen.");
+        hint.setTextSize(12);
+        lay.addView(hint);
+
+        if (cps.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("  (noch keine Checkpoints – unten einen Snapshot erstellen)");
+            empty.setTextSize(12);
+            empty.setPadding(0, pad / 2, 0, 0);
+            lay.addView(empty);
+        }
+        for (String cpId : cps) {
+            TextView tv = new TextView(this);
+            tv.setTextSize(16);
+            tv.setPadding(0, pad / 2, 0, pad / 2);
+            tv.setTextIsSelectable(false);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setText("🕘 " + cpId);
+            tv.setOnLongClickListener(v -> { showCheckpointOptions(historyHolder[0], proj, cpId); return true; });
+            lay.addView(tv);
+        }
+
+        Button snapBtn = new Button(this);
+        snapBtn.setText("📸 Neuen Snapshot jetzt");
+        snapBtn.setOnClickListener(v -> showSnapshotDialog(proj));
+        lay.addView(snapBtn);
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(lay);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("🕘 Versionen – " + proj)
+                .setView(sc)
+                .setNegativeButton("Schließen", null)
+                .create();
+        historyHolder[0] = dlg;
+        dlg.show();
+    }
+
+    /** Long-Press-Optionen für einen Checkpoint: Wiederherstellen / Vergleichen / Löschen. */
+    private void showCheckpointOptions(final AlertDialog historyDlg, final String proj, final String id) {
+        new AlertDialog.Builder(this)
+                .setTitle("🕘 " + id)
+                .setItems(new String[]{"⏪ Wiederherstellen", "🔍 Vergleichen mit aktuell", "🗑️ Löschen"},
+                        (d, which) -> {
+                            if (which == 0) confirmRestore(historyDlg, proj, id);
+                            else if (which == 1) showDiffDialog(proj, id);
+                            else confirmDeleteCheckpoint(historyDlg, proj, id);
+                        })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Restore mit Warnung: ALLE aktuellen Dateien werden ersetzt. Danach rebuild + Stats-Toast. */
+    private void confirmRestore(final AlertDialog historyDlg, final String proj, final String id) {
+        new AlertDialog.Builder(this)
+                .setTitle("⏪ Checkpoint wiederherstellen")
+                .setMessage("ALLE aktuellen Dateien von \"" + proj + "\" werden ersetzt durch den Stand von \""
+                        + id + "\". Danach ist der aktuelle Zustand nicht mehr abrufbar. Fortfahren?")
+                .setPositiveButton("Wiederherstellen", (d, w) -> {
+                    try {
+                        CheckpointManager.Stats s = checkpoints().restore(proj, id, ws.getRoot());
+                        expandedDirs.clear();   // alte Ordner-Objekte können nach dem Restore weg sein
+                        rebuild();
+                        toast("✅ Wiederhergestellt: " + s.summary());
+                    } catch (Exception e) {
+                        toast("❌ Wiederherstellen fehlgeschlagen: " + e.getMessage());
+                    }
+                    if (historyDlg != null && historyDlg.isShowing()) historyDlg.dismiss();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void confirmDeleteCheckpoint(final AlertDialog historyDlg, final String proj, final String id) {
+        new AlertDialog.Builder(this)
+                .setTitle("🗑️ Checkpoint löschen")
+                .setMessage("Checkpoint \"" + id + "\" endgültig löschen?")
+                .setPositiveButton("Löschen", (d, w) -> {
+                    try {
+                        checkpoints().deleteCheckpoint(proj, id);
+                        toast("🗑️ Checkpoint gelöscht: " + id);
+                    } catch (Exception e) {
+                        toast("❌ Löschen fehlgeschlagen: " + e.getMessage());
+                    }
+                    if (historyDlg != null && historyDlg.isShowing()) {
+                        historyDlg.dismiss();
+                        showCheckpointsDialog();   // Liste frisch aufbauen
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Snapshot-Dialog: ID abfragen (Default "cp-<Zeitstempel>"), dann snapshot(). */
+    private void showSnapshotDialog(final String proj) {
+        String suggest = "cp-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        EditText input = new EditText(this);
+        input.setText(suggest);
+        input.setSelection(suggest.length());
+        input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        new AlertDialog.Builder(this)
+                .setTitle("📸 Neuen Snapshot erstellen")
+                .setMessage("Es wird der GESAMTE aktuelle Stand von \"" + proj + "\" gesichert.\nCheckpoint-ID:")
+                .setView(input)
+                .setPositiveButton("Snapshot erstellen", (d, w) -> {
+                    String id = input.getText().toString().trim();
+                    if (!CheckpointManager.isValidId(id)) {
+                        toast("❌ Ungültige ID (erlaubt: A-Z a-z 0-9 _ -, max. 64 Zeichen)");
+                        return;
+                    }
+                    try {
+                        CheckpointManager.Stats s = checkpoints().snapshot(proj, id, ws.getRoot());
+                        toast("📸 Snapshot \"" + id + "\": " + s.summary());
+                    } catch (Exception e) {
+                        toast("❌ Snapshot fehlgeschlagen: " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Zeigt den kompaken Vergleich Checkpoint ↔ aktueller Stand als Textliste. */
+    private void showDiffDialog(String proj, String id) {
+        String diff = buildCheckpointDiff(proj, id);
+        TextView tv = new TextView(this);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextSize(12);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(16), dp(12), dp(16), dp(12));
+        tv.setText(diff);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("🔍 " + id + " ↔ aktuell")
+                .setView(sc)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    /** Größen-Cap für Byte-Vergleich: darunter echter Byte-Compare, darüber nur Existenz+Größe. */
+    private static final long DIFF_INLINE_BYTES = 512 * 1024;
+
+    /**
+     * Kompakter Vergleich Checkpoint ↔ aktueller Projekt-Stand: relPath-Sets beider Bäume
+     * vergleichen (Checkpoint-Ordner walken + ws.getRoot() walken), identische Dateien per
+     * Byte-Vergleich erkennen (nur kleine Dateien <512 KB; große zählen bei gleicher Größe
+     * als unverändert). Ausgabe: "Geändert (n): …" / "Entfernt (n): …" / "Neu (n): …",
+     * max. 20 Namen je Kategorie.
+     */
+    private String buildCheckpointDiff(String project, String id) {
+        File cpDir = new File(new File(new File(ws.getWorkspaceRoot(), CheckpointManager.CHECKPOINTS_DIR), project), id);
+        if (!cpDir.isDirectory()) return "Checkpoint nicht gefunden: " + project + "/" + id;
+
+        Map<String, File> oldFiles = new TreeMap<>();
+        collectRelFiles(cpDir, "", oldFiles, new int[]{CheckpointManager.MAX_FILES}, 0);
+        Map<String, File> newFiles = new TreeMap<>();
+        collectRelFiles(ws.getRoot(), "", newFiles, new int[]{CheckpointManager.MAX_FILES}, 0);
+
+        List<String> changed = new ArrayList<>(), removed = new ArrayList<>();
+        for (Map.Entry<String, File> e : oldFiles.entrySet()) {
+            File now = newFiles.get(e.getKey());
+            if (now == null) removed.add(e.getKey());
+            else if (!fileContentEquals(e.getValue(), now)) changed.add(e.getKey());
+        }
+        List<String> added = new ArrayList<>();
+        for (String rel : newFiles.keySet())
+            if (!oldFiles.containsKey(rel)) added.add(rel);
+
+        if (changed.isEmpty() && removed.isEmpty() && added.isEmpty())
+            return "✅ Keine Unterschiede – Checkpoint und aktueller Stand sind identisch.";
+
+        StringBuilder sb = new StringBuilder("Vergleich: \"")
+                .append(id).append("\" ↔ aktueller Stand von \"").append(project).append("\"\n\n");
+        appendDiffSection(sb, "Geändert", changed);
+        appendDiffSection(sb, "Entfernt", removed);
+        appendDiffSection(sb, "Neu", added);
+        return sb.toString();
+    }
+
+    /** Eine Kategorie an die Diff-Liste anhängen (max. 20 Namen, Rest als "… und n weitere"). */
+    private static void appendDiffSection(StringBuilder sb, String label, List<String> names) {
+        if (names.isEmpty()) return;
+        sb.append(label).append(" (").append(names.size()).append("): ");
+        int shown = Math.min(20, names.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(names.get(i));
+        }
+        if (names.size() > shown)
+            sb.append("\n   … und ").append(names.size() - shown).append(" weitere");
+        sb.append("\n");
+    }
+
+    /**
+     * Walk: alle Dateien unter dir als relPath → File sammeln (budget[0] = Eintrage-Cap,
+     * Symlinks überspringen, Tiefe gegen Zyklen begrenzt).
+     */
+    private static void collectRelFiles(File dir, String prefix, Map<String, File> out, int[] budget, int depth) {
+        if (depth > CheckpointManager.MAX_DEPTH || budget[0] <= 0) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File c : children) {
+            if (budget[0] <= 0) return;
+            budget[0]--;
+            if (Files.isSymbolicLink(c.toPath())) continue;
+            String rel = prefix.isEmpty() ? c.getName() : prefix + "/" + c.getName();
+            if (c.isDirectory()) collectRelFiles(c, rel, out, budget, depth + 1);
+            else if (c.isFile()) out.put(rel, c);
+        }
+    }
+
+    /** Byte-Vergleich kleiner Dateien; große (>512 KB) und unlesbare gelten bei gleicher Größe als gleich. */
+    private static boolean fileContentEquals(File a, File b) {
+        if (a.length() != b.length()) return false;
+        if (a.length() > DIFF_INLINE_BYTES) return true;   // große Dateien: nur Existenz+Größe vergleichen
+        try {
+            return Arrays.equals(Files.readAllBytes(a.toPath()), Files.readAllBytes(b.toPath()));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Wie viele Checkpoints des aktiven Projekts diese Datei (relPath) enthalten. */
+    private int checkpointCountFor(File f) {
+        String proj = ws.getActiveProject();
+        if (proj == null || proj.isEmpty()) return 0;
+        String rel = ws.relPath(f);
+        int n = 0;
+        try {
+            File projCpRoot = new File(new File(ws.getWorkspaceRoot(), CheckpointManager.CHECKPOINTS_DIR), proj);
+            for (String cpId : checkpoints().listCheckpoints(proj))
+                if (new File(projCpRoot, cpId + "/" + rel).isFile()) n++;
+        } catch (Exception ignore) { }   // Feature 3 ist best-effort
+        return n;
+    }
+
+    // =====================================================================================
     // Baum-Liste: flache Entry-Liste, Dirs toggeln ihre Kinder
     // =====================================================================================
 
@@ -464,6 +731,9 @@ public class FileExplorerActivity extends AppCompatActivity {
         try { content = ws.readFile(f); }
         catch (IOException e) { toast("❌ Lesen fehlgeschlagen: " + e.getMessage()); return; }
         final String original = content;
+        // Feature 3: Hinweis, in wie vielen Checkpoints diese Datei bereits vorkommt (best-effort)
+        int cpCount = checkpointCountFor(f);
+        if (cpCount > 0) toast("🕘 Datei ist in " + cpCount + (cpCount == 1 ? " Checkpoint" : " Checkpoints"));
         String lang = langOf(f.getName());
 
         LinearLayout lay = new LinearLayout(this);

@@ -92,4 +92,55 @@ public class BudgetManagerTest {
         assertEquals(0, new BudgetManager(null).count("Z.ai"));
         assertEquals(0, new BudgetManager("").count("Z.ai"));
     }
+
+    @Test
+    public void totalCountSumsAllProviders() {
+        BudgetManager bm = new BudgetManager("{}");
+        assertEquals(0, bm.totalCount());
+        bm.record("Z.ai");
+        bm.record("Z.ai");
+        bm.record("Pollinations");
+        bm.record("Groq");
+        assertEquals(4, bm.totalCount());
+    }
+
+    @Test
+    public void topProvidersSortedAndCapped() {
+        BudgetManager bm = new BudgetManager("{}");
+        bm.record("Pollinations");
+        bm.record("Pollinations");
+        bm.record("Pollinations");
+        bm.record("Groq");
+        bm.record("Groq");
+        bm.record("Z.ai");
+
+        java.util.List<String[]> top = bm.topProviders(2);
+        assertEquals(2, top.size());
+        // sortiert nach Count absteigend
+        assertEquals("Pollinations", top.get(0)[0]);
+        assertEquals("3", top.get(0)[1]);
+        assertEquals("Groq", top.get(1)[0]);
+        assertEquals("2", top.get(1)[1]);
+
+        // Cap größer als Anzahl Provider → alle, kleinster zuletzt
+        java.util.List<String[]> all = bm.topProviders(10);
+        assertEquals(3, all.size());
+        assertEquals("Z.ai", all.get(2)[0]);
+
+        // leerer State / n <= 0
+        assertTrue(new BudgetManager("{}").topProviders(5).isEmpty());
+        assertTrue(bm.topProviders(0).isEmpty());
+    }
+
+    @Test
+    public void topProvidersRoundTripCompat() {
+        // State-Format durch die Erweiterung unverändert (Round-Trip)
+        BudgetManager bm = new BudgetManager("{}");
+        bm.record("Z.ai");
+        String json = bm.toJson();
+        BudgetManager reloaded = new BudgetManager(json);
+        assertEquals(1, reloaded.count("Z.ai"));
+        assertEquals(1, reloaded.totalCount());
+        assertEquals(1, reloaded.topProviders(5).size());
+    }
 }

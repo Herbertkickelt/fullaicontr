@@ -7,4 +7,5 @@
     <color name="bubble_bot_text">#E6E6E6</color>
     <color name="bubble_system_bg">#23272E</color>
     <color name="bubble_system_text">#A9B4C0</color>
+    <color name="input_bar_bg">#1E2124</color>
 </resources>

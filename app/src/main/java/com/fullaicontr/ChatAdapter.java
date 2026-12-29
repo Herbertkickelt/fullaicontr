@@ -167,6 +167,18 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (p >= 0) notifyItemChanged(p);
     }
 
+    /** Adapter-Position in der SICHTBAREN Liste für einen Items-Index – Grundlage für
+     *  scrollToPosition bei der Verlauf-Suche. Bei gefilterter Ansicht (VIEW_TEXT/VIEW_AGENT/…)
+     *  liefert ein ausgeblendeter Item -1, sonst den exakten sichtbaren Index. */
+    public int visibleIndexOf(int itemIdx) {
+        return visible.indexOf(Integer.valueOf(itemIdx));
+    }
+
+    /** Kopie aller Items (ungefiltert) – Grundlage für Verlauf-Suche und Markdown-Export. */
+    public java.util.List<DisplayMessage> snapshotItems() {
+        return new ArrayList<>(items);
+    }
+
     public DisplayMessage last() {
         return items.isEmpty() ? null : items.get(items.size() - 1);
     }

@@ -173,6 +173,24 @@ public class Prefs {
     public String getRoleModelReviewer() { return sp.getString("role_model_reviewer", ""); }
     public void setRoleModelReviewer(String v) { sp.edit().putString("role_model_reviewer", v == null ? "" : v).apply(); }
 
+    // ---- Eigene Rollen-Prompts für Subagenten (Feature: editierbare Rollen-Prompts) ----
+    /** Eigener Rollen-Prompt (leer = eingebauter Prompt aus SubagentManager.rolePrompt). */
+    public String getRolePromptPlanner() { return sp.getString("role_prompt_planner", ""); }
+    public void setRolePromptPlanner(String v) { sp.edit().putString("role_prompt_planner", v == null ? "" : v).apply(); }
+
+    public String getRolePromptExplorer() { return sp.getString("role_prompt_explorer", ""); }
+    public void setRolePromptExplorer(String v) { sp.edit().putString("role_prompt_explorer", v == null ? "" : v).apply(); }
+
+    public String getRolePromptCoder() { return sp.getString("role_prompt_coder", ""); }
+    public void setRolePromptCoder(String v) { sp.edit().putString("role_prompt_coder", v == null ? "" : v).apply(); }
+
+    public String getRolePromptReviewer() { return sp.getString("role_prompt_reviewer", ""); }
+    public void setRolePromptReviewer(String v) { sp.edit().putString("role_prompt_reviewer", v == null ? "" : v).apply(); }
+
+    /** Reviewer-Gate: nach dem Haupt-Loop einen Reviewer-Run ausführen und nur bei "FREIGABE" akzeptieren (default false). */
+    public boolean isReviewerGate() { return sp.getBoolean("reviewer_gate", false); }
+    public void setReviewerGate(boolean v) { sp.edit().putBoolean("reviewer_gate", v).apply(); }
+
     // ---- Modell-Filter (An/Aus pro Kategorie, AND-Logik; alle aus = alle Modelle anzeigen) ----
     public boolean getModelFilterPaid() { return sp.getBoolean("model_filter_paid", false); }
     public void setModelFilterPaid(boolean v) { sp.edit().putBoolean("model_filter_paid", v).apply(); }

@@ -68,6 +68,35 @@ public class BudgetManager {
         return counts.optInt(provider, 0);
     }
 
+    /** Summe aller Counts über alle Provider heute. */
+    public int totalCount() {
+        int total = 0;
+        Iterator<String> it = counts.keys();
+        while (it.hasNext()) total += counts.optInt(it.next(), 0);
+        return total;
+    }
+
+    /**
+     * Top-Provider nach Request-Anzahl absteigend (bei Gleichstand Name aufsteigend),
+     * max. {@code n} Einträge. Jeder Eintrag ist {@code [name, countAlsString]}.
+     * State-Format bleibt unberührt (Round-Trip-Kompatibilität).
+     */
+    public java.util.List<String[]> topProviders(int n) {
+        java.util.List<String[]> all = new java.util.ArrayList<>();
+        Iterator<String> it = counts.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            all.add(new String[]{k, String.valueOf(counts.optInt(k, 0))});
+        }
+        java.util.Collections.sort(all, (a, b) -> {
+            int ca = Integer.parseInt(a[1]), cb = Integer.parseInt(b[1]);
+            if (ca != cb) return Integer.compare(cb, ca);
+            return a[0].compareTo(b[0]);
+        });
+        if (n < 0) n = 0;
+        return all.subList(0, Math.min(n, all.size()));
+    }
+
     /**
      * Limit-Prüfung vor dem nächsten Request.
      * @param maxPerProviderPerDay max. Requests pro Provider/Tag; {@code <= 0} = unbegrenzt

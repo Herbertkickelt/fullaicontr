@@ -84,6 +84,96 @@ public class SubagentManagerTest {
         assertFalse(SubagentManager.rolePrompt(null).isEmpty());
     }
 
+    // ---------- Rollen-Prompt-Override (Feature: editierbare Rollen-Prompts) ----------
+
+    @Test
+    public void resolveRolePromptCustomWins() {
+        assertEquals("mein prompt", SubagentManager.resolveRolePrompt("coder", "mein prompt"));
+        assertEquals("Planer-Regeln",
+                SubagentManager.resolveRolePrompt("planner", "Planer-Regeln"));
+    }
+
+    @Test
+    public void resolveRolePromptEmptyOrNullFallsBackToBuiltin() {
+        // Leer (oder null) = kein Override → eingebauter Prompt mit bekanntem Stichwort
+        String builtin = SubagentManager.resolveRolePrompt("coder", "");
+        assertEquals(SubagentManager.rolePrompt("coder"), builtin);
+        assertTrue(builtin, builtin.contains("write_file"));
+        assertEquals(SubagentManager.rolePrompt("explorer"), SubagentManager.resolveRolePrompt("explorer", null));
+        // Whitespace-only gilt ebenfalls als "nicht gesetzt"
+        assertEquals(SubagentManager.rolePrompt("reviewer"), SubagentManager.resolveRolePrompt("reviewer", "   "));
+        // Unbekannte Rolle: kein Crash, generischer Prompt
+        assertFalse(SubagentManager.resolveRolePrompt(null, "").isEmpty());
+        assertFalse(SubagentManager.resolveRolePrompt("chef", "").isEmpty());
+    }
+
+    @Test
+    public void builtinRolePromptsAllNonEmpty() {
+        for (String role : new String[]{"planner", "explorer", "coder", "reviewer"}) {
+            String p = SubagentManager.rolePrompt(role);
+            assertTrue(role, p != null && !p.trim().isEmpty());
+            assertEquals("Leerer Override muss den eingebauten Prompt liefern", p,
+                    SubagentManager.resolveRolePrompt(role, ""));
+        }
+    }
+
+    // ---------- Reviewer-Gate (Feature: runReview) ----------
+
+    @Test
+    public void runReviewFreesWhenFreigabe() {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("FREIGABE – alles ok"));
+        ToolResult r = SubagentManager.runReview("Schreibe Main.java", engine, null, new AgentConfig(), null, ws);
+        assertTrue(r.output, r.success);
+        assertTrue(r.output, r.output.contains("FREIGABE"));
+        assertEquals(1, engine.calls);
+        assertEquals(0, SubagentManager.DEPTH.get().intValue());   // sauber zurückgesetzt
+    }
+
+    @Test
+    public void runReviewFailsWhenAblehnung() {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("PROBLEM: NPE möglich\nABLEHNUNG: Bug in Main.java"));
+        ToolResult r = SubagentManager.runReview("Schreibe Main.java", engine, null, new AgentConfig(), null, ws);
+        assertFalse(r.output, r.success);
+        assertTrue(r.output, r.output.contains("Review abgelehnt"));
+        assertTrue("Grund muss durchgereicht werden", r.output.contains("Bug in Main.java"));
+    }
+
+    /** Fail-closed: ohne explizites FREIGABE (z. B. nur Anmerkungen) bleibt das Gate zu. */
+    @Test
+    public void runReviewFailsClosedWithoutExplicitFreigabe() {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("Sieht gut aus, kleine Anmerkung zum Namensstil."));
+        ToolResult r = SubagentManager.runReview("Refactor", engine, null, new AgentConfig(), null, ws);
+        assertFalse(r.output, r.success);
+        assertTrue(r.output, r.output.contains("Review abgelehnt"));
+    }
+
+    @Test
+    public void runReviewUsesReviewerRolePromptAndSummary() throws Exception {
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("FREIGABE"));
+        ToolResult r = SubagentManager.runReview("Änderung an Prefs.java", engine, null, new AgentConfig(), null, ws);
+        assertTrue(r.output, r.success);
+        JSONArray msgs = engine.lastMessages;
+        assertEquals("system", msgs.getJSONObject(0).optString("role"));
+        assertTrue("reviewer-Loop muss den Review-Rollen-Prompt tragen",
+                msgs.getJSONObject(0).optString("content").contains("Review-Subagent"));
+        String user = msgs.getJSONObject(1).optString("content");
+        assertTrue(user, user.contains("Prüfe die letzte Änderung/Aufgabe"));
+        assertTrue(user, user.contains("Änderung an Prefs.java"));
+        assertTrue(user, user.contains("FREIGABE"));   // Antwortformat-Instruktion
+    }
+
+    @Test
+    public void runReviewTruncatesLongSummaryTo2000Chars() throws Exception {
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 3000; i++) big.append('x');
+        FakeEngine engine = new FakeEngine("openai", () -> openAiText("FREIGABE"));
+        ToolResult r = SubagentManager.runReview(big.toString(), engine, null, new AgentConfig(), null, ws);
+        assertTrue(r.output, r.success);
+        String user = engine.lastMessages.getJSONObject(1).optString("content");
+        assertTrue("Summary muss auf 2000 Zeichen gekürzt sein", user.contains("(gekürzt)"));
+        assertTrue(user, user.length() < 3000);
+    }
+
     // ---------- Verschachtelungs-Limit ----------
 
     @Test
