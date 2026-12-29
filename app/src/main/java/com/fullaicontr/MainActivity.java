@@ -957,31 +957,93 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showProviderPicker() {
-        final List<String> names = ApiClient.getAllProviderNames(prefs);
-        List<String> labels = new ArrayList<>();
-        final List<String> ordered = new ArrayList<>();
-        // Reihenfolge: ohne Key nutzbar, dann mit Key, dann ohne Key
-        for (int pass = 0; pass < 3; pass++) {
-            for (String p : names) {
-                boolean needs = ApiClient.needsKey(p, prefs);
-                boolean has = !ApiClient.keyFor(p, prefs).isEmpty();
-                int bucket = !needs ? 0 : (has ? 1 : 2);
-                if (bucket != pass) continue;
-                ProviderInfo b = ApiClient.getBuiltin(p);
-                String status = !needs ? "✅ ohne Key" : (has ? "🔑 Key vorhanden" : "⚠️ kein Key");
-                String free = b != null && b.freeInfo != null && !b.freeInfo.isEmpty() ? "\n     ↳ " + b.freeInfo : "";
-                labels.add((!needs ? "🆓 " : has ? "🔑 " : "▪️ ") + p + "  · " + status + free);
-                ordered.add(p);
+        // Nutzeranforderung: ALLE Provider auf einer Seite, je Provider ein Key-Feld
+        // + Button der die API-/Key-Seite im Browser öffnet.
+        final List<String> providers = ApiClient.getAllProviderNames(prefs);
+        java.util.Collections.sort(providers, String.CASE_INSENSITIVE_ORDER);
+        final java.util.Map<String, android.widget.EditText> keyFields = new java.util.LinkedHashMap<>();
+
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(10);
+        lay.setPadding(pad, pad, pad, pad);
+
+        lay.addView(label("Alle Provider: Key eintragen, unten Speichern. 🌐 = API-/Key-Seite öffnen. Name antippen = Details (URL/Modell/Test)."));
+
+        for (String prov : providers) {
+            ProviderInfo info = ApiClient.getProviderInfo(prov, prefs);
+            boolean needs = ApiClient.needsKey(prov, prefs);
+            String key = ApiClient.keyFor(prov, prefs);
+
+            // Kopfzeile: Status + Name (+ Gratis-Hinweis)
+            String status = !needs ? "🆓 ohne Key" : (!key.isEmpty() ? "🔑 Key gesetzt" : "⚠️ kein Key");
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            TextView nameView = new TextView(this);
+            nameView.setText((!needs ? "🟢 " : (!key.isEmpty() ? "🟡 " : "⚪ ")) + prov + "  · " + status);
+            nameView.setTextSize(14);
+            android.widget.LinearLayout.LayoutParams hlp = new android.widget.LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            nameView.setLayoutParams(hlp);
+            nameView.setClickable(true);
+            nameView.setOnClickListener(v -> showProviderDialog(prov));   // Details (URL/Modell/Test)
+            head.addView(nameView);
+            lay.addView(head);
+            if (info != null && info.freeInfo != null && !info.freeInfo.isEmpty()) {
+                TextView fi = label("    ↳ " + info.freeInfo);
+                fi.setTextSize(11);
+                lay.addView(fi);
             }
+
+            // Zeile: Key-Feld + Browser-Button
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            android.widget.EditText keyInput = new android.widget.EditText(this);
+            keyInput.setHint(needs ? "API-Key" : "(optional)");
+            keyInput.setText(key);
+            keyInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            keyInput.setTextSize(13);
+            android.widget.LinearLayout.LayoutParams klp = new android.widget.LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            klp.setMargins(0, dp(2), dp(6), dp(2));
+            keyInput.setLayoutParams(klp);
+            row.addView(keyInput);
+            keyFields.put(prov, keyInput);
+
+            android.widget.Button webBtn = new android.widget.Button(this);
+            webBtn.setText("🌐");
+            webBtn.setTextSize(12);
+            webBtn.setPadding(dp(8), dp(2), dp(8), dp(2));
+            webBtn.setOnClickListener(v -> {
+                // API-/Key-Seite des Providers: keyUrl vorziehen, sonst API-Basis
+                String url = (info != null && info.keyUrl != null && !info.keyUrl.isEmpty()) ? info.keyUrl : null;
+                if (url == null && info != null && info.baseUrl != null && !info.baseUrl.isEmpty()) url = info.baseUrl;
+                if (url == null || url.isEmpty()) { Toast.makeText(this, "Keine URL hinterlegt", Toast.LENGTH_SHORT).show(); return; }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+                catch (Exception ex) { Toast.makeText(this, "Fehler: " + ex.getMessage(), Toast.LENGTH_SHORT).show(); }
+            });
+            row.addView(webBtn);
+            lay.addView(row);
         }
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(lay);
         new AlertDialog.Builder(this)
-                .setTitle("🔑 Provider – Tippen zum Bearbeiten")
-                .setItems(labels.toArray(new String[0]), (d, which) -> showProviderDialog(ordered.get(which)))
-                .setNegativeButton("Schließen", null)
+                .setTitle("Provider & API-Keys (" + providers.size() + ")")
+                .setView(sc)
+                .setPositiveButton("Alle speichern", (d, w) -> {
+                    int saved = 0;
+                    for (java.util.Map.Entry<String, android.widget.EditText> e : keyFields.entrySet()) {
+                        prefs.setApiKey(e.getKey(), e.getValue().getText().toString().trim());
+                        saved++;
+                    }
+                    Toast.makeText(this, "✅ " + saved + " Provider-Keys gespeichert", Toast.LENGTH_SHORT).show();
+                    refreshModels(currentFilter());
+                })
+                .setNeutralButton("Abbrechen", null)
                 .show();
     }
 
-    /** Key / URL / Modell eines Providers. URL+Modell leer = Standard (bzw. Katalog-Eintrag) gilt. */
     private void showProviderDialog(String prov) {
         ProviderInfo b = ApiClient.getBuiltin(prov);
         boolean needs = ApiClient.needsKey(prov, prefs);
