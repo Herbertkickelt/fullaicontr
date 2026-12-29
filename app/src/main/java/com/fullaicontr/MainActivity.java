@@ -1080,14 +1080,48 @@ public class MainActivity extends AppCompatActivity {
             lay.addView(nokey);
         }
 
+        // URL automatisch vorbelegt (Nutzeranforderung: nur der Key muss eingetragen werden)
+        String defaultEndpoint = b != null && b.baseUrl != null && !b.baseUrl.isEmpty()
+                ? ApiClient.normalizeUrl(b.baseUrl, b.type) : "";
+        String urlOverride = prefs.getProviderUrl(prov);
         final EditText urlInput = new EditText(this);
-        urlInput.setHint("URL (leer = Standard)");
-        urlInput.setText(prefs.getProviderUrl(prov));
+        urlInput.setHint("URL (leer = automatisch)");
+        urlInput.setText(urlOverride != null && !urlOverride.isEmpty() ? urlOverride : defaultEndpoint);
+        urlInput.setTextSize(12);
         lay.addView(urlInput);
-        final EditText modelInput = new EditText(this);
-        modelInput.setHint("Modell (leer = Standard / Katalog)");
-        modelInput.setText(prefs.getProviderModel(prov));
-        lay.addView(modelInput);
+        lay.addView(label("↳ URL ist automatisch ermittelt — normalerweise nichts ändern."));
+
+        // Modell: ALLE Katalog-Modelle des Providers als Dropdown (Nutzeranforderung: auswählbar statt Freitext)
+        List<ModelCatalog.ModelEntry> provModels = new ArrayList<>();
+        for (ModelCatalog.ModelEntry e : ModelCatalog.getAll())
+            if (e.provider.equals(prov)) provModels.add(e);
+        String modelOverride = prefs.getProviderModel(prov);
+        String autoModel = b != null && b.model != null && !b.model.isEmpty() ? b.model
+                : (!provModels.isEmpty() ? provModels.get(0).modelId : "");
+        final Spinner modelSpinnerDlg = new Spinner(this);
+        final EditText modelInput;
+        if (!provModels.isEmpty()) {
+            List<String> mLabels = new ArrayList<>();
+            List<String> mIds = new ArrayList<>();
+            mLabels.add("Automatisch (Standard: " + (autoModel.isEmpty() ? "Katalog" : autoModel) + ")");
+            mIds.add("");
+            for (ModelCatalog.ModelEntry e : provModels) { mLabels.add(e.name); mIds.add(e.modelId); }
+            modelSpinnerDlg.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, mLabels));
+            int sel = 0;
+            String target = modelOverride != null && !modelOverride.isEmpty() ? modelOverride : autoModel;
+            for (int i2 = 0; i2 < mIds.size(); i2++) if (mIds.get(i2).equals(target)) { sel = i2; break; }
+            modelSpinnerDlg.setSelection(sel);
+            lay.addView(modelSpinnerDlg);
+            final List<String> fIds = mIds;
+            modelInput = new EditText(this); modelInput.setVisibility(View.GONE);   // nicht genutzt, Kompatibilität
+            lay.addView(modelInput);
+        } else {
+            // Custom-Provider ohne Katalog-Modelle: Freitext wie bisher
+            modelInput = new EditText(this);
+            modelInput.setHint("Modell (Freitext)");
+            modelInput.setText(modelOverride);
+            lay.addView(modelInput);
+        }
 
         String keyUrl = b == null ? "" : b.keyUrl;
         if (keyUrl != null && !keyUrl.isEmpty()) {
@@ -1120,7 +1154,19 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton("Speichern", (d, w) -> {
                     if (keyField != null) prefs.setApiKey(prov, keyField.getText().toString().trim());
                     prefs.setProviderUrl(prov, urlInput.getText().toString().trim());
-                    prefs.setProviderModel(prov, modelInput.getText().toString().trim());
+                    if (modelSpinnerDlg != null && modelSpinnerDlg.getVisibility() == View.VISIBLE
+                            && modelSpinnerDlg.getAdapter() != null) {
+                        // Dropdown: modelId aus Auswahl übernehmen ("" = automatisch/Standard)
+                        String chosen = (String) modelSpinnerDlg.getAdapter().getItem(modelSpinnerDlg.getSelectedItemPosition() < 0 ? 0 : modelSpinnerDlg.getSelectedItemPosition());
+                        // label -> modelId zurückschließen (Position reicht: gleiche Reihenfolge beim Aufbau)
+                        int pos = modelSpinnerDlg.getSelectedItemPosition();
+                        List<ModelCatalog.ModelEntry> pm = new ArrayList<>();
+                        for (ModelCatalog.ModelEntry e2 : ModelCatalog.getAll()) if (e2.provider.equals(prov)) pm.add(e2);
+                        String modelId = (pos <= 0 || pm.isEmpty()) ? "" : pm.get(Math.min(pos - 1, pm.size() - 1)).modelId;
+                        prefs.setProviderModel(prov, modelId);
+                    } else {
+                        prefs.setProviderModel(prov, modelInput.getText().toString().trim());
+                    }
                     Toast.makeText(this, "✅ " + prov + " gespeichert", Toast.LENGTH_SHORT).show();
                     if (currentEntry != null && currentEntry.provider.equals(prov)) applyModel(currentEntry);
                 })
