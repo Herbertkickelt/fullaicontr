@@ -36,6 +36,9 @@ public class ApiClient {
     public static void setProxy(Proxy proxy) { currentProxy = proxy; rebuildClient(); }
     public static void disableProxy() { currentProxy = null; rebuildClient(); }
 
+    /** Läuft der lokale llama.cpp-Server? (für Route-Skip im Runner) */
+    public static boolean isLocalLlmUp() { return isPortOpen("127.0.0.1", 8080, 400); }
+
     // ===================== Automatischer IP-Wechsel (IpRotator) =====================
     // Sinnvoll bei keyless/IP-limitierten Providern: anonymes HF-Space (ZeroGPU-Kontingent pro IP),
     // Pollinations-Rate-Limit (429), allgemeine Quota-Meldungen. Key-Provider haben Account-Limits

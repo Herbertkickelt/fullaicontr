@@ -1801,6 +1801,8 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 0; i < cands.size(); i++) {
                     ModelCatalog.ModelEntry c = cands.get(i);
                     if (AgentLoop.CANCELLED || gen != currentRequestGen) return;   // Stop wurde bereits im UI bedient
+                    // LocalLLM nur anlaufen lassen, wenn der llama.cpp-Server auch läuft
+                    if ("LocalLLM".equals(c.provider) && !ApiClient.isLocalLlmUp()) { failLog += "LocalLLM: Server aus · "; continue; }
                     // 💰 Billig-Modus + Budget-Limit pro Provider/Tag
                     if (prefs.isBudgetFreeOnly() && !c.free) continue;
                     if (!budget.allows(c.provider, prefs.getBudgetMaxPerProvider())) {
@@ -1837,11 +1839,19 @@ public class MainActivity extends AppCompatActivity {
                         failLog += c.provider + ": " + cut60(err) + " · ";
                         // Quota/429 auch im Fehlerfall -> IP wechseln, bevor der nächste Kandidat kommt
                         if (IpRotator.isQuotaSignal(err)) ApiClient.rotateIp(prefs);
+                        // Grund sichtbar (auch Clean-View): Warum die Route sprang
+                        final String why = "⚠️ Route " + c.provider + ": " + cut60(err);
+                        runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(why); if (!prefs.isCleanView()) addSystemMessage(why); } });
                         continue;
                     }
                     if (IpRotator.isQuotaSignal(r)) {
                         failLog += c.provider + ": limitiert · ";
                         String d = ApiClient.rotateIp(prefs);
+                        // 🔍 Token-Diagnose: Wurde der hinterlegte Key gesendet? (HF FREE-Token hat trotzdem kleines ZeroGPU-Kontingent)
+                        boolean hasTok = !ApiClient.keyFor(c.provider, prefs).isEmpty();
+                        final String whyQ = "🚦 " + c.provider + " limitiert" + (hasTok ? " (MIT Token — Free-Token hat trotzdem kleines Kontingent; Pro-Token nötig)" : " (OHNE Token — Token hinterlegen!)")
+                                + " → nächste Route" + (d != null ? " · IP: " + d : "");
+                        runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(whyQ); if (!prefs.isCleanView()) addSystemMessage(whyQ); } });
                         // Cooldown-Route: Server nennt Wartezeit (z.B. Pollinations "wait 41 seconds",
                         // "every 45 seconds") -> kurz pausieren und GLEICHE Route erneut (∞ ohne Wechsel)
                         int waitS = IpRotator.waitSeconds(r);
