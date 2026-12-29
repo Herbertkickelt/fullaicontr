@@ -248,6 +248,10 @@ public class Prefs {
     public int getBudgetMaxPerProvider() { return sp.getInt("budget_max_per_provider", 0); }
     public void setBudgetMaxPerProvider(int v) { sp.edit().putInt("budget_max_per_provider", Math.max(0, v)).apply(); }
 
+    /** 🚫 Refusal-Bypass: bei Inhalts-Ablehnung automatisch zum nächsten ungefilterten Anbieter (default true). */
+    public boolean isRefusalBypass() { return sp.getBoolean("refusal_bypass", true); }
+    public void setRefusalBypass(boolean v) { sp.edit().putBoolean("refusal_bypass", v).apply(); }
+
     /** Starte immer mit einem getesteten Gratis-Anbieter (Pollinations zuerst) statt Nutzer-Wahl (default true). */
     public boolean isStartFreeTested() { return sp.getBoolean("start_free_tested", true); }
     public void setStartFreeTested(boolean v) { sp.edit().putBoolean("start_free_tested", v).apply(); }

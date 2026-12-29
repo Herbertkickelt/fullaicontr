@@ -108,6 +108,20 @@ public final class AgentRoutes {
      * fehlender Provider = 0). Bei Gleichstand gilt die Original-Reihenfolge
      * ({@link Collections#sort} ist stabil). Package-private statisch, JVM-testbar.
      */
+    /**
+     * Uncensored-Priorisierung: sortiert die Routen STABIL so, dass category "Uncensored"
+     * zuerst kommt (keine Inhalts-Ablehnungen), alle übrigen ihre Original-Reihenfolge
+     * behalten ({@link Collections#sort} ist stabil). Public static – der Haupt-Agent
+     * nutzt sie vor dem Routing. JVM-testbar.
+     */
+    public static List<ModelCatalog.ModelEntry> prioritizeUncensored(List<ModelCatalog.ModelEntry> routes) {
+        List<ModelCatalog.ModelEntry> out = new ArrayList<>(routes);
+        Collections.sort(out, (a, b) ->
+                Boolean.compare("Uncensored".equalsIgnoreCase(b.category),
+                                "Uncensored".equalsIgnoreCase(a.category)));
+        return out;
+    }
+
     static List<ModelCatalog.ModelEntry> reorderByQuality(List<ModelCatalog.ModelEntry> routes,
                                                           final Map<String, Integer> scores) {
         List<ModelCatalog.ModelEntry> out = new ArrayList<>(routes);

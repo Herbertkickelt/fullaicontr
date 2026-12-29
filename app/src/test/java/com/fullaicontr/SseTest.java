@@ -1,5 +1,7 @@
 package com.fullaicontr;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -75,5 +77,51 @@ public class SseTest {
     @Test
     public void trimmedPayloadAccepted() {
         assertEquals("Hi", ApiClient.sseDeltaContent("  {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}  "));
+    }
+
+    // =================================================================================
+    // Sink-Priorität (activeSink): TEXT_CHUNK (Chat) vor SUB_TEXT_CHUNK (Subagent) –
+    // readAgentSse braucht einen Response-Body (nicht JVM-testbar), daher wird die
+    // Sink-Auswahl als statische Methode getestet.
+    // =================================================================================
+
+    @Before
+    public void resetSinks() {
+        ApiClient.TEXT_CHUNK = null;
+        ApiClient.SUB_TEXT_CHUNK = null;
+    }
+
+    @After
+    public void clearSinks() {
+        ApiClient.TEXT_CHUNK = null;
+        ApiClient.SUB_TEXT_CHUNK = null;
+    }
+
+    @Test
+    public void activeSinkBothNull() {
+        assertNull(ApiClient.activeSink());
+    }
+
+    @Test
+    public void activeSinkOnlyTextChunk() {
+        java.util.function.Consumer<String> sink = s -> { };
+        ApiClient.TEXT_CHUNK = sink;
+        assertSame(sink, ApiClient.activeSink());
+    }
+
+    @Test
+    public void activeSinkOnlySubTextChunk() {
+        java.util.function.Consumer<String> sink = s -> { };
+        ApiClient.SUB_TEXT_CHUNK = sink;
+        assertSame(sink, ApiClient.activeSink());
+    }
+
+    @Test
+    public void activeSinkTextChunkWinsOverSub() {
+        java.util.function.Consumer<String> chat = s -> { };
+        java.util.function.Consumer<String> sub = s -> { };
+        ApiClient.TEXT_CHUNK = chat;
+        ApiClient.SUB_TEXT_CHUNK = sub;
+        assertSame(chat, ApiClient.activeSink());   // Priorität: Chat-Sink gewinnt
     }
 }

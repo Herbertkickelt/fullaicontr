@@ -150,4 +150,23 @@ public class AgentRoutesTest {
         assertEquals("Pollinations", c.get(1).provider);
         assertTrue(c.get(2).provider.equals("OpenRouter") || c.get(2).provider.equals("Groq"));
     }
+
+    // ---------- prioritizeUncensored (Uncensored-Routen zuerst) ----------
+
+    @Test public void prioritizeUncensoredSortsStable() {
+        // Beide Uncensored-Entries zuerst (HF_ANON vor PAID_NO_KEY = Original-Reihenfolge),
+        // danach alle übrigen in ursprünglicher Reihenfolge (stabil, nichts gefiltert)
+        List<ModelCatalog.ModelEntry> out = AgentRoutes.prioritizeUncensored(catalog());
+        assertEquals(Arrays.asList(HF_ANON, PAID_NO_KEY, USER_PICK, POLLINATIONS,
+                OPENROUTER_FREE, GROQ_FREE, IMAGE), out);
+        // Kategorien nicht verändert (nur umsortiert)
+        assertEquals("Uncensored", out.get(0).category);
+        assertEquals("Uncensored", out.get(1).category);
+    }
+
+    @Test public void prioritizeUncensoredWithoutUncensoredUnchanged() {
+        List<ModelCatalog.ModelEntry> routes = new ArrayList<>(
+                Arrays.asList(USER_PICK, POLLINATIONS, GROQ_FREE));
+        assertEquals(routes, AgentRoutes.prioritizeUncensored(routes));
+    }
 }

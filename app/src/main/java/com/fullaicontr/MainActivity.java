@@ -716,6 +716,10 @@ public class MainActivity extends AppCompatActivity {
         freeOnlyCheck.setText("Billig-Modus: nur keyless/Gratis-Routen");
         freeOnlyCheck.setChecked(prefs.isBudgetFreeOnly());
         c1.addView(freeOnlyCheck);
+        CheckBox refusalCheck = new CheckBox(this);
+        refusalCheck.setText("Refusals umgehen: bei Inhalts-Ablehnung automatisch zum nächsten ungefilterten Anbieter");
+        refusalCheck.setChecked(prefs.isRefusalBypass());
+        c1.addView(refusalCheck);
         CheckBox reviewGateCheck = new CheckBox(this);
         reviewGateCheck.setText("Reviewer-Gate: finale Antwort muss von der reviewer-Rolle freigegeben werden");
         reviewGateCheck.setChecked(prefs.isReviewerGate());
@@ -881,6 +885,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setCleanView(cleanViewCheck.isChecked());
                     try { prefs.setBudgetMaxPerProvider(Integer.parseInt(budgetMaxInput.getText().toString().trim())); } catch (Exception ignored) { }
                     prefs.setBudgetFreeOnly(freeOnlyCheck.isChecked());
+                    prefs.setRefusalBypass(refusalCheck.isChecked());
                     prefs.setRoleModelPlanner(rolePlanner.getText().toString().trim());
                     prefs.setRoleModelExplorer(roleExplorer.getText().toString().trim());
                     prefs.setRoleModelCoder(roleCoder.getText().toString().trim());
@@ -1791,19 +1796,17 @@ public class MainActivity extends AppCompatActivity {
         for (File f : ws.listFiles(ws.getRoot(), true, 2000))
             if (f.isFile()) snapshot.put(ws.relPath(f), f.lastModified());
 
-        // 📡 Antwort-Streaming im Agent-Modus: Deltas live in eine Bot-Nachricht (Clean-View sichtbar)
-        final int[] liveIdx = {-1};
-        ApiClient.TEXT_CHUNK = chunk -> runIfAlive(() -> {
+        // 📡 SUBAGENT-Streaming: was Subagenten tun/treiben wird live in ihre task-Karte gestreamt
+        // (Sichtbar im "Subagenten"-Tab). Haupt-Antworten erscheinen NUR fertig nach Abschluss (Nutzerwunsch).
+        ApiClient.SUB_TEXT_CHUNK = delta -> runIfAlive(() -> {
             if (stale(gen)) return;
-            if (liveIdx[0] < 0) {
-                chatAdapter.add(new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_BOT, chunk, null, false));
-                liveIdx[0] = chatAdapter.size() - 1;
-            } else {
-                ChatAdapter.DisplayMessage lm = chatAdapter.get(liveIdx[0]);
-                if (lm != null) lm.text = (lm.text == null ? "" : lm.text) + chunk;
-                chatAdapter.notifyItemAt(liveIdx[0]);
+            int idx = chatAdapter.findLastRunningTool("task");
+            if (idx >= 0) {
+                ChatAdapter.DisplayMessage tm = chatAdapter.get(idx);
+                tm.toolDetail = (tm.toolDetail == null ? "" : tm.toolDetail) + delta;
+                if (tm.toolDetail.length() > 4000) tm.toolDetail = tm.toolDetail.substring(tm.toolDetail.length() - 4000);
+                chatAdapter.notifyItemAt(idx);
             }
-            if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
         });
 
         // UI-Listener für Tool-Karten (im Clean-View unsichtbar, über "🛠 Agent" einblendbar).
@@ -1816,7 +1819,6 @@ public class MainActivity extends AppCompatActivity {
                     statusLine.setText("🤖 " + c.name + " " + buildArgsSummary(c));
                     chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
                     chatAdapter.setDashboard(dash.render());
-                    if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }   // Zwischentext der Iteration entfernen
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
@@ -1888,6 +1890,7 @@ public class MainActivity extends AppCompatActivity {
             ModelCatalog.ModelEntry winner = null;
             int winTools = 0, winIters = 0;
             boolean cooldownDone = false;   // Cooldown-Route (z.B. Pollinations 45 s) max. 1x pro Lauf
+            boolean refusalSeen = false;    // 🚫 Inhalts-Ablehnung trat auf → Runden-Neustart sortiert ungefilterte zuerst
 
             outer:
             for (int round = 1; round <= maxRounds; round++) {
@@ -1937,6 +1940,19 @@ public class MainActivity extends AppCompatActivity {
                         runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(why); if (!prefs.isCleanView()) addSystemMessage(why); } });
                         continue;
                     }
+                    // 🚫 Refusal-Bypass: Modell verweigert aus Inhaltsgründen -> sofort zum nächsten
+                    // UNGEFILTERTEN Anbieter (Nutzeranforderung: Anfragen werden nicht abgelehnt)
+                    if (prefs.isRefusalBypass() && RefusalDetector.isRefusal(r)) {
+                        failLog += c.provider + ": Inhalts-Ablehnung · ";
+                        int jump = -1;
+                        for (int j = i + 1; j < cands.size(); j++)
+                            if ("Uncensored".equalsIgnoreCase(cands.get(j).category)) { jump = j; break; }
+                        if (jump >= 0) i = jump - 1;   // continue -> springt direkt dorthin
+                        else refusalSeen = true;       // keine uncensored mehr in dieser Runde -> Runden-Reset sortiert um
+                        final String whyR = "🚫 " + c.provider + " verweigert (Inhalte) → wechsle zu ungefiltertem Anbieter";
+                        runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(whyR); if (!prefs.isCleanView()) addSystemMessage(whyR); } });
+                        continue;
+                    }
                     if (IpRotator.isQuotaSignal(r)) {
                         failLog += c.provider + ": limitiert · ";
                         String d = ApiClient.rotateIp(prefs);
@@ -1965,6 +1981,11 @@ public class MainActivity extends AppCompatActivity {
                     break outer;
                 }
                 // Runde erschöpft: im ∞-Modus pausieren und erneut (Stop bricht ab)
+                if (refusalSeen && round < maxRounds) {
+                    cands = AgentRoutes.prioritizeUncensored(cands);
+                    final int nextRound = round + 1;
+                    runIfAlive(() -> { if (!stale(gen)) statusLine.setText("🚫 Inhalts-Ablehnungen — ungefilterte Anbieter zuerst (Runde " + nextRound + ")"); });
+                }
                 if (round < maxRounds && prefs.isRouteUnlimited() && !AgentLoop.CANCELLED) {
                     final String wait = "♻️ Alle " + routes.size() + " Routen limitiert – warte 15 s, dann Runde " + (round + 1) + " (∞-Modus · IP-Wechsel aktiv · Stop beendet)";
                     runOnUiThread(() -> { if (!stale(gen)) { removeLastSystemMessage(); addSystemMessage(wait); } });
@@ -2013,7 +2034,6 @@ public class MainActivity extends AppCompatActivity {
                         + String.format(java.util.Locale.GERMAN, "%.1fs", ms / 1000.0);
                 if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
                 if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
-                if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }
                 addMessage(fFinal, false, meta);
                 history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
                 if (prefs.isTts()) tts.speak(fFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)

@@ -97,6 +97,18 @@ public class ApiClient {
     public static volatile java.util.function.Consumer<String> TEXT_CHUNK;
 
     // =====================================================================================
+    // Subagenten-Streaming: Deltas der Agent-Antworten im Subagenten-Kontext (null = aus).
+    // Priorität: TEXT_CHUNK gewinnt – readAgentSse/activeSink() liefert pro Delta den AKTIVEN
+    // Sink (nicht beide). Abbruch im Stream nur, wenn BEIDE null sind (Stop-Pfad).
+    // =====================================================================================
+    public static volatile java.util.function.Consumer<String> SUB_TEXT_CHUNK;
+
+    /** Aktiver Streaming-Sink mit Priorität: TEXT_CHUNK vor SUB_TEXT_CHUNK (null = keiner aktiv). */
+    static java.util.function.Consumer<String> activeSink() {
+        return TEXT_CHUNK != null ? TEXT_CHUNK : SUB_TEXT_CHUNK;
+    }
+
+    // =====================================================================================
     // 🖼 Bild-Eingabe (Vision): MainActivity legt hier die Base64-Data des angehängten Bilds
     // ab (null = kein Bild), VOR dem Aufruf der Chat-Methode, und löscht sie im finally.
     // Minimal-invasiv ohne Signatur-Änderung der callWithFallback-Kette; Thread-sicher
@@ -1372,7 +1384,7 @@ public class ApiClient {
         String url = info.baseUrl;
         try {
             JSONObject body = buildOpenAIAgentBody(info.model, messages, tools, prefs.getTemperature(), AGENT_MAX_TOKENS);
-            boolean stream = prefs.isStreaming() && TEXT_CHUNK != null;   // Agent-Antworten live streamen (Nutzerwunsch)
+            boolean stream = prefs.isStreaming() && (TEXT_CHUNK != null || SUB_TEXT_CHUNK != null);   // Agent-Antworten live streamen (Nutzerwunsch)
             if (stream) body.put("stream", true);
             Request.Builder b = new Request.Builder().url(url);
             if (key != null && !key.isEmpty()) b.addHeader("Authorization", "Bearer " + key);
@@ -1402,7 +1414,7 @@ public class ApiClient {
      * Agent-SSE-Stream: content-Deltas -> TEXT_CHUNK (live), tool_calls-Fragmente werden nach
      * Index zusammengeführt. Liefert ein synthetisches Response-JSON im Normalformat:
      * {"choices":[{"message":{"role":"assistant","content":..,"tool_calls":[..]}}]}
-     * Abbruch: TEXT_CHUNK == null -> bisheriger Stand wird zurückgegeben.
+     * Abbruch: kein Sink aktiv (TEXT_CHUNK == null && SUB_TEXT_CHUNK == null) -> bisheriger Stand wird zurückgegeben.
      */
     private static JSONObject readAgentSse(Response r) throws IOException, org.json.JSONException {
         StringBuilder content = new StringBuilder();
@@ -1410,7 +1422,7 @@ public class ApiClient {
         try (BufferedReader br = new BufferedReader(new InputStreamReader(r.body().byteStream(), java.nio.charset.StandardCharsets.UTF_8))) {
             String line;
             while ((line = br.readLine()) != null) {
-                if (TEXT_CHUNK == null) break;   // Stop gedrückt -> Graceful-Abbruch
+                if (TEXT_CHUNK == null && SUB_TEXT_CHUNK == null) break;   // Stop gedrückt (alle Sinks aus) -> Graceful-Abbruch
                 if (!line.startsWith("data:")) continue;
                 String payload = line.substring(5).trim();
                 if ("[DONE]".equals(payload) || payload.isEmpty()) continue;
@@ -1424,8 +1436,7 @@ public class ApiClient {
                     if (!c.isEmpty()) {
                         if (content.length() < 2_000_000) {
                             content.append(c);
-                            String chunk = TEXT_CHUNK == null ? null : null;
-                            java.util.function.Consumer<String> tc = TEXT_CHUNK;
+                            java.util.function.Consumer<String> tc = activeSink();   // aktiver Sink pro Delta (TEXT_CHUNK hat Vorrang)
                             if (tc != null) tc.accept(c);
                         }
                     }
