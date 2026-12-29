@@ -198,6 +198,13 @@ public class GitHubActivity extends AppCompatActivity {
                 final String fText = text;
                 runOnUiThread(() -> { if (status.getParent() != null) status.setText(fText); });
             }, "gh-offline-status").start();
+
+            // ⑂ Branch-Verwaltung (K12 #3): Projekt-Branch wählen/neu anlegen; leer = Repo-Default
+            Button branchBtn = new Button(this);
+            String curBranch = prefs.getGitHubBranch(project);
+            branchBtn.setText("⑂ Branch: " + (curBranch.isEmpty() ? "(Repo-Standard)" : curBranch) + " – wechseln/anlegen");
+            branchBtn.setOnClickListener(v -> showBranchDialog(project, ownerRepo));
+            box.addView(branchBtn);
         }
 
         if (!project.isEmpty() && !ownerRepo.isEmpty()) {
@@ -318,6 +325,74 @@ public class GitHubActivity extends AppCompatActivity {
 
         card.setOnClickListener(v -> selectRepo(r));
         return card;
+    }
+
+    /**
+     * ⑂ Branch-Dialog: Remote-Branches listen ( Hintergrund), Auswahl = Override; plus
+     * "Neuen Branch anlegen" (Name eingeben – beim nächsten Push via Git-Data-API erzeugt)
+     * und "Repo-Standard nutzen" (Override löschen).
+     */
+    private void showBranchDialog(String project, String ownerRepo) {
+        if (busy) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        String[] or = GitHubApi.splitOwnerRepo(ownerRepo);
+        if (or == null) { busy = false; return; }
+        uiStatus("⏳ Branches werden geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<List<String>> res = GitHubApi.listBranches(token, or[0], or[1]);
+            ui(() -> {
+                uiStatus("");
+                loginStatus.setText("🐙 Angemeldet als " + prefs.getGitHubLogin());
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final List<String> branches = res.data;
+                String cur = prefs.getGitHubBranch(project);
+                String[] items = new String[branches.size() + 2];
+                for (int i = 0; i < branches.size(); i++)
+                    items[i] = (branches.get(i).equals(cur) ? "✓ " : "   ") + branches.get(i);
+                items[branches.size()] = "   ➕ Neuen Branch anlegen …";
+                items[branches.size() + 1] = (cur.isEmpty() ? "✓ " : "   ") + "↩ Repo-Standard nutzen (" + (selectedRepo != null && !selectedRepo.defaultBranch.isEmpty() ? selectedRepo.defaultBranch : "default") + ")";
+                new AlertDialog.Builder(this)
+                        .setTitle("⑂ Branch für „" + project + "“")
+                        .setItems(items, (d, which) -> {
+                            if (which == branches.size()) { askNewBranch(project); return; }
+                            if (which == branches.size() + 1) {
+                                prefs.setGitHubBranch(project, "");
+                            } else {
+                                prefs.setGitHubBranch(project, branches.get(which));
+                            }
+                            refreshLinkBoxes();
+                        })
+                        .setNegativeButton("Abbrechen", null)
+                        .show();
+            });
+        });
+    }
+
+    /** Neuen Branch-Namen abfragen (wird beim nächsten Push via createRef erzeugt). */
+    private void askNewBranch(String project) {
+        EditText input = new EditText(this);
+        input.setHint("z.B. agent-experiment");
+        new AlertDialog.Builder(this)
+                .setTitle("➕ Neuen Branch")
+                .setMessage("Der Branch wird beim nächsten Push angelegt (Initial-Commit auf ihm).")
+                .setView(input)
+                .setPositiveButton("Übernehmen", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty() || name.contains(" ") || name.contains("..")) {
+                        Toast.makeText(this, "Ungültiger Branch-Name", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    prefs.setGitHubBranch(project, name);
+                    refreshLinkBoxes();
+                    Toast.makeText(this, "⑂ Push/Pull nutzen ab jetzt Branch „" + name + "“", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
     }
 
     // =====================================================================================
@@ -506,7 +581,8 @@ public class GitHubActivity extends AppCompatActivity {
         net.execute(() -> {
             GitHubApi.GH<GitHubApi.RepoInfo> info = GitHubApi.repoInfo(token, owner, repo);
             if (!info.isOk()) { uiErr(info.error); return; }
-            final String branch = info.data.defaultBranch.isEmpty() ? "main" : info.data.defaultBranch;
+            final String branch = com.fullaicontr.tools.GitHubTools.effectiveBranch(
+                    prefs.getGitHubBranch(proj), info.data.defaultBranch);
             final String parentSha, baseTree;
             final Map<String, String> remoteMap;
             GitHubApi.GH<String> head = GitHubApi.getHeadSha(token, owner, repo, branch);
@@ -653,11 +729,12 @@ public class GitHubActivity extends AppCompatActivity {
         busy = true;
         final String token = prefs.getGitHubToken();
         final String owner = or[0], repo = or[1], proj = project;
-        Toast.makeText(this, "⏳ Pull läuft …", Toast.LENGTH_SHORT).show();
+        final String branch = prefs.getGitHubBranch(project);   // leer = Repo-Default
+        Toast.makeText(this, "⏳ Pull läuft" + (branch.isEmpty() ? "" : " (Branch " + branch + ")") + " …", Toast.LENGTH_SHORT).show();
         net.execute(() -> {
             try {
                 Workspace ws = new Workspace(this);
-                try (InputStream in = GitHubApi.openZipStream(token, owner, repo, null)) {
+                try (InputStream in = GitHubApi.openZipStream(token, owner, repo, branch.isEmpty() ? null : branch)) {
                     ProjectArchive.Stats st = ProjectArchive.updateZipFlat(ws, in, proj);
                     Map<String, String> snap = PushSnapshot.scanGit(ws, proj);
                     try { PushSnapshot.store(ws, proj, snap); } catch (Exception ignored) { }

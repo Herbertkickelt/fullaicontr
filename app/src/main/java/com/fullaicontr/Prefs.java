@@ -283,6 +283,15 @@ public class Prefs {
                 ownerRepo == null ? "" : ownerRepo.trim()).apply();
     }
 
+    /** Branch-Override des Projekts ("" = Repo-Default-Branch, z.B. main). Experiment-Branch für den Agent. */
+    public String getGitHubBranch(String project) {
+        return sp.getString("gh_branch_" + (project == null ? "" : project), "");
+    }
+    public void setGitHubBranch(String project, String branch) {
+        sp.edit().putString("gh_branch_" + (project == null ? "" : project),
+                branch == null ? "" : branch.trim()).apply();
+    }
+
     /** Auto-Push: nach jedem erfolgreichen Agent-Lauf automatisch ins verknüpfte Repo pushen (default false, Opt-in). */
     public boolean isGitHubAutoPush() { return sp.getBoolean("github_auto_push", false); }
     public void setGitHubAutoPush(boolean v) { sp.edit().putBoolean("github_auto_push", v).apply(); }

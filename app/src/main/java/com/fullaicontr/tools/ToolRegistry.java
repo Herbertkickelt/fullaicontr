@@ -141,7 +141,7 @@ public class ToolRegistry {
                             .put("id", new JSONObject().put("type", "string").put("description", "Name des wiederherzustellenden Checkpoints")),
                     new String[]{"id"}));
             tools.put(fn("github_push",
-                    "Pusht das aktive Projekt als EINEN Commit ins verknüpfte GitHub-Repo (Git-Data-API): neue/geänderte Dateien werden committet, remote fehlende gelöscht. Voraussetzung: GitHub-Token + Projekt↔Repo-Verknüpfung (Einstellungen 🐙 GitHub) – fehlt etwas, sagt die Fehlermeldung wo. Benötigt Freigabe.",
+                    "Pusht das aktive Projekt als EINEN Commit ins verknüpfte GitHub-Repo (Git-Data-API, auf den gewählten Projekt-Branch – Standard = Repo-Standard-Branch): neue/geänderte Dateien werden committet, remote fehlende gelöscht. Voraussetzung: GitHub-Token + Projekt↔Repo-Verknüpfung (Einstellungen 🐙 GitHub) – fehlt etwas, sagt die Fehlermeldung wo. Benötigt Freigabe.",
                     props()
                             .put("message", new JSONObject().put("type", "string").put("description", "Commit-Message (default: Update von FullAiContr)")),
                     null));

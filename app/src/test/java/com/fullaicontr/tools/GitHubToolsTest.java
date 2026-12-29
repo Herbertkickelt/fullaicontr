@@ -22,8 +22,31 @@ public class GitHubToolsTest {
     }
 
     // =====================================================================================
-    // Auto-Push-Message (rein)
+    // Branch-Verwaltung (K12 #3): effektiver Branch + Branch-Liste
     // =====================================================================================
+
+    @Test
+    public void effectiveBranchOverrideWins() {
+        assertEquals("feature-agent", GitHubTools.effectiveBranch("feature-agent", "main"));
+    }
+
+    @Test
+    public void effectiveBranchFallsBackToDefault() {
+        assertEquals("main", GitHubTools.effectiveBranch("", "main"));
+        assertEquals("main", GitHubTools.effectiveBranch(null, "main"));
+        assertEquals("dev", GitHubTools.effectiveBranch("   ", "dev"));
+    }
+
+    @Test
+    public void effectiveBranchFallbackWhenDefaultEmpty() {
+        assertEquals("main", GitHubTools.effectiveBranch("", ""));
+    }
+
+    @Test
+    public void effectiveBranchOverrideNeverEmptyFallback() {
+        // Override ist gesetzt, aber leer-getrimmt => default, nie leerer String
+        assertEquals("main", GitHubTools.effectiveBranch("   ", ""));
+    }
 
     @Test
     public void autoPushMessageUsesFirstLine() {

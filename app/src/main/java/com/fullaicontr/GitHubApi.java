@@ -391,6 +391,38 @@ public class GitHubApi {
         }
     }
 
+    // =====================================================================================
+    // Branch-Verwaltung (K12 #3: Experiment-Branches)
+    // =====================================================================================
+
+    /** GET /repos/{o}/{r}/branches – Branch-Namen für den Wechsel-Dialog (max. 100). */
+    public static GH<List<String>> listBranches(String token, String owner, String repo) {
+        String url = API_BASE + "/repos/" + owner + "/" + repo + "/branches?per_page=100";
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            return GH.ok(parseBranchNames(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** branches-Antwort → Liste der Namen (Fehler-tolerant, Einträge ohne Name übersprungen). */
+    static List<String> parseBranchNames(String json) {
+        List<String> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("name", "");
+                if (!name.isEmpty()) out.add(name);
+            }
+        } catch (JSONException ignored) { }
+        return out;
+    }
+
     /** GET /repos/{o}/{r}/git/commits/{sha} → tree-sha dieses Commits. */
     public static GH<String> getTreeShaOfCommit(String token, String owner, String repo, String commitSha) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/commits/" + commitSha;

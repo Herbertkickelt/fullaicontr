@@ -59,6 +59,14 @@ public class GitHubTools {
      * Fehler pro Datei sammeln und als fail melden – Commits werden nur bei komplett
      * erfolgreicher Blob-Übertragung erstellt (atomar aus Agent-Sicht).
      */
+    /** Effektiver Push/Pull-Branch: Projekt-Override gewinnt, sonst Repo-Default ("" → "main"). Rein, testbar. */
+    public static String effectiveBranch(String override, String defaultBranch) {
+        String o = override == null ? "" : override.trim();
+        if (!o.isEmpty()) return o;
+        String d = defaultBranch == null ? "" : defaultBranch.trim();
+        return d.isEmpty() ? "main" : d;
+    }
+
     /** Commit-Message für den Auto-Push nach einem Agent-Lauf: "Agent: <erste Zeile der Aufgabe, max 60>" (rein, testbar). */
     public static String autoPushMessage(String userText) {
         String t = userText == null ? "" : userText.trim();
@@ -84,10 +92,11 @@ public class GitHubTools {
             if (local.size() > GitHubApi.MAX_PUSH_FILES)
                 return ToolResult.fail("Zu viele Dateien (" + local.size() + " > " + GitHubApi.MAX_PUSH_FILES + ") – Push abgelehnt");
 
-            // Branch + Remote-Stand
+            // Branch: Projekt-Override (z.B. Agent-Experiment-Branch) gewinnt, sonst Repo-Default
+            String branchOverride = prefs == null ? "" : prefs.getGitHubBranch(project);
             GitHubApi.GH<GitHubApi.RepoInfo> info = GitHubApi.repoInfo(token, or[0], or[1]);
             if (!info.isOk()) return ToolResult.fail("GitHub: " + info.error);
-            final String branch = info.data.defaultBranch.isEmpty() ? "main" : info.data.defaultBranch;
+            final String branch = effectiveBranch(branchOverride, info.data.defaultBranch);
 
             final String parentSha, baseTree;
             final Map<String, String> remoteMap;

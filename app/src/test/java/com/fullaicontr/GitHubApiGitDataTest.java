@@ -15,6 +15,31 @@ import static org.junit.Assert.*;
 public class GitHubApiGitDataTest {
 
     // =====================================================================================
+    // Branch-Liste (GET /repos/{o}/{r}/branches)
+    // =====================================================================================
+
+    @Test
+    public void branchNamesParsed() {
+        java.util.List<String> names = GitHubApi.parseBranchNames("[" +
+                "{\"name\":\"main\",\"commit\":{\"sha\":\"abc\"}}," +
+                "{\"name\":\"dev\",\"commit\":{\"sha\":\"def\"}}," +
+                "{\"name\":\"feature-agent\"}]");
+        assertEquals(3, names.size());
+        assertEquals("main", names.get(0));
+        assertEquals("dev", names.get(1));
+        assertEquals("feature-agent", names.get(2));
+    }
+
+    @Test
+    public void branchNamesEmptyOnBroken() {
+        assertTrue(GitHubApi.parseBranchNames(null).isEmpty());
+        assertTrue(GitHubApi.parseBranchNames("{}").isEmpty());
+        assertTrue(GitHubApi.parseBranchNames("kaputt").isEmpty());
+        // Einträge ohne Name überspringen
+        assertEquals(1, GitHubApi.parseBranchNames("[{\"name\":\"x\"},{\"commit\":{}}]").size());
+    }
+
+    // =====================================================================================
     // Ref/Commit/Tree-Parsing (GET-Kette)
     // =====================================================================================
 
