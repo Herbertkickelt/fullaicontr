@@ -112,7 +112,7 @@ public class GitHubToolsTest {
 
     @Test
     public void statusTextSynchron() {
-        String s = GitHubTools.statusText(new PushSnapshot.Diff(), "owner/repo", "main", null);
+        String s = GitHubTools.statusText(new PushSnapshot.Diff(), "owner/repo", "main", null, 0);
         assertEquals("Repo und Projekt sind synchron – nichts zu pushen.", s);
     }
 
@@ -122,7 +122,7 @@ public class GitHubToolsTest {
         d.added.add("a.txt");
         d.changed.add("b.txt");
         d.deleted.add("c.txt");
-        String s = GitHubTools.statusText(d, "owner/repo", "main", "bf9b4ac1234567890abcdef");
+        String s = GitHubTools.statusText(d, "owner/repo", "main", "bf9b4ac1234567890abcdef", 0);
         assertTrue(s.contains("1 neu, 1 geändert, 1 gelöscht"));
         assertTrue(s.contains("owner/repo@main"));
         assertTrue(s.contains("bf9b4ac"));
@@ -131,9 +131,21 @@ public class GitHubToolsTest {
 
     @Test
     public void statusTextWithoutSha() {
-        String s = GitHubTools.statusText(diff("x.txt"), "o/r", "main", null);
+        String s = GitHubTools.statusText(diff("x.txt"), "o/r", "main", null, 0);
         assertTrue(s.contains("o/r@main"));
         assertFalse(s.contains("null"));
+    }
+
+    @Test
+    public void statusTextShowsIgnoredPathsNote() {
+        // Nur bei ignoredPaths > 0 erscheint der Hinweis – synchron …
+        String s = GitHubTools.statusText(new PushSnapshot.Diff(), "o/r", "main", null, 3);
+        assertTrue(s.contains("🚫 3 Pfad(e) durch .gitignore ausgeschlossen"));
+        // … als auch nach dem Commit
+        String s2 = GitHubTools.statusText(diff("x.txt"), "o/r", "main", "abcdef1234", 1);
+        assertTrue(s2.contains("🚫 1 Pfad(e)"));
+        // 0 → gar kein Hinweis (keine Noise-Diffs in bestehenden Texten)
+        assertFalse(GitHubTools.statusText(diff("x.txt"), "o/r", "main", null, 0).contains("🚫"));
     }
 
     // =====================================================================================

@@ -43,12 +43,13 @@ public final class PushSnapshot {
 
     /**
      * Alle Dateien des Projekts als Map relPath → sha256-Hex. Übersprungen: .checkpoints
-     * (interne Metadaten) und Atomic-Write-Reste (Datei.tmp123456789). Punkt-Dateien wie
-     * .gitignore werden GEPUSHT. Fehlender Projekt-Ordner → leere Map. Bei nicht lesbarer
+     * (interne Metadaten), Atomic-Write-Reste (Datei.tmp123456789) und – seit K12 #7 –
+     * alles, was die .gitignore des Projekts ausschließt (die .gitignore selbst wird
+     * immer mitgenommen). Fehlender Projekt-Ordner → leere Map. Bei nicht lesbarer
      * Datei steht der Hash auf "ERR" (zählt dann als geändert → Push-Versuch mit Klartext-Fehler).
      */
     public static Map<String, String> scan(Workspace ws, String project) {
-        return scanWith(ws, project, PushSnapshot::sha256Hex);
+        return scanWith(ws, project, PushSnapshot::sha256Hex).files;
     }
 
     /**
@@ -56,6 +57,23 @@ public final class PushSnapshot {
      * sha256 – direkt mit dem Remote-Tree vergleichbar (Git-Data-API-Push).
      */
     public static Map<String, String> scanGit(Workspace ws, String project) {
+        return scanGitFull(ws, project).files;
+    }
+
+    /** Scan-Ergebnis: gepushte Dateien + Anzahl ausgeschlossener Pfade (Info für den User). */
+    public static final class ScanResult {
+        public final Map<String, String> files = new TreeMap<>();
+        /** Anzahl von der .gitignore ausgeschlossener Pfade (Dateien UND ganze Ordner). */
+        public int ignored;
+    }
+
+    /** Wie {@link #scan} (sha256), aber mit Zähler der ausgeschlossenen Pfade. */
+    public static ScanResult scanFull(Workspace ws, String project) {
+        return scanWith(ws, project, PushSnapshot::sha256Hex);
+    }
+
+    /** Wie {@link #scanGit} (git-blob-SHA), aber mit Zähler der ausgeschlossenen Pfade. */
+    public static ScanResult scanGitFull(Workspace ws, String project) {
         return scanWith(ws, project, f -> {
             try (java.io.InputStream in = new java.io.FileInputStream(f)) {
                 java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
@@ -74,28 +92,60 @@ public final class PushSnapshot {
 
     private interface FileHasher { String hash(File f); }
 
-    private static Map<String, String> scanWith(Workspace ws, String project, FileHasher hasher) {
-        Map<String, String> out = new TreeMap<>();
+    private static ScanResult scanWith(Workspace ws, String project, FileHasher hasher) {
+        ScanResult out = new ScanResult();
         if (ws == null || project == null || project.trim().isEmpty()) return out;
         File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project.trim());
         if (!projDir.isDirectory()) return out;
-        scanRec(projDir, "", out, hasher);
+        scanRec(projDir, "", out, hasher, new ArrayList<>());
         return out;
     }
 
-    private static void scanRec(File dir, String prefix, Map<String, String> out, FileHasher hasher) {
+    /**
+     * Rekursiver Scan mit .gitignore-Kette (K12 #7): Beim Betreten jedes Verzeichnisses
+     * wird eine dortige .gitignore geladen; ihre Regeln gewinnen über die der Parent-
+     * Ebenen (git-Semantik). Ignorierte VERZEICHNISSE werden komplett übersprungen (wie
+     * git – Re-Include von Dateien darin wirkt nicht). Die .gitignore selbst und .git/
+     * werden nie gefiltert: erstere MUSS ins Repo, letzteres ist Metadaten-Sache von git.
+     */
+    private static void scanRec(File dir, String prefix, ScanResult out, FileHasher hasher,
+                                List<GitIgnore.Rule> rules) {
         File[] children = dir.listFiles();
-        if (children == null || out.size() > MAX_FILES) return;
+        if (children == null || out.files.size() > MAX_FILES) return;
+        List<GitIgnore.Rule> chain = rules;
+        File gi = new File(dir, ".gitignore");
+        if (gi.isFile()) {
+            List<GitIgnore.Rule> own = GitIgnore.parse(readText(gi), prefix);
+            if (!own.isEmpty()) chain = GitIgnore.chain(rules, own);
+        }
         for (File f : children) {
             String rel = prefix.isEmpty() ? f.getName() : prefix + "/" + f.getName();
             if (f.isDirectory()) {
                 if (".checkpoints".equals(f.getName())) continue;   // interne Metadaten
                 if (".ghpush".equals(f.getName())) continue;        // defensive (liegt außerhalb, aber sicher)
-                scanRec(f, rel, out, hasher);
+                if (".git".equals(f.getName())) continue;           // git-Metadaten nie pushen
+                if (GitIgnore.isIgnored(chain, rel, true)) { out.ignored++; continue; }
+                scanRec(f, rel, out, hasher, chain);
             } else {
                 if (f.getName().matches(TMP_RE)) continue;
-                out.put(rel, hasher.hash(f));
+                if (!".gitignore".equals(f.getName()) && GitIgnore.isIgnored(chain, rel, false)) {
+                    out.ignored++;
+                    continue;
+                }
+                out.files.put(rel, hasher.hash(f));
             }
+        }
+    }
+
+    /** Kleine Textdatei als UTF-8 lesen; null bei IOException (→ Regeln dieser Ebene entfallen). */
+    private static String readText(File f) {
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[(int) Math.min(f.length(), 256_000)];
+            int read = 0, n;
+            while (read < buf.length && (n = in.read(buf, read, buf.length - read)) > 0) read += n;
+            return new String(buf, 0, read, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
         }
     }
 

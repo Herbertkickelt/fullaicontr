@@ -186,15 +186,15 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 ## K12 – Git/VCS
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
-| 1 | git-Tool für den Agent (status/add/commit/diff) | ❌ | P1 |
-| 2 | Auto-Commit nach jedem Lauf (Checkpoint) | ❌ | P1 |
-| 3 | Branch-Verwaltung (Experiment-Branches) | ❌ | P2 |
-| 4 | Rollback auf Lauf-Start (Checkpoint-Restore) | ❌ | P1 |
-| 5 | Git-Log-Ansicht | ❌ | P2 |
-| 6 | Remote push/pull (GitHub-Token) | ❌ | P2 |
-| 7 | .gitignore-Bewusstsein | ❌ | P2 |
-| 8 | Diff-Ansicht pro Commit | ❌ | P2 |
-| 9 | JGit einbetten (kein Shell-nötig) | ❌ | P2 |
+| 1 | git-Tool für den Agent (status/add/commit/diff) | 🟡 (anders gelöst: Checkpoints + github_push) | – |
+| 2 | Auto-Commit nach jedem Lauf (Checkpoint) | ✅ (Auto-Push „Agent: <Aufgabe>“ + Checkpoints) | – |
+| 3 | Branch-Verwaltung (Experiment-Branches) | ✅ | – |
+| 4 | Rollback auf Lauf-Start (Checkpoint-Restore) | ✅ | – |
+| 5 | Git-Log-Ansicht | ✅ (Commit-Log in GitHubActivity) | – |
+| 6 | Remote push/pull (GitHub-Token) | ✅ | – |
+| 7 | .gitignore-Bewusstsein | ✅ | – |
+| 8 | Diff-Ansicht pro Commit | 🟡 (Datei-Diffs) | P2 |
+| 9 | JGit einbetten (kein Shell-nötig) | ❌ (bewusst REST statt JGit) | – |
 | 10 | Conflict-Anzeige/Resolve-Assist | ❌ | P3 |
 
 ## K13 – Sicherheit & Privacy

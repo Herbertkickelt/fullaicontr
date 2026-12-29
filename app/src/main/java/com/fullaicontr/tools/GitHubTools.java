@@ -46,12 +46,13 @@ public class GitHubTools {
         return null;
     }
 
-    /** Ergebnis-Text (rein, testbar): synchron-Meldung oder Commit-Zusammenfassung. */
-    static String statusText(PushSnapshot.Diff d, String ownerRepo, String branch, String commitSha) {
-        if (d == null || d.isEmpty()) return "Repo und Projekt sind synchron – nichts zu pushen.";
+    /** Ergebnis-Text (rein, testbar): synchron-Meldung oder Commit-Zusammenfassung; ignoredPaths = Zahl der durch .gitignore ausgeschlossenen Pfade (0 = kein Hinweis). */
+    static String statusText(PushSnapshot.Diff d, String ownerRepo, String branch, String commitSha, int ignoredPaths) {
+        String note = ignoredPaths <= 0 ? "" : " · 🚫 " + ignoredPaths + " Pfad(e) durch .gitignore ausgeschlossen";
+        if (d == null || d.isEmpty()) return "Repo und Projekt sind synchron – nichts zu pushen." + note;
         String sha8 = commitSha == null ? "" : commitSha.substring(0, Math.min(8, commitSha.length()));
         return "Push: 1 Commit (" + d.summary() + ") → " + ownerRepo + "@" + branch
-                + (sha8.isEmpty() ? "" : " (" + sha8 + ")");
+                + (sha8.isEmpty() ? "" : " (" + sha8 + ")") + note;
     }
 
     /**
@@ -88,9 +89,11 @@ public class GitHubTools {
             if (message == null || message.trim().isEmpty())
                 message = "Update von FullAiContr (" + project + ")";
 
-            Map<String, String> local = PushSnapshot.scanGit(ws, project);
+            PushSnapshot.ScanResult scan = PushSnapshot.scanGitFull(ws, project);
+            Map<String, String> local = scan.files;
             if (local.size() > GitHubApi.MAX_PUSH_FILES)
                 return ToolResult.fail("Zu viele Dateien (" + local.size() + " > " + GitHubApi.MAX_PUSH_FILES + ") – Push abgelehnt");
+            final int ignoredPaths = scan.ignored;
 
             // Branch: Projekt-Override (z.B. Agent-Experiment-Branch) gewinnt, sonst Repo-Default
             String branchOverride = prefs == null ? "" : prefs.getGitHubBranch(project);
@@ -116,7 +119,7 @@ public class GitHubTools {
             }
 
             PushSnapshot.Diff d = PushSnapshot.diff(remoteMap, local);
-            if (d.isEmpty()) return ToolResult.ok(statusText(null, link, branch, null));
+            if (d.isEmpty()) return ToolResult.ok(statusText(null, link, branch, null, ignoredPaths));
 
             // Blobs für neue/geänderte Dateien
             File projDir = new File(new File(ws.getWorkspaceRoot(), Workspace.PROJECTS_DIR), project);
@@ -144,7 +147,7 @@ public class GitHubTools {
             if (!errors.isEmpty())
                 return ToolResult.fail("Push abgebrochen – Fehler (" + errors.size() + "):\n" + join(errors, 10));
             for (String path : d.deleted) entries.add(new String[]{path, null});
-            if (entries.isEmpty()) return ToolResult.ok(statusText(null, link, branch, null));
+            if (entries.isEmpty()) return ToolResult.ok(statusText(null, link, branch, null, ignoredPaths));
 
             if (AgentLoop.CANCELLED) return ToolResult.fail("(Abgebrochen vor Commit)");
             GitHubApi.GH<String> tree = GitHubApi.createTree(token, or[0], or[1], baseTree, entries);
@@ -165,7 +168,7 @@ public class GitHubTools {
             }
             try { PushSnapshot.store(ws, project, newSnap); } catch (Exception ignored) { }
 
-            return ToolResult.ok(statusText(d, link, branch, commit.data));
+            return ToolResult.ok(statusText(d, link, branch, commit.data, ignoredPaths));
         } catch (Exception e) {
             return ToolResult.fail("github_push: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
         }

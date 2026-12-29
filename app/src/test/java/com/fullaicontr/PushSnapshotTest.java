@@ -193,4 +193,69 @@ public class PushSnapshotTest {
         assertEquals("1 neu, 2 geändert, 1 gelöscht", d.summary());
         assertEquals("nichts zu tun", new PushSnapshot.Diff().summary());
     }
+
+    // =====================================================================================
+    // .gitignore-Bewusstsein (K12 #7)
+    // =====================================================================================
+
+    @Test
+    public void gitignoreExcludesFilesButIsItselfPushed() throws Exception {
+        writeFile(".gitignore", "*.log\nbuild/\n");
+        writeFile("app.txt", "hallo");
+        writeFile("debug.log", "x");
+        writeFile("src/sub.log", "x");
+        writeFile("build/out.txt", "x");
+        PushSnapshot.ScanResult r = PushSnapshot.scanGitFull(ws, "Testprojekt");
+        assertTrue(r.files.containsKey(".gitignore"));   // die Regeln selbst MUSS ins Repo
+        assertTrue(r.files.containsKey("app.txt"));
+        assertFalse(r.files.containsKey("debug.log"));
+        assertFalse(r.files.containsKey("src/sub.log"));
+        assertFalse(r.files.containsKey("build/out.txt"));
+        assertEquals(3, r.ignored);                      // debug.log + src/sub.log + build/ (Ordner zählt 1)
+    }
+
+    @Test
+    public void reincludePatternWorksInScan() throws Exception {
+        // build/* ignoriert nur die KINDER von build (nicht den Ordner) → keep.log kommt zurück
+        writeFile(".gitignore", "build/*\n!build/keep.log\n");
+        writeFile("build/keep.log", "x");
+        writeFile("build/other.txt", "x");
+        PushSnapshot.ScanResult r = PushSnapshot.scanGitFull(ws, "Testprojekt");
+        assertTrue(r.files.containsKey("build/keep.log"));
+        assertFalse(r.files.containsKey("build/other.txt"));
+    }
+
+    @Test
+    public void subDirectoryGitignoreWins() throws Exception {
+        writeFile(".gitignore", "*.log\n");
+        writeFile("src/debug.log", "x");
+        writeFile("src/.gitignore", "!debug.log\n");
+        writeFile("src/other.log", "x");
+        writeFile("top.log", "x");
+        PushSnapshot.ScanResult r = PushSnapshot.scanGitFull(ws, "Testprojekt");
+        assertTrue(r.files.containsKey("src/debug.log")); // Re-Include der tieferen Datei
+        assertFalse(r.files.containsKey("src/other.log"));
+        assertFalse(r.files.containsKey("top.log"));
+        assertTrue(r.files.containsKey("src/.gitignore"));
+    }
+
+    @Test
+    public void gitDirNeverPushed() throws Exception {
+        writeFile(".git/config", "x");
+        writeFile("a.txt", "x");
+        PushSnapshot.ScanResult r = PushSnapshot.scanGitFull(ws, "Testprojekt");
+        assertFalse(r.files.containsKey(".git/config"));
+        assertTrue(r.files.containsKey("a.txt"));
+    }
+
+    @Test
+    public void oldMapApiStaysCompatible() throws Exception {
+        writeFile(".gitignore", "*.log\n");
+        writeFile("a.txt", "x");
+        writeFile("b.log", "x");
+        Map<String, String> m = PushSnapshot.scanGit(ws, "Testprojekt");
+        assertFalse(m.containsKey("b.log"));
+        assertTrue(m.containsKey("a.txt"));
+        assertTrue(m.containsKey(".gitignore"));
+    }
 }
