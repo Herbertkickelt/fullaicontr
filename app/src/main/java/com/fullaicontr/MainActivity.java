@@ -112,6 +112,7 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         com.google.android.material.color.DynamicColors.applyIfAvailable(this); // M3: Android 12+ Wallpaper-Farben
         prefs = new Prefs(this);
+        CrashLog.install(this);
         // FIX: Secret-Modus nach Neustart wiederherstellen (Menütitel + Historie bleibt leer)
         secretMode = prefs.isSecureMode();
         if (prefs.isPlaintextFallback()) {
@@ -125,6 +126,21 @@ public class MainActivity extends AppCompatActivity {
         }
         if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);   // FIX: sonst folgt die App dem System-Theme trotz Einstellung "aus"
+        // 💥 Crash-Diagnose: letzten Absturz kopierbar anzeigen (für Fehlerberichte)
+        String lastCrash = CrashLog.last(this);
+        if (lastCrash != null && !lastCrash.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Letzter Absturz (Bitte melden!)")
+                    .setMessage(lastCrash)
+                    .setPositiveButton("📋 Text kopieren", (d, w) -> {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", lastCrash));
+                        Toast.makeText(this, "Crash-Log kopiert – bitte an den Entwickler senden", Toast.LENGTH_LONG).show();
+                    })
+                    .setNeutralButton("OK", (d, w) -> CrashLog.clear(this))
+                    .setNegativeButton("Behalten", null)
+                    .show();
+        }
         currentPersonality = prefs.getPersonality();
         PersonalityManager.Personality p = PersonalityManager.findByName(currentPersonality, prefs);
         prefs.setSystemPrompt(p.systemPrompt);
@@ -136,6 +152,8 @@ public class MainActivity extends AppCompatActivity {
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
+        try {
+// [isolierter Init-Block]
         statusLine = findViewById(R.id.statusLine);
         diffBadge = findViewById(R.id.diffBadge);
         if (diffBadge != null) diffBadge.setOnClickListener(v -> showDiffDrawer());
@@ -149,7 +167,7 @@ public class MainActivity extends AppCompatActivity {
         android.widget.ImageButton scrollFab = findViewById(R.id.scrollFab);
         if (scrollFab != null) {
             scrollFab.setOnClickListener(v -> scrollToBottom());
-            chatRecycler.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            if (chatRecycler != null) chatRecycler.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
                 @Override public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView rv, int dx, int dy) {
                     scrollFab.setVisibility(dy < 0 ? View.VISIBLE : View.GONE);
                 }
@@ -199,6 +217,7 @@ public class MainActivity extends AppCompatActivity {
         updateSuggestions();
         sessions = new ChatSessions(prefs.getChatSessions());
         chatAdapter.setMessageMenuListener(this::showMessageMenu);
+        } catch (Throwable t) { CrashLog.note(this, "composer/status-init: " + t); }
         // 💥 Crash-Recovery: App wurde während eines Agent-Laufs beendet?
         if (prefs.hasCrashedRun()) {
             final AgentRunState st = AgentRunState.parse(prefs.getAgentRunState());
