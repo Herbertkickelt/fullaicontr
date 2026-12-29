@@ -283,6 +283,10 @@ public class Prefs {
                 ownerRepo == null ? "" : ownerRepo.trim()).apply();
     }
 
+    /** Auto-Push: nach jedem erfolgreichen Agent-Lauf automatisch ins verknüpfte Repo pushen (default false, Opt-in). */
+    public boolean isGitHubAutoPush() { return sp.getBoolean("github_auto_push", false); }
+    public void setGitHubAutoPush(boolean v) { sp.edit().putBoolean("github_auto_push", v).apply(); }
+
     // ---- Key-/Konfigurations-Sicherung (überlebt App-Deinstallation) ----
 
     /** Alle key_/url_/model_-Einträge (für KeyBackup.export). */

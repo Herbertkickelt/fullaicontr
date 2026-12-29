@@ -178,6 +178,28 @@ public class GitHubActivity extends AppCompatActivity {
         }
         box.addView(t);
 
+        // 📊 Offline-Status: Änderungen seit letztem Push (Snapshot) – echte Remote-Prüfung macht der Push
+        if (!project.isEmpty() && !ownerRepo.isEmpty()) {
+            final TextView status = new TextView(this);
+            status.setTextSize(12);
+            status.setText("…");
+            box.addView(status);
+            final Workspace ws = new Workspace(this);
+            final String proj = project;
+            new Thread(() -> {
+                Map<String, String> last = PushSnapshot.load(ws, proj);
+                String text;
+                if (last == null) {
+                    text = "◯ Noch nie von hier gepusht";
+                } else {
+                    PushSnapshot.Diff d = PushSnapshot.diff(last, PushSnapshot.scanGit(ws, proj));
+                    text = d.isEmpty() ? "✅ Lokal wie beim letzten Push" : "📤 " + d.size() + " Datei(en) seit letztem Push geändert";
+                }
+                final String fText = text;
+                runOnUiThread(() -> { if (status.getParent() != null) status.setText(fText); });
+            }, "gh-offline-status").start();
+        }
+
         if (!project.isEmpty() && !ownerRepo.isEmpty()) {
             Button pushBtn = new Button(this);
             pushBtn.setText("📤 Projekt „" + project + "“ nach " + ownerRepo + " pushen (1 Commit)");

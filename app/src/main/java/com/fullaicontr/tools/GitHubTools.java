@@ -34,7 +34,7 @@ public class GitHubTools {
      * Precondition (rein, testbar): null = alles da; sonst menschenlesbare Fehlerursache.
      * Reihenfolge: Token → aktives Projekt → Repo-Verknüpfung → Format.
      */
-    static String precheck(String token, String project, String repoLink) {
+    public static String precheck(String token, String project, String repoLink) {
         if (token == null || token.trim().isEmpty())
             return "Kein GitHub-Token hinterlegt – in den Einstellungen unter 🐙 GitHub eintragen.";
         if (project == null || project.trim().isEmpty())
@@ -59,6 +59,15 @@ public class GitHubTools {
      * Fehler pro Datei sammeln und als fail melden – Commits werden nur bei komplett
      * erfolgreicher Blob-Übertragung erstellt (atomar aus Agent-Sicht).
      */
+    /** Commit-Message für den Auto-Push nach einem Agent-Lauf: "Agent: <erste Zeile der Aufgabe, max 60>" (rein, testbar). */
+    public static String autoPushMessage(String userText) {
+        String t = userText == null ? "" : userText.trim();
+        int nl = t.indexOf('\n');
+        if (nl >= 0) t = t.substring(0, nl);
+        if (t.length() > 60) t = t.substring(0, 60) + "…";
+        return "Agent: " + (t.isEmpty() ? "Aufgabe" : t);
+    }
+
     public static ToolResult push(Workspace ws, Prefs prefs, String message) {
         try {
             String project = ws == null ? "" : ws.getActiveProject();

@@ -67,6 +67,7 @@ public class SettingsActivity extends AppCompatActivity {
     private CheckBox fallbackCheck, ipRotateCheck;
     private EditText ipProxiesInput;
     private CheckBox streamingCheck, sendEnterCheck;
+    private CheckBox ghAutoPushCheck;   // 🤖 Auto-Push nach Agent-Lauf (Opt-in)
     private TextView tempLabel, tokLabel, histLabel, sizeLabel, delLabel;
     private SeekBar tempBar, tokBar, histBar, sizeBar, delBar;
     private EditText promptInput;
@@ -257,6 +258,10 @@ public class SettingsActivity extends AppCompatActivity {
                 : " – angemeldet: " + prefs.getGitHubLogin()));
         ghBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, GitHubActivity.class)));
         row("github login token repo push klonen verknüpfen commits").addView(ghBtn);
+        ghAutoPushCheck = new CheckBox(this);
+        ghAutoPushCheck.setText("🤖 Auto-Push: nach jedem Agent-Lauf automatisch ins verknüpfte GitHub-Repo pushen (1 Commit „Agent: …“ – braucht Token + Projekt↔Repo-Verknüpfung)");
+        ghAutoPushCheck.setChecked(prefs.isGitHubAutoPush());
+        row("github auto push automatisch agent lauf commit hintergrund").addView(ghAutoPushCheck);
         Button backupBtn = new Button(this);
         backupBtn.setText("Keys sichern (Datei – überlebt App-Deinstallation)");
         backupBtn.setOnClickListener(v -> keyExportLauncher.launch("fullaicontr-keys.json"));
@@ -427,6 +432,7 @@ public class SettingsActivity extends AppCompatActivity {
         prefs.setIpAutoRotate(ipRotateCheck.isChecked());
         prefs.setRotateProxies(ipProxiesInput.getText().toString());
         prefs.setStreaming(streamingCheck.isChecked());
+        prefs.setGitHubAutoPush(ghAutoPushCheck.isChecked());
         prefs.setSendOnEnter(sendEnterCheck.isChecked());
         if (darkCheck.isChecked()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);

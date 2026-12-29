@@ -18,6 +18,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.fullaicontr.tools.ToolCall;
+import com.fullaicontr.tools.GitHubTools;
 import com.fullaicontr.tools.ToolRegistry;
 import com.fullaicontr.tools.ToolResult;
 import java.io.File;
@@ -2062,6 +2063,9 @@ public class MainActivity extends AppCompatActivity {
                 // ---- Auto-Dateien: modell-/provider-unabhängig aus dem Antwort-Text ----
                 applyAutoFiles(ws, fFinal, snapshot);
 
+                // ---- 🤖 Auto-Push (Opt-in, Prefs): nach erfolgreichem Agent-Lauf ins verknüpfte GitHub-Repo ----
+                if (prefs.isGitHubAutoPush()) autoPushAfterRun(ws, userText);
+
                 finishProcessingUI();
                 saveHistory();
             });
@@ -2074,6 +2078,32 @@ public class MainActivity extends AppCompatActivity {
      * anlegen – modell-/provider-unabhängig. Wenn kein Projekt gewählt ist: VOR der Erstellung
      * nach Projektnamen fragen und das Projekt anlegen. Zusammenfassung als System-Message.
      */
+    /**
+     * 🤖 Auto-Push (Opt-in): nach einem erfolgreichen Agent-Lauf das aktive Projekt als EINEN
+     * Commit ins verknüpfte GitHub-Repo pushen. Still bei fehlenden Voraussetzungen (Token/
+     * Projekt/Verknüpfung – sonst würde jeder Lauf ohne GitHub-Setup eine Meldung produzieren)
+     * und bei „synchron“ (nichts zu tun); Erfolg und echte Push-Fehler werden als System-
+     * Nachricht sichtbar. Läuft im Hintergrund-Thread (Netzwerk).
+     */
+    private void autoPushAfterRun(Workspace ws, String userText) {
+        final String project = ws == null ? "" : ws.getActiveProject();
+        final String link = project.isEmpty() ? "" : prefs.getGitHubRepo(project);
+        if (GitHubTools.precheck(prefs.getGitHubToken(), project, link) != null) return;   // still
+        final Workspace fWs = ws;
+        final String msg = GitHubTools.autoPushMessage(userText);
+        new Thread(() -> {
+            ToolResult r = GitHubTools.push(fWs, prefs, msg);
+            runOnUiThread(() -> {
+                if (r == null) return;
+                if (r.success) {
+                    if (!r.output.contains("synchron")) addSystemMessage("📤 Auto-Push: " + r.output);
+                } else {
+                    addSystemMessage("📤 Auto-Push fehlgeschlagen: " + r.output);
+                }
+            });
+        }, "gh-autopush").start();
+    }
+
     private void applyAutoFiles(Workspace ws, String answer, java.util.Map<String, Long> snapshot) {
         if (!AutoApply.hasFileWrites(answer)) return;
         if (ws.getActiveProject() == null) {

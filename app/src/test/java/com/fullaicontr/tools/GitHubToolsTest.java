@@ -22,6 +22,31 @@ public class GitHubToolsTest {
     }
 
     // =====================================================================================
+    // Auto-Push-Message (rein)
+    // =====================================================================================
+
+    @Test
+    public void autoPushMessageUsesFirstLine() {
+        assertEquals("Agent: Bau mir eine App", GitHubTools.autoPushMessage("Bau mir eine App\nDetails folgen"));
+    }
+
+    @Test
+    public void autoPushMessageEmptyGivesAufgabe() {
+        assertEquals("Agent: Aufgabe", GitHubTools.autoPushMessage(null));
+        assertEquals("Agent: Aufgabe", GitHubTools.autoPushMessage(""));
+        assertEquals("Agent: Aufgabe", GitHubTools.autoPushMessage("   \n  "));
+    }
+
+    @Test
+    public void autoPushMessageTruncatedAt60() {
+        String longTask = new String(new char[80]).replace('\0', 'x');
+        String msg = GitHubTools.autoPushMessage(longTask);
+        assertTrue(msg.startsWith("Agent: "));
+        assertEquals("Agent: ".length() + 60 + 1, msg.length());   // … als letztes Zeichen
+        assertTrue(msg.endsWith("…"));
+    }
+
+    // =====================================================================================
     // Precondition-Prüfung (rein)
     // =====================================================================================
 
