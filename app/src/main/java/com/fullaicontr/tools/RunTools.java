@@ -39,6 +39,182 @@ public class RunTools {
     /** Gespeicherte Ausgabe-Zeichen; darüber hinaus wird weiter gelesen (Pipe-Entlastung), aber verworfen. */
     static final int MAX_OUTPUT_CHARS = 10_000;
 
+    // =====================================================================================
+    // run_tests (K19 #2): Test-Suite des Projekts ausführen (Gradle/npm/pytest)
+    // =====================================================================================
+
+    /** Tests brauchen länger als Einzelbefehle (Gradle-Daemon, npm-Startup, …). */
+    static final int TEST_DEFAULT_TIMEOUT_MS = 240_000;
+    static final int TEST_MAX_TIMEOUT_MS = 300_000;
+    /** Test-Ausgaben (Stacktraces!) brauchen mehr Raum als gewöhnliche Befehlsausgaben. */
+    static final int MAX_TEST_OUTPUT_CHARS = 30_000;
+
+    /** Zusammenfassung einer Test-Suite-Ausgabe (rein, testbar). */
+    public static class TestSummary {
+        public final int total, failed;
+        public final List<String> failingNames;
+        TestSummary(int total, int failed, List<String> failingNames) {
+            this.total = total; this.failed = failed; this.failingNames = failingNames;
+        }
+    }
+
+    /**
+     * run_tests: führt die Test-Suite des AKTIVEN Projekts aus – Befehl wird automatisch aus
+     * dem Projekt-Setup erkannt (gradlew → ./gradlew test, package.json → npm test,
+     * pytest-Marker → python -m pytest -q), Working-Dir = Projekt-Root. Längeres Timeout
+     * (default 240s, cap 300s) und größerer Output-Cap als run_command. Exit != 0 → fail mit
+     * zusammengefassten Fehlschlägen + Output-Schwanz; exit = 0 → ok mit Zusammenfassung.
+     */
+    public static ToolResult runTests(Workspace ws, JSONObject args) {
+        try {
+            if (ws == null) return ToolResult.fail("run_tests braucht einen Workspace");
+            File root = ws.getRoot();
+            if (root == null || !root.isDirectory())
+                return ToolResult.fail("Kein aktives Projekt – run_tests läuft im Projekt-Root");
+            List<String> cmd = detectTestCommand(root);
+            if (cmd == null)
+                return ToolResult.fail("Kein Test-Setup erkannt (erwartet: gradlew, package.json "
+                        + "mit scripts.test oder pytest-Marker). Mit run_command manuell ausführen "
+                        + "und das Ergebnis berichten.");
+            long timeoutMs = args == null ? TEST_DEFAULT_TIMEOUT_MS : args.optLong("timeoutMs", TEST_DEFAULT_TIMEOUT_MS);
+            if (timeoutMs <= 0) timeoutMs = TEST_DEFAULT_TIMEOUT_MS;
+            if (timeoutMs > TEST_MAX_TIMEOUT_MS) timeoutMs = TEST_MAX_TIMEOUT_MS;
+            ToolResult raw = exec(root, cmd, timeoutMs, MAX_TEST_OUTPUT_CHARS);
+            if (raw == null) return ToolResult.fail("run_tests fehlgeschlagen");
+            boolean ok = raw.success && raw.output.startsWith("exit=0\n");
+            String body = raw.output.startsWith("exit=")
+                    ? raw.output.substring(raw.output.indexOf('\n') + 1) : raw.output;
+            TestSummary s = summarizeTests(body);
+            String head = (ok ? "✅ " : "❌ ") + testSummaryText(s, body, joinCmd(cmd));
+            return ok ? ToolResult.ok(head + "\n" + tail(body, 1500))
+                      : ToolResult.fail(head + "\n" + failingList(s) + tail(body, 2000));
+        } catch (Exception e) {
+            return ToolResult.fail("run_tests fehlgeschlagen: "
+                    + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
+    }
+
+    /** Test-Befehl je Projekt-Setup (rein, JVM-testbar): null = nichts erkannt. */
+    public static List<String> detectTestCommand(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        boolean windows = File.separatorChar == '\\';
+        if (new File(dir, windows ? "gradlew.bat" : "gradlew").isFile())
+            return Arrays.asList(windows ? "gradlew.bat" : "./gradlew", "test", "--console=plain");
+        if (new File(dir, "package.json").isFile())
+            return Arrays.asList("npm", "test", "--silent");
+        if (hasPytestMarker(dir)) return Arrays.asList("python", "-m", "pytest", "-q");
+        return null;
+    }
+
+    /** pytest-Indizien: pytest.ini / conftest.py / test_*.py im Root oder tests/conftest.py. */
+    static boolean hasPytestMarker(File dir) {
+        if (new File(dir, "pytest.ini").isFile()) return true;
+        File[] ch = dir.listFiles();
+        if (ch != null)
+            for (File f : ch) {
+                if (!f.isFile()) continue;
+                String n = f.getName();
+                if ("conftest.py".equals(n) || (n.startsWith("test_") && n.endsWith(".py"))) return true;
+            }
+        return new File(new File(dir, "tests"), "conftest.py").isFile();
+    }
+
+    /** Wählt den passenden Parser anhand typischer Muster in der Ausgabe (rein, testbar). */
+    public static TestSummary summarizeTests(String out) {
+        if (out == null || out.isEmpty()) return new TestSummary(0, 0, new ArrayList<>());
+        if (out.contains(" tests completed")) return parseGradle(out);
+        if (out.contains(" passed") && out.contains(" in ")) return parsePytest(out);
+        if (out.contains(" passing") || out.contains(" failing")) return parseMocha(out);
+        return new TestSummary(0, 0, new ArrayList<>());
+    }
+
+    /** Gradle: "649 tests completed, 1 failed" + "Klasse > testName FAILED"-Zeilen. */
+    static TestSummary parseGradle(String out) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+) tests completed(?:, (\\d+) failed)?").matcher(out);
+        int total = 0, failed = 0;
+        if (m.find()) {
+            total = Integer.parseInt(m.group(1));
+            failed = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        }
+        List<String> names = new ArrayList<>();
+        for (String line : out.split("\\n")) {
+            String t = line.trim();
+            if (t.endsWith(" FAILED")) {
+                names.add(t.substring(0, t.length() - " FAILED".length()).trim());
+                if (names.size() >= 10) break;
+            }
+        }
+        return new TestSummary(total, failed, names);
+    }
+
+    /** pytest: "2 failed, 12 passed in 3.4s" + "FAILED tests/x.py::test_y"-Zeilen. */
+    static TestSummary parsePytest(String out) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+) failed(?:, (\\d+) passed)?|(?<!\\d)(\\d+) passed").matcher(out);
+        int failed = 0, passed = 0;
+        if (m.find()) {
+            if (m.group(1) != null) {
+                failed = Integer.parseInt(m.group(1));
+                if (m.group(2) != null) passed = Integer.parseInt(m.group(2));
+            } else if (m.group(3) != null) passed = Integer.parseInt(m.group(3));
+        }
+        List<String> names = new ArrayList<>();
+        for (String line : out.split("\\n")) {
+            String t = line.trim();
+            if (t.startsWith("FAILED ") || t.startsWith("ERROR ")) {
+                names.add(t.replaceAll(" - .*", "").trim());
+                if (names.size() >= 10) break;
+            }
+        }
+        return new TestSummary(failed + passed, failed, names);
+    }
+
+    /** mocha/npm: "  3 passing" / "  1 failing" + nummerierte Fail-Liste (bis 10). */
+    static TestSummary parseMocha(String out) {
+        java.util.regex.Matcher mp = java.util.regex.Pattern.compile("(\\d+) passing").matcher(out);
+        java.util.regex.Matcher mf = java.util.regex.Pattern.compile("(\\d+) failing").matcher(out);
+        int passed = mp.find() ? Integer.parseInt(mp.group(1)) : 0;
+        int failed = mf.find() ? Integer.parseInt(mf.group(1)) : 0;
+        List<String> names = new ArrayList<>();
+        if (failed > 0) {
+            boolean inFails = false;
+            for (String line : out.split("\\n")) {
+                String t = line.trim();
+                if (t.matches("\\d+\\) .*")) { inFails = true; names.add(t); if (names.size() >= 10) break; }
+                else if (inFails && t.isEmpty()) break;
+            }
+        }
+        return new TestSummary(passed + failed, failed, names);
+    }
+
+    /** "✅ 649 Tests bestanden (Gradle)" bzw. "❌ 2/649 fehlgeschlagen (pytest)". */
+    static String testSummaryText(TestSummary s, String body, String cmd) {
+        String runner = body.contains(" tests completed") || body.contains("BUILD ") ? "Gradle"
+                : (body.contains(" passed") || body.contains("FAILED ") || body.contains("::") ? "pytest" : "npm");
+        if (s.failed == 0 && s.total > 0) return s.total + " Tests bestanden (" + runner + ")";
+        if (s.total > 0) return s.failed + "/" + s.total + " fehlgeschlagen (" + runner + ")";
+        return "Test-Lauf " + (body.contains("BUILD SUCCESSFUL") || body.trim().isEmpty() ? "ok" : "mit Fehlern")
+                + " (" + runner + ", " + cmd + ")";
+    }
+
+    private static String joinCmd(List<String> cmd) { return String.join(" ", cmd); }
+
+    /** Letzte n Zeichen mit Trenner; leerer Body → "". */
+    private static String tail(String body, int n) {
+        if (body == null || body.trim().isEmpty()) return "";
+        String t = body.length() > n ? "…" + body.substring(body.length() - n) : body;
+        return "\n—— Ausgabe (Schwanz) ——\n" + t;
+    }
+
+    /** Fehlschlags-Liste (max 10, wie vom Parser gefüllt). */
+    private static String failingList(TestSummary s) {
+        if (s.failingNames.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\nFehlschläge:");
+        for (String n : s.failingNames) sb.append("\n• ").append(n);
+        return sb.toString();
+    }
+
     /**
      * Führt den Befehl aus. args: command (Pflicht; String wird an Whitespace zerlegt, keine
      * Quotes-Logik – oder Array von Strings), timeoutMs (default 20000, cap 60000),
@@ -76,45 +252,50 @@ public class RunTools {
                 return ToolResult.fail("Ungültiges cwd: " + e.getMessage());
             }
             if (!dir.isDirectory()) return ToolResult.fail("cwd existiert nicht: " + cwd);
-
-            Process process;
-            try {
-                process = new ProcessBuilder(cmds)
-                        .directory(dir)
-                        .redirectErrorStream(true)
-                        .start();
-            } catch (Exception e) {
-                return ToolResult.fail("Befehl konnte nicht gestartet werden: "
-                        + (e.getMessage() != null ? e.getMessage() : e.toString()));
-            }
-            try {
-                StringBuilder out = new StringBuilder();
-                Thread reader = new Thread(() -> drain(process.getInputStream(), out));
-                reader.setDaemon(true);
-                reader.start();
-                boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
-                if (!finished) {
-                    process.destroyForcibly();
-                    try { process.waitFor(2, TimeUnit.SECONDS); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
-                    reader.join(500);
-                    String sofar = "";
-                    if (!reader.isAlive()) {   // nur lesen, wenn der Reader-Thread sicher beendet ist
-                        String full = out.toString();
-                        sofar = full.length() > 2000 ? full.substring(0, 2000) + "…" : full;
-                    }
-                    return ToolResult.fail("Timeout nach " + timeoutMs + "ms"
-                            + (sofar.isEmpty() ? "" : "; Ausgabe: " + sofar));
-                }
-                reader.join(1000);
-                int code = process.exitValue();
-                String text = "exit=" + code + "\n" + out;
-                return code == 0 ? ToolResult.ok(text) : ToolResult.fail(text);
-            } finally {
-                process.destroyForcibly(); // no-op falls bereits beendet
-            }
+            return exec(dir, cmds, timeoutMs, MAX_OUTPUT_CHARS);
         } catch (Exception e) {
             return ToolResult.fail("run_command fehlgeschlagen: "
                     + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
+    }
+
+    /** Prozess-Ausführung mit Timeout + Output-Cap (von run_command und run_tests genutzt). */
+    private static ToolResult exec(File dir, List<String> cmds, long timeoutMs, int maxOutputChars)
+            throws InterruptedException {
+        Process process;
+        try {
+            process = new ProcessBuilder(cmds)
+                    .directory(dir)
+                    .redirectErrorStream(true)
+                    .start();
+        } catch (Exception e) {
+            return ToolResult.fail("Befehl konnte nicht gestartet werden: "
+                    + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
+        try {
+            StringBuilder out = new StringBuilder();
+            Thread reader = new Thread(() -> drain(process.getInputStream(), out, maxOutputChars));
+            reader.setDaemon(true);
+            reader.start();
+            boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                try { process.waitFor(2, TimeUnit.SECONDS); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                reader.join(500);
+                String sofar = "";
+                if (!reader.isAlive()) {   // nur lesen, wenn der Reader-Thread sicher beendet ist
+                    String full = out.toString();
+                    sofar = full.length() > 2000 ? full.substring(0, 2000) + "…" : full;
+                }
+                return ToolResult.fail("Timeout nach " + timeoutMs + "ms"
+                        + (sofar.isEmpty() ? "" : "; Ausgabe: " + sofar));
+            }
+            reader.join(1000);
+            int code = process.exitValue();
+            String text = "exit=" + code + "\n" + out;
+            return code == 0 ? ToolResult.ok(text) : ToolResult.fail(text);
+        } finally {
+            process.destroyForcibly(); // no-op falls bereits beendet
         }
     }
 
@@ -169,14 +350,14 @@ public class RunTools {
         return null;
     }
 
-    /** Liest bis EOF; speichert max MAX_OUTPUT_CHARS, danach werden Restdaten nur noch verworfen. */
-    private static void drain(InputStream in, StringBuilder out) {
+    /** Liest bis EOF; speichert max maxChars, danach werden Restdaten nur noch verworfen. */
+    private static void drain(InputStream in, StringBuilder out, int maxChars) {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             char[] buf = new char[2048];
             int n;
             while ((n = reader.read(buf)) != -1) {
-                if (out.length() < MAX_OUTPUT_CHARS) {
-                    out.append(buf, 0, Math.min(n, MAX_OUTPUT_CHARS - out.length()));
+                if (out.length() < maxChars) {
+                    out.append(buf, 0, Math.min(n, maxChars - out.length()));
                 }
             }
         } catch (Exception ignored) {

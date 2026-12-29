@@ -9,6 +9,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /** run_command: echo/exit/Blocklist/Timeout/cwd – läuft auf JVM (und toybox) ohne Shell-Wrapper. */
@@ -209,5 +210,112 @@ public class RunToolsTest {
         assertTrue(r.output, r.success);
         assertTrue("Output cap " + r.output.length(),
                 r.output.length() <= RunTools.MAX_OUTPUT_CHARS + "exit=0\n".length());
+    }
+
+    // ---------- run_tests (K19 #2): Erkennung + Parser ----------
+
+    @Test
+    public void detectGradleBeforeNpmAndPytest() throws Exception {
+        java.io.File dir = tmp.newFolder();
+        // alle drei Marker → Gradle gewinnt (Reihenfolge der Checks)
+        new java.io.File(dir, "gradlew").createNewFile();
+        new java.io.File(dir, "package.json").createNewFile();
+        new java.io.File(dir, "pytest.ini").createNewFile();
+        java.util.List<String> cmd = RunTools.detectTestCommand(dir);
+        assertEquals(java.util.Arrays.asList("./gradlew", "test", "--console=plain"), cmd);
+    }
+
+    @Test
+    public void detectNpmAndPytestAndNothing() throws Exception {
+        java.io.File npm = tmp.newFolder();
+        new java.io.File(npm, "package.json").createNewFile();
+        assertEquals(java.util.Arrays.asList("npm", "test", "--silent"), RunTools.detectTestCommand(npm));
+
+        java.io.File py = tmp.newFolder();
+        new java.io.File(py, "pytest.ini").createNewFile();
+        assertEquals(java.util.Arrays.asList("python", "-m", "pytest", "-q"), RunTools.detectTestCommand(py));
+
+        java.io.File conftest = tmp.newFolder();
+        java.io.File testsDir = new java.io.File(conftest, "tests");
+        assertTrue(testsDir.mkdirs());
+        new java.io.File(testsDir, "conftest.py").createNewFile();
+        assertEquals(java.util.Arrays.asList("python", "-m", "pytest", "-q"), RunTools.detectTestCommand(conftest));
+
+        java.io.File none = tmp.newFolder();
+        assertNull(RunTools.detectTestCommand(none));
+        assertNull(RunTools.detectTestCommand(null));
+        assertNull(RunTools.detectTestCommand(new java.io.File(none, "gibtsnicht")));
+    }
+
+    @Test
+    public void gradleSummaryFromRealOutput() {
+        String out = "> Task :app:testDebugUnitTest\n\n"
+                + "com.fullaicontr.GitHubApiGitDataTest > branchNamesParsed FAILED\n"
+                + "649 tests completed, 1 failed, 1 skipped\n\nBUILD FAILED in 1m 30s\n";
+        RunTools.TestSummary s = RunTools.summarizeTests(out);
+        assertEquals(649, s.total);
+        assertEquals(1, s.failed);
+        assertEquals(1, s.failingNames.size());
+        assertTrue(s.failingNames.get(0).contains("branchNamesParsed"));
+        // Erfolg ohne failed-Teil
+        s = RunTools.summarizeTests("666 tests completed\nBUILD SUCCESSFUL");
+        assertEquals(666, s.total);
+        assertEquals(0, s.failed);
+    }
+
+    @Test
+    public void pytestSummaryFromRealOutput() {
+        String out = "tests/test_a.py F.\n"
+                + "FAILED tests/test_a.py::test_b - assert 1 == 2\n"
+                + "ERROR tests/test_c.py::test_d - ImportError\n"
+                + "1 failed, 12 passed in 2.5s\n";
+        RunTools.TestSummary s = RunTools.summarizeTests(out);
+        assertEquals(13, s.total);
+        assertEquals(1, s.failed);
+        assertEquals(2, s.failingNames.size());
+        assertEquals("FAILED tests/test_a.py::test_b", s.failingNames.get(0));
+        // alles grün
+        s = RunTools.summarizeTests("12 passed in 1.0s");
+        assertEquals(12, s.total);
+        assertEquals(0, s.failed);
+    }
+
+    @Test
+    public void mochaSummaryFromRealOutput() {
+        String out = "  Login\n    ✔ loggt ein\n\n  3 passing (2s)\n  2 failing\n\n"
+                + "  1) Login meldet Fehler:\n  2) Logout wirft:\n";
+        RunTools.TestSummary s = RunTools.summarizeTests(out);
+        assertEquals(5, s.total);
+        assertEquals(2, s.failed);
+        assertEquals(2, s.failingNames.size());
+        assertTrue(s.failingNames.get(0).startsWith("1)"));
+    }
+
+    @Test
+    public void emptyAndUnknownOutputGiveEmptySummary() {
+        RunTools.TestSummary s = RunTools.summarizeTests(null);
+        assertEquals(0, s.total);
+        assertEquals(0, s.failed);
+        s = RunTools.summarizeTests("irgendwas ohne muster");
+        assertEquals(0, s.total);
+    }
+
+    @Test
+    public void summaryTextNamesRunner() {
+        RunTools.TestSummary ok = new RunTools.TestSummary(649, 0, new java.util.ArrayList<>());
+        assertEquals("649 Tests bestanden (Gradle)",
+                RunTools.testSummaryText(ok, "649 tests completed", "./gradlew test"));
+        RunTools.TestSummary fail = new RunTools.TestSummary(13, 1, new java.util.ArrayList<>());
+        assertEquals("1/13 fehlgeschlagen (pytest)",
+                RunTools.testSummaryText(fail, "1 failed, 12 passed in 2s", "python -m pytest -q"));
+    }
+
+    @Test
+    public void runTestsWithoutSetupFailsWithHint() throws Exception {
+        // leeres Workspace-Root: kein Test-Setup → klarer Fail mit run_command-Fallback
+        ToolResult r = RunTools.runTests(ws, new JSONObject());
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Kein Test-Setup erkannt"));
+        assertTrue(r.output, r.output.contains("run_command"));
     }
 }

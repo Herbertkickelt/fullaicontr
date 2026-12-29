@@ -37,7 +37,7 @@ public class ToolRegistry {
 
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "github_push"));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "run_tests", "github_push"));
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
@@ -130,6 +130,11 @@ public class ToolRegistry {
                             .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 20000, max 60000"))
                             .put("cwd", new JSONObject().put("type", "string").put("description", "Arbeitsverzeichnis relativ zum Workspace, default '.'")),
                     new String[]{"command"}));
+            tools.put(fn("run_tests",
+                    "Führt die Test-Suite des aktiven Projekts aus (Auto-Erkennung: gradlew → ./gradlew test, package.json → npm test, pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
+                    props()
+                            .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 240000, max 300000")),
+                    null));
             tools.put(fn("checkpoint_save",
                     "Speichert einen Schnappschuss des gesamten aktiven Projekts (Rollback-Punkt). Args: id (kurzer Name, z.B. vor-refactor).",
                     props()
@@ -322,6 +327,7 @@ public class ToolRegistry {
                 case TOOL_TREE: result = ToolResult.ok(ws.tree()); break;
                 case "web_fetch": result = WebTools.fetch(ws, args, "FullAiContr/1.0"); break;
                 case "run_command": result = RunTools.run(ws, args); break;
+                case "run_tests": result = RunTools.runTests(ws, args); break;
                 case "checkpoint_save": result = checkpointTool(ws, args, false); break;
                 case "checkpoint_restore": result = checkpointTool(ws, args, true); break;
                 case "github_push":

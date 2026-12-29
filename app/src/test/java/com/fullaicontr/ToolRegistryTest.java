@@ -226,9 +226,9 @@ public class ToolRegistryTest {
     // ---------- schemasJson ----------
 
     @Test
-    public void schemasContainAllThirteenWellFormedTools() throws Exception {
+    public void schemasContainAllFourteenWellFormedTools() throws Exception {
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals(13, tools.length());
+        assertEquals(14, tools.length());
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < tools.length(); i++) {
             JSONObject t = tools.getJSONObject(i);
@@ -239,7 +239,7 @@ public class ToolRegistryTest {
             assertEquals("object", fn.getJSONObject("parameters").optString("type"));
             assertTrue(fn.optString("name"), fn.getJSONObject("parameters").has("properties"));
         }
-        assertEquals(13, names.size());
+        assertEquals(14, names.size());
         assertTrue(names.contains("list_files"));
         assertTrue(names.contains("read_file"));
         assertTrue(names.contains("write_file"));
@@ -250,6 +250,7 @@ public class ToolRegistryTest {
         assertTrue(names.contains(ToolRegistry.TOOL_TREE));
         assertTrue(names.contains("web_fetch"));
         assertTrue(names.contains("run_command"));
+        assertTrue(names.contains("run_tests"));
     }
 
     @Test
@@ -398,7 +399,7 @@ public class ToolRegistryTest {
         ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("count_lines", "Zählt Zeilen",
                 "wc -l {path}", Collections.singletonMap("path", "string"), true)));
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals("13 eingebaute + 1 Custom", 14, tools.length());
+        assertEquals("14 eingebaute + 1 Custom", 15, tools.length());
         JSONObject fn = tools.getJSONObject(tools.length() - 1).getJSONObject("function");
         assertEquals("count_lines", fn.optString("name"));
         assertTrue(fn.optString("description"), fn.optString("description").contains("Zählt Zeilen"));
@@ -513,7 +514,7 @@ public class ToolRegistryTest {
                 "{\"tools\":[{\"name\":\"count_lines\",\"description\":\"Zählt Zeilen\","
                         + "\"command\":\"wc -l {path}\",\"params\":{\"path\":\"string\"},\"gated\":true}]}");
         ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));
-        assertEquals(14, ToolRegistry.schemasJson().length());
+        assertEquals(15, ToolRegistry.schemasJson().length());
         ToolRegistry.APPROVAL = (toolName, summary) -> true;
         ws.writeFile(ws.resolve("zahlen.txt"), "eins\nzwei\n");
         ToolResult r = ToolRegistry.execute(new ToolCall("c1", "count_lines",
