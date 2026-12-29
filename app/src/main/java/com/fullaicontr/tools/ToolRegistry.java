@@ -5,6 +5,7 @@ import com.fullaicontr.ApprovalHandler;
 import com.fullaicontr.Engine;
 import com.fullaicontr.ModelCatalog;
 import com.fullaicontr.Prefs;
+import com.fullaicontr.SecretRedactor;
 import com.fullaicontr.SubagentManager;
 import com.fullaicontr.Workspace;
 import org.json.JSONArray;
@@ -303,34 +304,40 @@ public class ToolRegistry {
                     && !APPROVAL.approve(call.name, approvalSummary(call.name, args, call.argsJson))) {
                 return ToolResult.fail("Vom Nutzer abgelehnt: " + call.name);
             }
+            ToolResult result;
             switch (call.name) {
-                case "list_files": return FileTools.listFiles(ws, args);
-                case "read_file": return FileTools.readFile(ws, args);
-                case "write_file": return FileTools.writeFile(ws, args);
-                case "edit_file": return FileTools.editFile(ws, args);
-                case "delete_file": return FileTools.deleteFile(ws, args);
-                case "search_files": return FileTools.searchFiles(ws, args);
+                case "list_files": result = FileTools.listFiles(ws, args); break;
+                case "read_file": result = FileTools.readFile(ws, args); break;
+                case "write_file": result = FileTools.writeFile(ws, args); break;
+                case "edit_file": result = FileTools.editFile(ws, args); break;
+                case "delete_file": result = FileTools.deleteFile(ws, args); break;
+                case "search_files": result = FileTools.searchFiles(ws, args); break;
                 case TOOL_TASK: {
                     String role = args.optString("role", "");
                     String prompt = args.optString("prompt", "");
-                    if (role.isEmpty() || prompt.isEmpty()) return ToolResult.fail("task braucht 'role' und 'prompt'");
-                    return SubagentManager.runTask(role, prompt, engine, entry, cfg, prefs, ws);
+                    if (role.isEmpty() || prompt.isEmpty()) { result = ToolResult.fail("task braucht 'role' und 'prompt'"); break; }
+                    result = SubagentManager.runTask(role, prompt, engine, entry, cfg, prefs, ws);
+                    break;
                 }
-                case TOOL_TREE: return ToolResult.ok(ws.tree());
-                case "web_fetch": return WebTools.fetch(ws, args, "FullAiContr/1.0");
-                case "run_command": return RunTools.run(ws, args);
-                case "checkpoint_save": return checkpointTool(ws, args, false);
-                case "checkpoint_restore": return checkpointTool(ws, args, true);
+                case TOOL_TREE: result = ToolResult.ok(ws.tree()); break;
+                case "web_fetch": result = WebTools.fetch(ws, args, "FullAiContr/1.0"); break;
+                case "run_command": result = RunTools.run(ws, args); break;
+                case "checkpoint_save": result = checkpointTool(ws, args, false); break;
+                case "checkpoint_restore": result = checkpointTool(ws, args, true); break;
                 case "github_push":
-                    return GitHubTools.push(ws, prefs, args.optString("message", ""));
+                    result = GitHubTools.push(ws, prefs, args.optString("message", ""));
+                    break;
                 default: {
                     // Custom-Tool-Dispatch: Command substituieren und über run_command ausführen
                     // (gleiche Blocklist/Timeout wie run_command; pauschal gated, siehe oben).
                     CustomTool t = customTool(call.name);
-                    if (t == null) return ToolResult.fail("Unbekanntes Tool: " + call.name);
-                    return runCustomTool(ws, t, args);
+                    result = t == null ? ToolResult.fail("Unbekanntes Tool: " + call.name)
+                            : runCustomTool(ws, t, args);
                 }
             }
+            // 🔒 Secret-Redaction (K13 #6): Provider-Keys/GitHub-Token NIE in Tool-Output/Diff –
+            // schützt Modell-Kontext, Timeline-Karten und gespeicherten Verlauf gleichermaßen.
+            return SecretRedactor.apply(result, prefs);
         } catch (Exception e) {
             return ToolResult.fail(e.getMessage() != null ? e.getMessage() : e.toString());
         }

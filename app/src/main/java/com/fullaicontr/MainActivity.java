@@ -1700,9 +1700,11 @@ public class MainActivity extends AppCompatActivity {
                         if (prefs.getShowProvider()) meta = result.actualProvider + (prefs.getShowLatency() ? " · " + result.latency + "ms" : "");
                         if (prefs.getShowTimestamps()) meta = (meta == null ? "" : meta + " · ") + timeFormat.format(new Date());
                         if (result.note != null) meta = result.note + (meta == null ? "" : " · " + meta);   // z.B. "Kein Key fuer X - geantwortet hat Y"
-                        addMessage(result.text, false, meta);
-                        history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, result.text, false));
-                        if (prefs.isTts()) tts.speak(result.text);   // 🔊 automatisch vorlesen (QUEUE_FLUSH stoppt vorheriges)
+                        // 🔒 Secret-Redaction: Keys nie in Chat-Antwort/Verlauf (Modell könnte User-Keys echoen)
+                        String safeText = SecretRedactor.redact(result.text, SecretRedactor.secrets(prefs));
+                        addMessage(safeText, false, meta);
+                        history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, safeText, false));
+                        if (prefs.isTts()) tts.speak(safeText);   // 🔊 automatisch vorlesen (QUEUE_FLUSH stoppt vorheriges)
                     }
                     isProcessing.set(false);
                     sendButton.setEnabled(true);
@@ -2056,9 +2058,12 @@ public class MainActivity extends AppCompatActivity {
                 if (prefs.getShowTimestamps()) meta += " · " + timeFormat.format(new Date());
                 if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
                 if (liveIdx[0] >= 0) { chatAdapter.removeAt(liveIdx[0]); liveIdx[0] = -1; }
-                addMessage(fFinal, false, meta);
-                history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
-                if (prefs.isTts()) tts.speak(fFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)
+                // 🔒 Secret-Redaction: Keys nie in Agent-Antwort/Verlauf/TTS (Modell könnte User-Keys echoen).
+                // Auto-Dateien bekommen das ORIGINAL – Dateiinhalte werden nicht maskiert/verfälscht.
+                String safeFinal = SecretRedactor.redact(fFinal, SecretRedactor.secrets(prefs));
+                addMessage(safeFinal, false, meta);
+                history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, safeFinal, false));
+                if (prefs.isTts()) tts.speak(safeFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)
 
                 // ---- Auto-Dateien: modell-/provider-unabhängig aus dem Antwort-Text ----
                 applyAutoFiles(ws, fFinal, snapshot);
