@@ -14,4 +14,12 @@
         <item name="android:textColorPrimary">@color/bubble_bot_text</item>
         <item name="android:textColorSecondary">@color/bubble_system_text</item>
     </style>
+
+    <!-- Popup-Menüs (Overflow) immer hell mit dunkler Schrift – unabhängig vom Dark-ActionBar-Overlay der Toolbar -->
+    <style name="ThemeOverlay.FullAiContr.Popup" parent="ThemeOverlay.Material3.Light">
+        <item name="colorSurface">@color/bubble_bot</item>
+        <item name="android:colorBackground">@color/bubble_bot</item>
+        <item name="android:textColorPrimary">@color/bubble_bot_text</item>
+        <item name="android:textColorSecondary">@color/bubble_system_text</item>
+    </style>
 </resources>

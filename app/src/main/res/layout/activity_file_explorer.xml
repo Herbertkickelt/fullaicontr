@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Datei-Explorer (DESIGN.md §11): Toolbar + Workspace-Baum + FAB für neue Dateien. -->
+<!-- Datei-Explorer (DESIGN.md §11, A7): Toolbar + TabLayout (Dateien · Versionen · Diffs).
+     Tab 1 = Dashboard-Kopf + Suchzeile + Workspace-Baum + FAB (bisheriger Inhalt),
+     Tab 2 = eingebettete Checkpoint-Historie (renderVersionsTab),
+     Tab 3 = Checkpoint-Vergleich (Spinner + monospace-Text + Aktualisieren-Button). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -13,6 +16,7 @@
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
+            app:popupTheme="@style/ThemeOverlay.FullAiContr.Popup"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/colorPrimary"
@@ -22,70 +26,162 @@
             app:subtitleTextColor="#CFD8DC"/>
     </com.google.android.material.appbar.AppBarLayout>
 
-    <!-- Dashboard-Kopf: Projekt-Statistik (Dateien · Ordner · Größe · zuletzt geändert). -->
-    <TextView
-        android:id="@+id/dashboardHead"
+    <!-- A7: Tab-Leiste für die 3 Bereiche (Sichtbarkeiten schaltet FileExplorerActivity.showTab). -->
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/explorerTabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_chat"
-        android:ellipsize="end"
-        android:padding="12dp"
-        android:singleLine="true"
-        android:textColor="?android:attr/textColorSecondary"
-        android:textSize="12sp"/>
-
-    <!-- Suchzeile: Dateiname-Filter (aktiv = flache Trefferliste statt Baum). -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <EditText
-            android:id="@+id/searchInput"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="🔍 Dateien filtern…"
-            android:imeOptions="actionDone"
-            android:importantForAutofill="no"
-            android:inputType="text"
-            android:maxLines="1"
-            android:padding="12dp"/>
-
-        <TextView
-            android:id="@+id/searchClear"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Filter leeren"
-            android:padding="12dp"
-            android:text="✕"
-            android:textSize="16sp"/>
-    </LinearLayout>
+        android:background="@color/colorPrimary"
+        app:tabGravity="fill"
+        app:tabIndicatorColor="#FFFFFF"
+        app:tabMode="fixed"
+        app:tabSelectedTextColor="#FFFFFF"
+        app:tabTextColor="#CFD8DC"/>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/fileRecycler"
+        <!-- ── Tab 1 „Dateien": Dashboard-Kopf + Suchzeile + Baum-RecyclerView + FAB ── -->
+        <LinearLayout
+            android:id="@+id/tabFiles"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/bg_chat"
-            android:clipToPadding="false"
-            android:paddingTop="6dp"
-            android:paddingBottom="80dp"/>
+            android:orientation="vertical">
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fabNewFile"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|end"
-            android:layout_margin="16dp"
-            android:src="@android:drawable/ic_input_add"
-            android:contentDescription="Neue Datei"
-            app:backgroundTint="@color/colorPrimary"
-            app:tint="#FFFFFF"/>
+            <!-- Dashboard-Kopf: Projekt-Statistik (Dateien · Ordner · Größe · zuletzt geändert). -->
+            <TextView
+                android:id="@+id/dashboardHead"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/bg_chat"
+                android:ellipsize="end"
+                android:padding="12dp"
+                android:singleLine="true"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="12sp"/>
+
+            <!-- Suchzeile: Dateiname-Filter (aktiv = flache Trefferliste statt Baum). -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/searchInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="🔍 Dateien filtern…"
+                    android:imeOptions="actionDone"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:padding="12dp"/>
+
+                <TextView
+                    android:id="@+id/searchClear"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="Filter leeren"
+                    android:padding="12dp"
+                    android:text="✕"
+                    android:textSize="16sp"/>
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/fileRecycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/bg_chat"
+                    android:clipToPadding="false"
+                    android:paddingTop="6dp"
+                    android:paddingBottom="80dp"/>
+
+                <com.google.android.material.floatingactionbutton.FloatingActionButton
+                    android:id="@+id/fabNewFile"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|end"
+                    android:layout_margin="16dp"
+                    android:src="@android:drawable/ic_input_add"
+                    android:contentDescription="Neue Datei"
+                    app:backgroundTint="@color/colorPrimary"
+                    app:tint="#FFFFFF"/>
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- ── Tab 2 „Versionen": eingebettete Checkpoint-Historie (renderVersionsTab) ── -->
+        <LinearLayout
+            android:id="@+id/tabVersions"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:id="@+id/versionsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- ── Tab 3 „Diffs": Checkpoint wählen + Vergleichstext (monospace) ── -->
+        <LinearLayout
+            android:id="@+id/tabDiffs"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Spinner
+                    android:id="@+id/diffCheckpointSpinner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"/>
+
+                <Button
+                    android:id="@+id/btnRefreshDiff"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔄 Aktualisieren"/>
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/diffTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:padding="4dp"
+                    android:textIsSelectable="true"
+                    android:textSize="12sp"/>
+            </ScrollView>
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

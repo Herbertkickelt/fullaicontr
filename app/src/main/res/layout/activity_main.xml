@@ -13,6 +13,7 @@
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
+            app:popupTheme="@style/ThemeOverlay.FullAiContr.Popup"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             app:title="FullAiContr"
@@ -110,6 +111,15 @@
             android:paddingTop="8dp"
             android:paddingBottom="8dp"/>
 
+    <!-- Vorschlags-Chips im leeren Chat (Gemini-Stil) -->
+    <LinearLayout
+            android:id="@+id/suggestionRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="8dp"
+            android:visibility="gone"/>
+
     <!-- Kompakter Status: Projekt · Modell · Route (übersichtlich statt Emoji-Overload) -->
     <TextView
             android:id="@+id/statusLine"
@@ -121,6 +131,16 @@
             android:textColor="#8A93A0"
             android:singleLine="true"
             android:ellipsize="end"
+            android:text=""/>
+    <TextView
+            android:id="@+id/diffBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingBottom="4dp"
+            android:textSize="12sp"
+            android:textColor="#7BD88F"
+            android:visibility="gone"
+            android:clickable="true" android:focusable="true"
             android:text=""/>
 
     <!-- Umschaltbare Ansichten (Agent/Subagenten/Text) – sichtbar nur bei aktivem Agent-Modus -->

@@ -48,6 +48,14 @@
             android:exported="false"
             android:parentActivityName="com.fullaicontr.MainActivity"/>
 
+        <!-- ⚙️ Einstellungen (Phase A8): flache Liste mit Suche; speichert direkt in Prefs,
+             MainActivity refreshed die Modell-UI in onResume -->
+        <activity
+            android:name="com.fullaicontr.SettingsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName="com.fullaicontr.MainActivity"/>
+
         <service
             android:name="com.fullaicontr.AgentForegroundService"
             android:exported="false"

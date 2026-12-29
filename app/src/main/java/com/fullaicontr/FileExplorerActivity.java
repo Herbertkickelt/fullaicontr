@@ -15,9 +15,12 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -28,6 +31,7 @@ import androidx.appcompat.widget.Toolbar;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.annotation.NonNull;
+import com.google.android.material.tabs.TabLayout;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,6 +53,8 @@ import java.util.TreeMap;
  * Verzeichnissen, Viewer/Editor-Dialog (SyntaxHighlighter-Vorschau, Bearbeiten-Toggle, Speichern
  * mit Verwerfen-Bestätigung), neue Datei (FAB), neuer Ordner, Löschen und Umbenennen
  * (Long-Click) – alles über die Workspace-Methoden mit Pfad-Traversal-Schutz.
+ * A7: Tab-Leiste „Dateien · Versionen · Diffs" – Checkpoint-Historie und Checkpoint-Diff
+ * sind eingebettete Tabs statt verstreuter Menüpunkte/Dialoge.
  */
 public class FileExplorerActivity extends AppCompatActivity {
 
@@ -72,6 +78,16 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     /** ANR-Fix A1: Guard gegen doppelte/gleichzeitige ZIP-Operationen (Export/Import). */
     private boolean zipBusy;
+
+    // A7 Explorer-Tabs: Container der 3 Bereiche + eingebettete Versions-/Diff-Ansichten
+    private LinearLayout tabFiles, tabVersions, tabDiffs;
+    /** Tab 2 „Versionen": dynamisch befüllter Inhalts-Container (renderVersionsTab). */
+    private LinearLayout versionsContainer;
+    /** Tab 3 „Diffs": Checkpoint-Auswahl + Vergleichstext. */
+    private Spinner diffSpinner;
+    private TextView diffTextView;
+    /** Im Diff-Tab gewählter Checkpoint (bleibt über Re-Renders erhalten, wenn noch existiert). */
+    private String selectedDiffId;
 
     /** Ein Eintrag der flachen Baum-Liste. */
     private static class Entry {
@@ -137,6 +153,38 @@ public class FileExplorerActivity extends AppCompatActivity {
 
         findViewById(R.id.fabNewFile).setOnClickListener(v -> showCreateDialog(true));
 
+        // A7 Explorer-Tabs: Dateien · Versionen · Diffs (Sichtbarkeiten + Rendering bei Wechsel)
+        tabFiles = findViewById(R.id.tabFiles);
+        tabVersions = findViewById(R.id.tabVersions);
+        tabDiffs = findViewById(R.id.tabDiffs);
+        versionsContainer = findViewById(R.id.versionsContainer);
+        diffSpinner = findViewById(R.id.diffCheckpointSpinner);
+        diffTextView = findViewById(R.id.diffTextView);
+        TabLayout tabs = findViewById(R.id.explorerTabs);
+        tabs.addTab(tabs.newTab().setText("📁 Dateien"));
+        tabs.addTab(tabs.newTab().setText("🕘 Versionen"));
+        tabs.addTab(tabs.newTab().setText("🔍 Diffs"));
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override public void onTabSelected(TabLayout.Tab tab) { showTab(tab.getPosition()); }
+            @Override public void onTabUnselected(TabLayout.Tab tab) { }
+            @Override public void onTabReselected(TabLayout.Tab tab) { showTab(tab.getPosition()); }
+        });
+        diffSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                Object sel = diffSpinner.getSelectedItem();
+                selectedDiffId = sel instanceof String ? (String) sel : null;
+                updateDiffText();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {
+                selectedDiffId = null;
+                updateDiffText();
+            }
+        });
+        findViewById(R.id.btnRefreshDiff).setOnClickListener(v -> {
+            renderDiffsTab();
+            toast("🔄 Vergleich aktualisiert");
+        });
+
         zipExportLauncher = registerForActivityResult(new ActivityResultContracts.CreateDocument("application/zip"),
                 uri -> { if (uri != null) exportActiveTo(uri); });
         zipImportLauncher = registerForActivityResult(new ActivityResultContracts.OpenDocument(),
@@ -164,6 +212,7 @@ public class FileExplorerActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.file_explorer_menu, menu);
+        menu.removeItem(R.id.action_versions);   // A7: „Versionen" ist jetzt eigener Tab
         return true;
     }
 
@@ -172,7 +221,6 @@ public class FileExplorerActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_new_folder) { showCreateDialog(false); return true; }
         if (id == R.id.action_projects) { showProjectsDialog(); return true; }
-        if (id == R.id.action_versions) { showCheckpointsDialog(); return true; }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -441,29 +489,58 @@ public class FileExplorerActivity extends AppCompatActivity {
         return new CheckpointManager(ws.getWorkspaceRoot());
     }
 
-    /** Historie-Dialog des aktiven Projekts; ohne aktives Projekt nur Hinweis-Toasts. */
-    private void showCheckpointsDialog() {
-        final String proj = ws.getActiveProject();
-        if (proj == null || proj.isEmpty()) { toast("Erst ein Projekt wählen (🗂️ Projekte)"); return; }
+    // =====================================================================================
+    // A7 Explorer-Tabs. Tab 2 „Versionen": Checkpoint-Historie eingebettet (statt Dialog);
+    // Tab 3 „Diffs": Checkpoint ↔ aktueller Stand als monospace-Text. Nach Restore/Löschen/
+    // Snapshot läuft die Konsistenz über rebuild() → refreshVisibleTabs() (Versions-Tab neu).
+    // =====================================================================================
 
-        List<String> cps = checkpoints().listCheckpoints(proj);
-        final AlertDialog[] historyHolder = new AlertDialog[1];   // Long-Click-Handler brauchen die Dialog-Ref
-        LinearLayout lay = new LinearLayout(this);
-        lay.setOrientation(LinearLayout.VERTICAL);
+    /** Tab wechseln: Container-Sichtbarkeiten umschalten, Versionen/Diffs bei Bedarf rendern. */
+    private void showTab(int pos) {
+        tabFiles.setVisibility(pos == 0 ? View.VISIBLE : View.GONE);
+        tabVersions.setVisibility(pos == 1 ? View.VISIBLE : View.GONE);
+        tabDiffs.setVisibility(pos == 2 ? View.VISIBLE : View.GONE);
+        if (pos == 1) renderVersionsTab(versionsContainer);
+        if (pos == 2) renderDiffsTab();
+    }
+
+    /** Sichtbare Sonder-Tabs nach Inhalts-Änderungen frisch rendern (von rebuild() aus). */
+    private void refreshVisibleTabs() {
+        if (tabVersions.getVisibility() == View.VISIBLE) renderVersionsTab(versionsContainer);
+        if (tabDiffs.getVisibility() == View.VISIBLE) renderDiffsTab();
+    }
+
+    /**
+     * Tab 2 „Versionen": Inhalt des früheren Checkpoints-Dialogs als eingebettete Ansicht –
+     * Liste der Checkpoints (dynamische TextViews, Long-Press = Optionen) + Snapshot-Button.
+     */
+    private void renderVersionsTab(LinearLayout container) {
+        container.removeAllViews();
+        final String proj = ws.getActiveProject();
         int pad = dp(16);
-        lay.setPadding(pad, pad, pad, pad);
+        container.setPadding(pad, pad, pad, pad);
 
         TextView hint = new TextView(this);
         hint.setText("Long-Press auf eine Version = Wiederherstellen / Vergleichen / Löschen.");
         hint.setTextSize(12);
-        lay.addView(hint);
+        container.addView(hint);
 
+        if (proj == null || proj.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("⚠️ Erst ein Projekt wählen (Menü 🗂️ Projekte).");
+            empty.setTextSize(14);
+            empty.setPadding(0, pad, 0, 0);
+            container.addView(empty);
+            return;
+        }
+
+        List<String> cps = checkpoints().listCheckpoints(proj);
         if (cps.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("  (noch keine Checkpoints – unten einen Snapshot erstellen)");
             empty.setTextSize(12);
             empty.setPadding(0, pad / 2, 0, 0);
-            lay.addView(empty);
+            container.addView(empty);
         }
         for (String cpId : cps) {
             TextView tv = new TextView(this);
@@ -472,42 +549,32 @@ public class FileExplorerActivity extends AppCompatActivity {
             tv.setTextIsSelectable(false);
             tv.setTypeface(android.graphics.Typeface.MONOSPACE);
             tv.setText("🕘 " + cpId);
-            tv.setOnLongClickListener(v -> { showCheckpointOptions(historyHolder[0], proj, cpId); return true; });
-            lay.addView(tv);
+            tv.setOnLongClickListener(v -> { showCheckpointOptions(proj, cpId); return true; });
+            container.addView(tv);
         }
 
         Button snapBtn = new Button(this);
         snapBtn.setText("📸 Neuen Snapshot jetzt");
         snapBtn.setOnClickListener(v -> showSnapshotDialog(proj));
-        lay.addView(snapBtn);
-
-        ScrollView sc = new ScrollView(this);
-        sc.addView(lay);
-        AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("🕘 Versionen – " + proj)
-                .setView(sc)
-                .setNegativeButton("Schließen", null)
-                .create();
-        historyHolder[0] = dlg;
-        dlg.show();
+        container.addView(snapBtn);
     }
 
     /** Long-Press-Optionen für einen Checkpoint: Wiederherstellen / Vergleichen / Löschen. */
-    private void showCheckpointOptions(final AlertDialog historyDlg, final String proj, final String id) {
+    private void showCheckpointOptions(final String proj, final String id) {
         new AlertDialog.Builder(this)
                 .setTitle("🕘 " + id)
                 .setItems(new String[]{"⏪ Wiederherstellen", "🔍 Vergleichen mit aktuell", "🗑️ Löschen"},
                         (d, which) -> {
-                            if (which == 0) confirmRestore(historyDlg, proj, id);
+                            if (which == 0) confirmRestore(proj, id);
                             else if (which == 1) showDiffDialog(proj, id);
-                            else confirmDeleteCheckpoint(historyDlg, proj, id);
+                            else confirmDeleteCheckpoint(proj, id);
                         })
                 .setNegativeButton("Abbrechen", null)
                 .show();
     }
 
     /** Restore mit Warnung: ALLE aktuellen Dateien werden ersetzt. Danach rebuild + Stats-Toast. */
-    private void confirmRestore(final AlertDialog historyDlg, final String proj, final String id) {
+    private void confirmRestore(final String proj, final String id) {
         new AlertDialog.Builder(this)
                 .setTitle("⏪ Checkpoint wiederherstellen")
                 .setMessage("ALLE aktuellen Dateien von \"" + proj + "\" werden ersetzt durch den Stand von \""
@@ -521,13 +588,12 @@ public class FileExplorerActivity extends AppCompatActivity {
                     } catch (Exception e) {
                         toast("❌ Wiederherstellen fehlgeschlagen: " + e.getMessage());
                     }
-                    if (historyDlg != null && historyDlg.isShowing()) historyDlg.dismiss();
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
     }
 
-    private void confirmDeleteCheckpoint(final AlertDialog historyDlg, final String proj, final String id) {
+    private void confirmDeleteCheckpoint(final String proj, final String id) {
         new AlertDialog.Builder(this)
                 .setTitle("🗑️ Checkpoint löschen")
                 .setMessage("Checkpoint \"" + id + "\" endgültig löschen?")
@@ -538,10 +604,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                     } catch (Exception e) {
                         toast("❌ Löschen fehlgeschlagen: " + e.getMessage());
                     }
-                    if (historyDlg != null && historyDlg.isShowing()) {
-                        historyDlg.dismiss();
-                        showCheckpointsDialog();   // Liste frisch aufbauen
-                    }
+                    rebuild();   // A7: Versionen-Tab über refreshVisibleTabs neu rendern
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
@@ -567,6 +630,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                     try {
                         CheckpointManager.Stats s = checkpoints().snapshot(proj, id, ws.getRoot());
                         toast("📸 Snapshot \"" + id + "\": " + s.summary());
+                        rebuild();   // A7: Versionen-Tab + Diff-Auswahl frisch aufbauen
                     } catch (Exception e) {
                         toast("❌ Snapshot fehlgeschlagen: " + e.getMessage());
                     }
@@ -591,6 +655,41 @@ public class FileExplorerActivity extends AppCompatActivity {
                 .setView(sc)
                 .setPositiveButton("OK", null)
                 .show();
+    }
+
+    // ---------------------------------------------------------------------------------
+    // A7 Tab 3 „Diffs": Spinner-Checkpoint-Auswahl + buildCheckpointDiff als Text
+    // ---------------------------------------------------------------------------------
+
+    /** Tab 3 aufbauen: Checkpoint-Spinner füllen (Auswahl erhalten, wenn möglich) + Text aktualisieren. */
+    private void renderDiffsTab() {
+        String proj = ws.getActiveProject();
+        List<String> cps = (proj == null || proj.isEmpty())
+                ? new ArrayList<>() : checkpoints().listCheckpoints(proj);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, cps);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        diffSpinner.setAdapter(ad);
+        if (selectedDiffId != null) {
+            int idx = cps.indexOf(selectedDiffId);
+            if (idx >= 0) diffSpinner.setSelection(idx);
+        }
+        updateDiffText();
+    }
+
+    /** Vergleichstext zum aktuell gewählten Checkpoint setzen (inkl. Hinweise ohne Projekt/Checkpoints). */
+    private void updateDiffText() {
+        String proj = ws.getActiveProject();
+        if (proj == null || proj.isEmpty()) {
+            diffTextView.setText("⚠️ Erst ein Projekt wählen (Menü 🗂️ Projekte).\n\n"
+                    + "Hier siehst du die Unterschiede zwischen einem Checkpoint und dem aktuellen Projektstand.");
+            return;
+        }
+        Object sel = diffSpinner.getSelectedItem();
+        if (!(sel instanceof String)) {
+            diffTextView.setText("(noch keine Checkpoints – im Tab „Versionen“ einen Snapshot erstellen)");
+            return;
+        }
+        diffTextView.setText(buildCheckpointDiff(proj, (String) sel));
     }
 
     /** Größen-Cap für Byte-Vergleich: darunter echter Byte-Compare, darüber nur Existenz+Größe. */
@@ -711,6 +810,7 @@ public class FileExplorerActivity extends AppCompatActivity {
         }
         adapter.notifyDataSetChanged();
         updateDashboard();
+        refreshVisibleTabs();   // A7: Versionen/Diffs mit aktuellem Stand halten
     }
 
     private void walk(File dir, int depth) {

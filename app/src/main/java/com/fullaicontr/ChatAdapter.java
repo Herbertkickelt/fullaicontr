@@ -33,6 +33,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     public static final int TYPE_SYSTEM = 2;
     /** Tool-Karte des Agent-Modus (DESIGN.md §12) – ViewType passt zu ChatMessage.TYPE_TOOL. */
     public static final int TYPE_TOOL = 3;
+    /** Task-Dashboard-Karte (Phase A6): aggregierte Agent-Schritte, lebt nur während des Laufs
+     *  (eigener Typ – wird von loadActiveSession/saveHistory wie TYPE_TOOL ignoriert/überlebt
+     *  einen Lauf nicht; Runner ruft am Ende setDashboard("")). */
+    public static final int TYPE_DASHBOARD = 4;
 
     // ---- Ansichten (umschaltbar): was ist im Chat sichtbar ----
     public static final int VIEW_ALL = 0;    // alles (Standard)
@@ -93,6 +97,11 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final List<Integer> visible = new ArrayList<>();
     private int viewMode = VIEW_ALL;
     private float fontSizeSp = 15f;   // Einstellung "Schriftgröße im Chat" (vorher gespeichert, aber nie angewendet)
+
+    // ---- 📋 Task-Dashboard-Karte (Phase A6) ----
+    /** Auf-/Zugeklappt-Zustand der Dashboard-Karte – Adapter-weit (nur EINE Karte existiert),
+     *  nicht pro Item, damit der Zustand Render-/Recycling-zyklen überlebt. */
+    private boolean dashboardExpanded = false;
 
     // ---- 👍/👎 Qualitäts-Bewertung (Daumen unter Bot-Antworten) ----
     /** Rückmeldung des Nutzers zur Antwort-Qualität; bewertet den aktuellen Provider
@@ -253,6 +262,39 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (any) notifyDataSetChanged();
     }
 
+    /** 📋 Dashboard-Karte setzen (Phase A6): ersetzt/erstellt die Karte IMMER an Position 0.
+     *  Nur ein nicht-leerer Text erzeugt/aktualisiert die Karte; leer → bestehende Karte entfernen
+     *  (Aufräumen am Lauf-Ende). Einfach gehalten: notifyDataSetChanged.
+     *  Anschluss (MainActivity/Runner): bei jedem Tool-Event
+     *  {@code chatAdapter.setDashboard(dashboard.render())}, am Ende {@code setDashboard("")}. */
+    public void setDashboard(String renderText) {
+        int idx = findDashboardIndex();
+        if (renderText == null || renderText.isEmpty()) {
+            if (idx >= 0) {
+                items.remove(idx);
+                rebuildVisible();
+                notifyDataSetChanged();
+            }
+            return;
+        }
+        if (idx >= 0) {
+            items.get(idx).text = renderText;
+        } else {
+            DisplayMessage m = new DisplayMessage(TYPE_DASHBOARD, renderText, null, false);
+            items.add(0, m);
+        }
+        rebuildVisible();
+        notifyDataSetChanged();
+    }
+
+    /** Index der Dashboard-Karte in ALLEN items, sonst -1. */
+    private int findDashboardIndex() {
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).type == TYPE_DASHBOARD) return i;
+        }
+        return -1;
+    }
+
     public void clear() {
         items.clear();
         rebuildVisible();
@@ -273,9 +315,12 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (viewType == TYPE_USER) layoutRes = R.layout.item_message_user;
         else if (viewType == TYPE_BOT) layoutRes = R.layout.item_message_bot;
         else if (viewType == TYPE_TOOL) layoutRes = R.layout.item_tool_call;
+        else if (viewType == TYPE_DASHBOARD) layoutRes = R.layout.item_dashboard;
         else layoutRes = R.layout.item_message_system;
         View v = LayoutInflater.from(parent.getContext()).inflate(layoutRes, parent, false);
-        return viewType == TYPE_TOOL ? new ToolViewHolder(v) : new MessageViewHolder(v);
+        if (viewType == TYPE_TOOL) return new ToolViewHolder(v);
+        if (viewType == TYPE_DASHBOARD) return new DashboardViewHolder(v);
+        return new MessageViewHolder(v);
     }
 
     @Override
@@ -285,6 +330,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
         if (holder instanceof ToolViewHolder) {
             bindToolCard((ToolViewHolder) holder, m, ctx);
+            return;
+        }
+        if (holder instanceof DashboardViewHolder) {
+            bindDashboard((DashboardViewHolder) holder, m, ctx);
             return;
         }
         MessageViewHolder h = (MessageViewHolder) holder;
@@ -551,6 +600,20 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         });
     }
 
+    /** 📋 Dashboard-Karte binden (Phase A6): Text setzen, eingeklappt maxLines=1
+     *  (ellipsize=end aus dem Layout), aufgeklappt maxLines=8 – Klick auf die Karte toggelt
+     *  den Adapter-weiten Zustand {@code dashboardExpanded} (kein Pro-Item-State, es gibt
+     *  nur eine Karte). */
+    private void bindDashboard(DashboardViewHolder h, DisplayMessage m, Context ctx) {
+        h.tvDashboard.setText(m.text);
+        h.tvDashboard.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        h.tvDashboard.setMaxLines(dashboardExpanded ? 8 : 1);
+        h.itemView.setOnClickListener(v -> {
+            dashboardExpanded = !dashboardExpanded;
+            h.tvDashboard.setMaxLines(dashboardExpanded ? 8 : 1);
+        });
+    }
+
     private void applyToolExpanded(ToolViewHolder h, DisplayMessage m) {
         h.contentContainer.setVisibility(m.toolExpanded ? View.VISIBLE : View.GONE);
         // tvToolDetail: eingeklappt maxLines=0 (versteckt), ausgeklappt vollständig
@@ -645,6 +708,15 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             tvToolArgsSummary = itemView.findViewById(R.id.tvToolArgsSummary);
             tvToolDetail = itemView.findViewById(R.id.tvToolDetail);
             tvToolDiff = itemView.findViewById(R.id.tvToolDiff);
+        }
+    }
+
+    /** 📋 Dashboard-Karte (Phase A6): nur der Aggregat-Text. */
+    static class DashboardViewHolder extends RecyclerView.ViewHolder {
+        TextView tvDashboard;
+        DashboardViewHolder(View itemView) {
+            super(itemView);
+            tvDashboard = itemView.findViewById(R.id.tvDashboard);
         }
     }
 }

@@ -17,4 +17,13 @@
     <string name="chats_delete_confirm">Diese Konversation wirklich löschen?</string>
     <string name="chats_delete_active_hint">Diese Konversation ist aktiv – MainActivity lädt automatisch neu.</string>
     <string name="chats_subtitle_messages">%1$d Nachrichten</string>
+
+    <!-- ⚙️ SettingsActivity (Phase A8): Toolbar, Suche, Speichern -->
+    <string name="settings_title">⚙️ Einstellungen</string>
+    <string name="settings_search_hint">🔍 Einstellungen durchsuchen…</string>
+    <string name="settings_save">💾 Speichern</string>
+    <string name="settings_saved">Einstellungen gespeichert</string>
+
+    <!-- Such-Tag-Key für suchbare Settings-Zeilen (setTag(R.id.settings_searchable, keywords)) -->
+    <item type="id" name="settings_searchable"/>
 </resources>

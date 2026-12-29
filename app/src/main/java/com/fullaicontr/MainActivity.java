@@ -60,10 +60,13 @@ public class MainActivity extends AppCompatActivity {
 
     private BudgetManager budget;               // 💰 Budget-Verdrahtung (ROADMAP K15)
     private String runningTask = "";            // für AgentRunState (Crash-Recovery)
-    private TextView statusLine;                // kompakter Status: Projekt · Modell · Route
+    private TextView statusLine;
+    private android.widget.TextView diffBadge;   // 🔍 Badge: Änderungen vs. letzter Checkpoint
     private android.widget.TextView chipModel;  // Composer-Modell-Chip
+    private android.widget.LinearLayout suggestionRow;   // Vorschläge im leeren Chat
     private ChatSessions sessions;              // Multi-Konversationen
-    private QualityTracker qualityTracker;      // Daumen-Bewertungen pro Provider
+    private QualityTracker qualityTracker;      // Daumen-Bewertungen
+    private final TaskDashboard dash = new TaskDashboard();   // A6: Schritte während des Laufs pro Provider
 
     /** UI-Callback nur an lebender Activity ausführen (verhindert BadTokenException bei Dialogen). */
     private void runIfAlive(Runnable r) {
@@ -134,6 +137,8 @@ public class MainActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
 
         statusLine = findViewById(R.id.statusLine);
+        diffBadge = findViewById(R.id.diffBadge);
+        if (diffBadge != null) diffBadge.setOnClickListener(v -> showDiffDrawer());
         chipModel = findViewById(R.id.chipModel);
         if (chipModel != null) chipModel.setOnClickListener(v -> showModelCatalog());
         android.widget.TextView chipAt = findViewById(R.id.chipAt);
@@ -150,6 +155,32 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
         }
+        suggestionRow = findViewById(R.id.suggestionRow);
+        if (suggestionRow != null) {
+            String[][] tips = {
+                    {"Was ist in diesem Projekt? Fasse Struktur und Zweck zusammen."},
+                    {"Schreibe Unit-Tests für die wichtigste Klasse im Projekt."},
+                    {"Erstelle eine README für dieses Projekt."}};
+            for (int ti = 0; ti < tips.length; ti++) {
+                android.widget.TextView chip = new android.widget.TextView(this);
+                chip.setText(tips[ti][0]);
+                chip.setTextSize(13);
+                chip.setPadding(dp(12), dp(8), dp(12), dp(8));
+                chip.setBackgroundResource(R.drawable.chip_bg);
+                chip.setClickable(true);
+                int tIdx = ti;
+                chip.setOnClickListener(v -> {
+                    inputText.setText(tips[tIdx][0]);
+                    inputText.setSelection(inputText.getText().length());
+                });
+                suggestionRow.addView(chip);
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(4), 0, dp(4), 0);
+                chip.setLayoutParams(lp);
+            }
+        }
+        updateSuggestions();
         sessions = new ChatSessions(prefs.getChatSessions());
         chatAdapter.setMessageMenuListener(this::showMessageMenu);
         // 💥 Crash-Recovery: App wurde während eines Agent-Laufs beendet?
@@ -380,7 +411,7 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.action_files) { startActivity(new Intent(this, FileExplorerActivity.class)); return true; }
-        if (id == R.id.action_settings) { showSettingsDialog(); return true; }
+        if (id == R.id.action_settings) { startActivity(new Intent(this, SettingsActivity.class)); return true; }
         if (id == R.id.action_add_provider) { ProviderManagerDialog.show(this, prefs, () -> refreshModels(currentFilter())); return true; }
         if (id == R.id.action_catalog) { showModelCatalog(); return true; }
         if (id == R.id.action_add_personality) { showAddPersonalityDialog(); return true; }
@@ -1604,7 +1635,9 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onToolCall(ToolCall c) {
                 runOnUiThread(() -> {
                     if (stale(gen)) return;
+                    dash.add(c.name, buildArgsSummary(c));
                     chatAdapter.add(ChatAdapter.DisplayMessage.tool(c.name, buildArgsSummary(c)));
+                    chatAdapter.setDashboard(dash.render());
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
             }
@@ -1622,6 +1655,8 @@ public class MainActivity extends AppCompatActivity {
                     tm.toolStatus = r.success ? 1 : 2;
                     tm.toolDetail = buildToolDetail(c, r);
                     tm.toolDiff = r.diff;
+                    dash.complete(c.name, buildArgsSummary(c), r.success);
+                    chatAdapter.setDashboard(dash.render());
                     if (idx >= 0) chatAdapter.notifyItemAt(idx);   // FIX: items-Index -> sichtbare Position
                     if (prefs.getAutoScroll() && !prefs.isCleanView()) scrollToBottom();
                 });
@@ -1898,6 +1933,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (statusLine != null) updateStatusLine();
+        chatAdapter.setFontSize(prefs.getFontSize());
+        if (copyButton != null) copyButton.setVisibility(prefs.getCopyButton() ? View.VISIBLE : View.GONE);
+        refreshModels(currentFilter());
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         autoSyncBackup();
@@ -1912,6 +1956,74 @@ public class MainActivity extends AppCompatActivity {
         AgentForegroundService.stop(this);   // falls Agent noch läuft: Notification + WakeLock sauber beenden
         tts.shutdown();   // 🔊 Sprachausgabe sauber freigeben
         super.onDestroy();
+    }
+
+    /** 🔍 Diff-Review-Drawer (Badge-Klick): letzter Auto-Checkpoint vs. aktuell, Restore pro Datei. */
+    private void showDiffDrawer() {
+        Workspace ws = Workspace.forContext(this);
+        String project = ws.getActiveProject();
+        if (project == null || ws.getActiveProject() == null) { Toast.makeText(this, "Kein Projekt aktiv", Toast.LENGTH_SHORT).show(); return; }
+        // letzter Auto-Checkpoint finden
+        CheckpointManager cm = new CheckpointManager(ws.getWorkspaceRoot());
+        java.util.List<String> ids = cm.listCheckpoints(project);
+        String latest = null;
+        for (String id : ids) if (id.startsWith("auto-")) { latest = id; break; }
+        if (latest == null && !ids.isEmpty()) latest = ids.get(0);
+        if (latest == null) { Toast.makeText(this, "Keine Checkpoints vorhanden", Toast.LENGTH_SHORT).show(); return; }
+        java.io.File cpDir = new java.io.File(new java.io.File(
+                new java.io.File(ws.getWorkspaceRoot(), CheckpointManager.CHECKPOINTS_DIR), project), latest);
+        java.util.List<DiffDrawer.FileChange> changes =
+                DiffDrawer.compareWithCheckpoint(cpDir, ws.getRoot(), 0);
+        final String cpId = latest;
+        TextView tv = new TextView(this);
+        tv.setText("Checkpoint: " + cpId + "\n" + DiffDrawer.summary(changes) + "\n\n" + DiffDrawer.render(changes));
+        tv.setTextSize(11); tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+        android.widget.LinearLayout body = new android.widget.LinearLayout(this);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        body.addView(tv);
+        android.widget.Button restoreAll = new android.widget.Button(this);
+        restoreAll.setText("Alles auf Checkpoint zurücksetzen");
+        restoreAll.setOnClickListener(v -> {
+            new AlertDialog.Builder(this)
+                    .setTitle("Restore bestätigen")
+                    .setMessage("Alle Dateien auf Checkpoint \"" + cpId + "\" zurücksetzen?")
+                    .setPositiveButton("Restore", (d, w) -> {
+                        new Thread(() -> {
+                            try {
+                                CheckpointManager.Stats st = cm.restore(project, cpId, ws.getRoot());
+                                runIfAlive(() -> Toast.makeText(this, "Restore: " + st.summary(), Toast.LENGTH_LONG).show());
+                            } catch (Exception ex) {
+                                runIfAlive(() -> Toast.makeText(this, "Restore fehlgeschlagen: " + ex.getMessage(), Toast.LENGTH_LONG).show());
+                            }
+                        }).start();
+                    })
+                    .setNegativeButton("Abbrechen", null).show();
+        });
+        body.addView(restoreAll);
+        com.google.android.material.bottomsheet.BottomSheetDialog bs =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+        bs.setContentView(body);
+        runIfAlive(bs::show);
+    }
+
+    /** Diff-Badge im Status-Header: Anzahl geänderter Dateien vs. letztem Snapshot. */
+    private void updateDiffBadge() {
+        if (diffBadge == null) return;
+        Workspace ws = Workspace.forContext(this);
+        String project = ws.getActiveProject();
+        CheckpointManager cm = new CheckpointManager(ws.getWorkspaceRoot());
+        java.util.List<String> ids = project == null ? java.util.Collections.emptyList() : cm.listCheckpoints(project);
+        if (ids.isEmpty()) { diffBadge.setVisibility(android.view.View.GONE); return; }
+        String latest = null;
+        for (String id : ids) if (id.startsWith("auto-")) { latest = id; break; }
+        if (latest == null) latest = ids.get(0);
+        java.io.File cpDir = new java.io.File(new java.io.File(
+                new java.io.File(ws.getWorkspaceRoot(), CheckpointManager.CHECKPOINTS_DIR), project), latest);
+        int n = DiffDrawer.compareWithCheckpoint(cpDir, ws.getRoot(), 0).size();
+        if (n == 0) { diffBadge.setVisibility(android.view.View.GONE); return; }
+        diffBadge.setVisibility(android.view.View.VISIBLE);
+        diffBadge.setText("🔍 Änderungen: " + n);
     }
 
     /** 📊 Statistik-Panel: Budget heute + Verlauf-Nutzung (StatsPanel, ROADMAP K10/K15). */
@@ -2066,6 +2178,12 @@ public class MainActivity extends AppCompatActivity {
                 + "  ·  🤖 " + model);
     }
 
+    /** Vorschlags-Chips nur anzeigen, wenn der Chat leer ist. */
+    private void updateSuggestions() {
+        if (suggestionRow == null) return;
+        suggestionRow.setVisibility(chatAdapter.getItemCount() == 0 ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
     private void finishProcessingUI() {
         AgentForegroundService.stop(this);
         ToolRegistry.APPROVAL = null;   // Lauf fertig: Foreground-Notification + WakeLock beenden
@@ -2073,8 +2191,11 @@ public class MainActivity extends AppCompatActivity {
                 currentEntry != null ? currentEntry.provider : currentProvider,
                 System.currentTimeMillis(), AgentRunState.STATUS_DONE,
                 history.size(), prefs.getHistory()));
+        chatAdapter.setDashboard("");
         if (statusLine != null) statusLine.setText("");
+        updateDiffBadge();
         isProcessing.set(false);
+        updateSuggestions();
         sendButton.setEnabled(true);
         stopButton.setEnabled(false);
         stopButton.setAlpha(0.4f);

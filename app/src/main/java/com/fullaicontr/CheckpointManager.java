@@ -144,6 +144,44 @@ public class CheckpointManager {
         }
     }
 
+    /**
+     * Stellt NUR DIESE EINE Datei ({@code relPath}) aus dem Checkpoint wieder her – für den
+     * Diff-Review-Drawer ("einzelne Datei wiederherstellen"). Binärsicher via
+     * {@code Files.copy(REPLACE_EXISTING)} (Überschreiben erlaubt), Ziel-Parent-Ordner werden
+     * angelegt. relPath wird normalisiert und gegen Path-Traversal geschützt (kein "..", kein
+     * absoluter Pfad, Canonical-Path muss in projectRoot bleiben).
+     * Fehlender Checkpoint oder fehlende Datei im Checkpoint → {@link IllegalStateException}.
+     * Liefert {@link Stats} mit {@code files=1}.
+     */
+    public Stats restoreFile(String projectName, String checkpointId, String relPath, File projectRoot) throws IOException {
+        String proj = validProject(projectName);
+        String id = validId(checkpointId);
+        File cpDir = checkpointDir(proj, id);
+        if (!cpDir.isDirectory())
+            throw new IllegalStateException("Checkpoint nicht gefunden: " + proj + "/" + id);
+
+        String normalized = normalizeRelPath(relPath);
+        File srcFile = new File(cpDir, normalized.replace('/', File.separatorChar));
+        if (!srcFile.isFile())
+            throw new IllegalStateException("Datei nicht im Checkpoint gefunden: " + proj + "/" + id + "/" + normalized);
+
+        if (projectRoot == null)
+            throw new IllegalArgumentException("Projekt-Ordner ist null");
+        if (!projectRoot.isDirectory() && !projectRoot.mkdirs())
+            throw new IOException("Konnte Projekt-Ordner nicht anlegen: " + projectRoot.getAbsolutePath());
+
+        File target = containedTarget(projectRoot, normalized);
+        File parent = target.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs())
+            throw new IOException("Konnte Ziel-Ordner nicht anlegen: " + parent.getAbsolutePath());
+        Files.copy(srcFile.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+
+        Stats stats = new Stats();
+        stats.files = 1;
+        stats.bytes = target.length();
+        return stats;
+    }
+
     /** Alle Checkpoint-IDs dieses Projekts, alphabetisch sortiert. */
     public List<String> listCheckpoints(String projectName) {
         String proj = validProject(projectName);
@@ -216,6 +254,43 @@ public class CheckpointManager {
 
     private File checkpointDir(String proj, String id) {
         return new File(new File(checkpointsRoot, proj), id);
+    }
+
+    /**
+     * relPath normalisieren (Traversal-Schutz für {@link #restoreFile}): Segmente werden per
+     * '/' getrennt, "." und Leer-Segmente fallen weg, ".." und absolute Pfade werden
+     * abgelehnt. Ergebnis ist ein sauberer relativer Pfad ohne "..".
+     */
+    private static String normalizeRelPath(String relPath) {
+        if (relPath == null || relPath.trim().isEmpty())
+            throw new IllegalArgumentException("relPath ist leer");
+        String p = relPath.trim().replace('\\', '/');
+        if (p.startsWith("/"))
+            throw new IllegalArgumentException("Absoluter Pfad nicht erlaubt: \"" + relPath + "\"");
+        StringBuilder sb = new StringBuilder();
+        for (String seg : p.split("/")) {
+            if (seg.isEmpty() || ".".equals(seg)) continue;
+            if ("..".equals(seg))
+                throw new IllegalArgumentException("Pfad verlässt den Projekt-Ordner (\"..\"): \"" + relPath + "\"");
+            if (sb.length() > 0) sb.append('/');
+            sb.append(seg);
+        }
+        if (sb.length() == 0)
+            throw new IllegalArgumentException("relPath ist leer: \"" + relPath + "\"");
+        return sb.toString();
+    }
+
+    /**
+     * Ziel-File unter projectRoot für einen normalisierten relPath bauen – mit Canonical-Path-
+     * Gegenprobe (auch bestehende Symlinks im Ziel-Ordner dürfen nicht aus projectRoot führen).
+     */
+    private static File containedTarget(File projectRoot, String normalized) throws IOException {
+        File target = new File(projectRoot, normalized.replace('/', File.separatorChar));
+        String canonRoot = projectRoot.getCanonicalFile().getPath();
+        String canonTarget = target.getCanonicalFile().getPath();
+        if (!canonTarget.equals(canonRoot) && !canonTarget.startsWith(canonRoot + File.separator))
+            throw new IllegalArgumentException("Pfad verlässt den Projekt-Ordner: \"" + normalized + "\"");
+        return target;
     }
 
     /**
