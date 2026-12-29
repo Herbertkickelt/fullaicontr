@@ -126,6 +126,17 @@ public class MainActivity extends AppCompatActivity {
         }
         if (prefs.getDarkMode()) AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         else AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);   // FIX: sonst folgt die App dem System-Theme trotz Einstellung "aus"
+        // 💾 Auto-Übernahme bei Neuinstallation: keine Keys vorhanden → einmalig nach Sicherungsdatei fragen
+        if (prefs.countKeys() == 0 && !prefs.getBoolean("restore_prompt_shown", true)) {
+            prefs.setBoolean("restore_prompt_shown", true);
+            new AlertDialog.Builder(this)
+                    .setTitle("Keys automatisch übernehmen")
+                    .setMessage("Bestehende API-Keys aus einer Sicherungsdatei automatisch übernehmen? "
+                            + "Die Datei bleibt auf dem Gerät erhalten — Updates und Neuinstallationen übernehmen die Keys damit automatisch.")
+                    .setPositiveButton("Sicherungsdatei wählen", (d, w) -> keyImportLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}))
+                    .setNeutralButton("Später", null)
+                    .show();
+        }
         // 💥 Crash-Diagnose: letzten Absturz kopierbar anzeigen (für Fehlerberichte)
         String lastCrash = CrashLog.last(this);
         if (lastCrash != null && !lastCrash.isEmpty()) {
@@ -1132,6 +1143,23 @@ public class MainActivity extends AppCompatActivity {
         }
 
         final EditText keyField = keyInput;
+        // 💾 Auto-Save: Key wird automatisch gespeichert (Debounce, ohne Speichern-Button) + Sofort-Sync zur Sicherung
+        final String[] pendingKey = {null};
+        keyField.addTextChangedListener(new android.text.TextWatcher() {
+            private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            private Runnable pending;
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (pending != null) h.removeCallbacks(pending);
+                pending = () -> {
+                    String v = keyField.getText().toString().trim();
+                    prefs.setApiKey(prov, v);                    // automatisch lokal speichern
+                    autoSyncBackup();                            // Sicherungsdatei sofort aktualisieren
+                };
+                h.postDelayed(pending, 500);
+            }
+        });
 
         // 🧪 Einzel-Test: speichern + Ping mit hinterlegtem Key – zeigt den echten Root-Cause
         // (z.B. Z.ai: "token expired or incorrect") statt stiller Fallbacks.

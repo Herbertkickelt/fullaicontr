@@ -303,6 +303,10 @@ public class Prefs {
     public String getCatalogUrl() { return sp.getString("catalog_url", ""); }
     public void setCatalogUrl(String v) { sp.edit().putString("catalog_url", v == null ? "" : v.trim()).apply(); }
 
+    /** Auto-Übernahme-Hinweis nur einmal zeigen. */
+    public boolean getBoolean(String key, boolean def) { return sp.getBoolean(key, def); }
+    public void setBoolean(String key, boolean v) { sp.edit().putBoolean(key, v).apply(); }
+
     /** Gemerkte Sicherungs-Datei (SAF-URI) für Auto-Sync; "" = keine. */
     public String getBackupUri() { return sp.getString("key_backup_uri", ""); }
     public void setBackupUri(String v) { sp.edit().putString("key_backup_uri", v == null ? "" : v).apply(); }
