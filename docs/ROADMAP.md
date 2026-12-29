@@ -25,12 +25,12 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 3 | Selbstkorrektur nach Tool-Fehlern (Retry mit Kontext) | ✅ (fail → zurück ans Modell) | – |
 | 4 | Anti-Loop-Regel (2× identischer Fehler → neu planen) | ✅ (Systemprompt) | – |
 | 5 | Ziel-Checkpointing (Plan zwischen Iterationen persistieren) | ❌ | P2 |
-| 6 | Aufgaben-Abbruch mit Zwischenstand („Was wurde getan") | 🟡 (Tool-Karten, kein Summary) | P1 |
-| 7 | Fortschritts-Prozent/Meilensteine im Loop | ❌ | P2 |
-| 8 | Resume nach Abbruch („Weiter" nimmt letzten Stand auf) | 🟡 (Hinweistext, kein echtes Resume) | P1 |
+| 6 | Aufgaben-Abbruch mit Zwischenstand („Was wurde getan") | ✅ (Lauf-Summary + Timeline-Karten) | – |
+| 7 | Fortschritts-Prozent/Meilensteine im Loop | 🟡 (TaskDashboard: Schritte live, kein %-Satz) | P2 |
+| 8 | Resume nach Abbruch („Weiter” nimmt letzten Stand auf) | ✅ (AgentRunState + Fortsetzen-Dialog) | – |
 | 9 | Multi-Task-Warteschlange (mehrere Aufgaben nacheinander) | ❌ | P2 |
 | 10 | Erfolgskriterien prüfen (Definition-of-Done vor Loop-Ende) | ❌ | P2 |
-| 11 | Hintergrund-Ausführung (Loop läuft, App-Hintergrund überlebt) | 🟡 (Thread stirbt ggf. bei Prozesskill → Foreground-Service) | **P0** |
+| 11 | Hintergrund-Ausführung (Loop läuft, App-Hintergrund überlebt) | ✅ (AgentForegroundService + Wake-Lock) | – |
 | 12 | Watchdog (hängender Request → Timeout + Route-Wechsel) | 🟡 (HTTP-Timeouts, kein Loop-Watchdog) | P2 |
 
 ## K2 – Tool-Ökosystem
@@ -38,44 +38,44 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 |---|---|---|---|
 | 1 | Datei-Tools (list/read/write/edit/delete/search) | ✅ | – |
 | 2 | Task-Tool (Subagenten) + Workspace-Baum | ✅ | – |
-| 3 | Shell/Befehls-Tool (sandboxed) | ❌ | P2 |
-| 4 | Web-Fetch/HTTP-Tool (Doku lesen, APIs testen) | ❌ | P1 |
+| 3 | Shell/Befehls-Tool (sandboxed) | ✅ (run_command: Blocklist+Timeout, Approval) | – |
+| 4 | Web-Fetch/HTTP-Tool (Doku lesen, APIs testen) | ✅ (web_fetch, SSRF-Schutz) | – |
 | 5 | Git-Tool (status/diff/commit/log) | ❌ | P1 |
 | 6 | Tool-Whitelist/Blacklist pro Projekt | ❌ | P2 |
 | 7 | Tool-Argument-Validierung mit verständlichen Fehlern | ✅ (resolve/edit_file) | – |
 | 8 | Tool-Ausführungs-Zeitlimit ( watchdog pro Tool) | ❌ | P2 |
-| 9 | Benutzerspezifische Tools (Skills/ macros) | ❌ | P3 |
+| 9 | Benutzerspezifische Tools (Skills/ macros) | ✅ (Custom-Tools `.fullaicontr/tools.json`) | – |
 | 10 | MCP-Client-Support | ❌ | P3 |
 | 11 | Tool-Ergebnis-Cache (identische reads nicht doppelt) | ❌ | P3 |
-| 12 | Batch-Tool-Calls in einer Iteration (parallel) | ❌ | P2 |
+| 12 | Batch-Tool-Calls in einer Iteration (parallel) | 🟡 (task-Calls parallel, Rest sequentiell) | P2 |
 
 ## K3 – Subagenten/Orchestrierung
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
 | 1 | Rollen (planner/explorer/coder/reviewer) | ✅ | – |
 | 2 | Isolierte Kontexte + Rekursionslimit | ✅ (DEPTH 2) | – |
-| 3 | **Parallele Subagenten** (mehrere tasks gleichzeitig) | ❌ (sequentiell) | **P0** |
+| 3 | **Parallele Subagenten** (mehrere tasks gleichzeitig) | ✅ (≥2 task-Calls je Iteration parallel) | – |
 | 4 | Strukturierter Hand-off (Ergebnis-Schema: Befunde/Pfade/Status) | 🟡 (freier Text) | P1 |
-| 5 | Subagent-Fortschritt im UI sichtbar (live) | 🟡 (task-Karte zeigt nur Ende) | P1 |
+| 5 | Subagent-Fortschritt im UI sichtbar (live) | ✅ (Subagent-Live-Stream in task-Karten) | – |
 | 6 | Abbruch propagiert in Subagenten | ✅ (CANCELLED-Check) | – |
 | 7 | Rollen-Prompts vom Nutzer editierbar | ❌ | P2 |
 | 8 | Subagent-Kosten/Token-Budget | ❌ | P2 |
 | 9 | Team-Workflows (reviewer muss coder-Ergebnis freigeben) | ❌ | P2 |
 | 10 | Subagent-Ergebnis-Cache (doppelte explorer-Fragen) | ❌ | P3 |
-| 11 | Per-Rolle Modellwahl (explorer=gratis, coder=stark) | ❌ | P1 |
+| 11 | Per-Rolle Modellwahl (explorer=gratis, coder=stark) | ✅ (AgentConfig.withRoleEngine, Prefs `role_model_<rolle>`) | – |
 
 ## K4 – Kontext-Management
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
 | 1 | Verlaufs-Fenster (letzte N Nachrichten) | ✅ | – |
 | 2 | Workspace-Baum im Systemprompt | ✅ | – |
-| 3 | Kontext-Kompression (alte Nachrichten zusammenfassen) | ❌ | **P0** |
+| 3 | Kontext-Kompression (alte Nachrichten zusammenfassen) | ✅ (ContextCompressor) | – |
 | 4 | Repo-Map (Dateien+Signaturen statt Volltext) | 🟡 (tree, keine Signaturen) | P1 |
-| 5 | @-Mentions für Dateien im Prompt | ❌ | P1 |
-| 6 | Token-Zähler/Anzeige (Kontextauslastung) | ❌ | P1 |
-| 7 | Auto-Truncation vor Provider-Limit (statt Fehler) | ❌ | P1 |
+| 5 | @-Mentions für Dateien im Prompt | ✅ (MentionExpander) | – |
+| 6 | Token-Zähler/Anzeige (Kontextauslastung) | ✅ (StatsPanel, „Tokens (geschätzt)”) | – |
+| 7 | Auto-Truncation vor Provider-Limit (statt Fehler) | ✅ (ApiClient) | – |
 | 8 | Relevant-Datei-Auswahl (geänderte Dateien priorisieren) | ❌ | P2 |
-| 9 | Persistente Notizen/Memory über Sessions | ❌ | P2 |
+| 9 | Persistente Notizen/Memory über Sessions | ✅ (AGENT.md via ContextInjector) | – |
 | 10 | Prompt-Vorlagen (wiederverwendbare Aufgaben) | 🟡 (Persönlichkeiten) | P2 |
 | 11 | Kontext-Editor (manuell entfernen/anpinnen) | ❌ | P2 |
 
@@ -87,12 +87,12 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 3 | Multi-Route-Failover + ∞-Modus + IP-Rotation | ✅ (Alleinstellungsmerkmal) | – |
 | 4 | Cooldown-Erkennung aus Limit-Text | ✅ | – |
 | 5 | Provider-Test-Suite + nur-getestete-Anzeige | ✅ | – |
-| 6 | Kosten-Anzeige pro Anfrage (Token×Preis) | ❌ | P1 |
+| 6 | Kosten-Anzeige pro Anfrage (Token×Preis) | ✅ (BudgetManager + StatsPanel) | – |
 | 7 | Modell-Empfehlung nach Aufgabe (coding vs. cheap) | ❌ | P2 |
 | 8 | Per-Route Modellbudget (max Requests/Provider/Tag) | ❌ | P2 |
-| 9 | Antwort-Qualitäts-Tracking (welche Route war gut) | ❌ | P3 |
-| 10 | Neue Provider ohne App-Update (Remote-Katalog) | ❌ | P3 |
-| 11 | Streaming der Antworten (SSE Token-für-Token) | ❌ (blockierend) | P2 |
+| 9 | Antwort-Qualitäts-Tracking (welche Route war gut) | ✅ (QualityTracker) | – |
+| 10 | Neue Provider ohne App-Update (Remote-Katalog) | ✅ (CatalogRemote) | – |
+| 11 | Streaming der Antworten (SSE Token-für-Token) | ✅ (alle 6 Protokolle, Chat+Agent) | – |
 
 ## K6 – Datei-Operationen & Workspace
 | # | Punkt | FullAiContr | P |
@@ -100,7 +100,7 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 1 | Workspace + Projekte + Containment | ✅ | – |
 | 2 | Auto-Dateien (Marker-Parser, modellunabhängig) | ✅ (Alleinstellungsmerkmal) | – |
 | 3 | edit_file mit Eindeutigkeitsprüfung + Diff | ✅ | – |
-| 4 | Projekt-Backup/Export (ZIP) | ❌ | **P0** |
+| 4 | Projekt-Backup/Export (ZIP) | ✅ (FileExplorer: SAF-Export/Import) | – |
 | 5 | Datei-Historie (Versionen pro Datei, Rollback) | ❌ | P1 |
 | 6 | Vor jedem Write Datei-Snapshot (undo) | 🟡 (nur Lauf-Summary) | P1 |
 | 7 | Binär-Dateien erkennen/schützen | 🟡 (search skip) | P2 |
@@ -218,24 +218,24 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 |---|---|---|---|
 | 1 | Chat-Historie + Auto-Löschen | ✅ | – |
 | 2 | Key-Backup/Restore (SAF) | ✅ | – |
-| 3 | Session-Speicherung (Agent-Lauf pausieren/fortsetzen) | ❌ | P1 |
-| 4 | Projekt-Export/Import (ZIP via SAF) | ❌ | **P0** |
+| 3 | Session-Speicherung (Agent-Lauf pausieren/fortsetzen) | ✅ (AgentRunState + Fortsetzen-Dialog) | – |
+| 4 | Projekt-Export/Import (ZIP via SAF) | ✅ (FileExplorer) | – |
 | 5 | Multi-Device-Sync (Datei-basiert) | ❌ | P3 |
 | 6 | Einstellungs-Export (alles außer Keys) | ❌ | P2 |
 | 7 | Automatische Backups (täglich, rotierend) | ❌ | P2 |
 | 8 | Verlauf-Suche über Sessions | ❌ | P2 |
 | 9 | Migrationstool (alte App-Daten übernehmen) | ❌ | P3 |
-| 10 | Crash-Recovery (offener Lauf wird fortgesetzt) | ❌ | P1 |
+| 10 | Crash-Recovery (offener Lauf wird fortgesetzt) | ✅ (crashed-Erkennung + Fortsetzen) | – |
 
 ## K15 – Kosten-/Quota-Management
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
 | 1 | Multi-Route-Failover, ∞-Modus, Cooldown | ✅ | – |
 | 2 | Provider-Test-Suite | ✅ | – |
-| 3 | Budget-Limit (max Requests/Tag/Provider, nutzbar setzbar) | ❌ | P1 |
-| 4 | Token-/Kostenschätzung pro Anfrage | ❌ | P1 |
+| 3 | Budget-Limit (max Requests/Tag/Provider, nutzbar setzbar) | ✅ (BudgetManager + UI) | – |
+| 4 | Token-/Kostenschätzung pro Anfrage | ✅ (BudgetManager.estimateTokens) | – |
 | 5 | Kosten-Statistik (Tag/Woche, pro Provider) | ❌ | P2 |
-| 6 | „Billig-Modus" (nur gratis Routen erzwingen) | ❌ | P1 |
+| 6 | „Billig-Modus“ (nur gratis Routen erzwingen) | ✅ (BudgetManager) | – |
 | 7 | Rate-Limit-Kalender (wann wieder verfügbar) | ❌ | P2 |
 | 8 | Quota-Status-Anzeige pro Provider im UI | ❌ | P2 |
 | 9 | Kostenwarnung (Schwellwert) | ❌ | P2 |
@@ -248,10 +248,10 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 2 | Ausweichen einstellbar (Fallback an/aus) | ✅ | – |
 | 3 | Provider-Test → Ursache statt Rätselraten | ✅ | – |
 | 4 | Generation-Guard + Stop überall | ✅ | – |
-| 5 | Crash-Handling (App-Kill während Lauf) | ❌ | P1 |
+| 5 | Crash-Handling (App-Kill während Lauf) | ✅ (AgentRunState/crashed + CrashLog) | – |
 | 6 | Netzwerk-Wechsel-Resilienz (WLAN→Mobil im Lauf) | 🟡 (Retry in Route) | P2 |
 | 7 | Konsistente Error-Typen (statt Text-Sniffing überall) | 🟡 | P2 |
-| 8 | Wiederherstellen nach halbgeschriebenem File (Atomic-Write) | ❌ | **P0** |
+| 8 | Wiederherstellen nach halbgeschriebenem File (Atomic-Write) | ✅ (Temp-Datei + rename in Workspace.writeFile) | – |
 | 9 | Health-Check der aktiven Route | 🟡 (Provider-Test manuell) | P2 |
 | 10 | Telemetrie lokal (Fehler-Statistik) | ❌ | P3 |
 
@@ -259,23 +259,23 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
 | 1 | MCP-Client (stdio/HTTP) für externe Tools | ❌ | P3 |
-| 2 | Skill-/Prompt-Bibliothek (lokal erweiterbar) | 🟡 (Persönlichkeiten) | P2 |
+| 2 | Skill-/Prompt-Bibliothek (lokal erweiterbar) | ✅ (`.fullaicontr/skills/*.md` via ContextInjector) | – |
 | 3 | Custom-Provider ohne Update | ✅ (UI) | – |
 | 4 | Plugin-Hooks (vor/nach Tool-Call) | ❌ | P3 |
 | 5 | Script-Trigger (bei Datei-Änderung X ausführen) | ❌ | P3 |
 | 6 | Web-Hook/REST-Server (App als Backend) | ❌ | P3 |
 | 7 | Import/Export von Skill-Packs | ❌ | P3 |
 | 8 | Tool-Schema-Editor (eigene Tools definieren) | ❌ | P3 |
-| 9 | Remote-Katalog (Provider-Liste updaten) | ❌ | P3 |
+| 9 | Remote-Katalog (Provider-Liste updaten) | ✅ (CatalogRemote) | – |
 | 10 | App-Intents („Agent, mache X" von außen) | ❌ | P2 |
 
 ## K18 – Multimodalität
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
 | 1 | Bild-Generierung (DALL·E/Imagen) | ✅ | – |
-| 2 | Bild-Eingabe (Screenshot/Error-Foto an Modell) | ❌ | P1 |
+| 2 | Bild-Eingabe (Screenshot/Error-Foto an Modell) | ✅ (Chat-Pfad, Vision) | – |
 | 3 | Datei-Anhang (PDF/Text ins Modell) | ❌ | P2 |
-| 4 | TTS-Ausgabe | ❌ | P3 |
+| 4 | TTS-Ausgabe | ✅ (TtsManager) | – |
 | 5 | STT-Eingabe | ❌ | P3 |
 | 6 | Screen-Context (aktueller Bildschirm mitteilen) | ❌ | P3 |
 | 7 | Kamera-Direkteingabe | ❌ | P3 |
@@ -286,8 +286,8 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 ## K19 – Testing/QA-Integration
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
-| 1 | 240 JVM-Tests, CI blockierend | ✅ | – |
-| 2 | Agent führt Projekt-Tests aus (Tool) | ❌ | P1 |
+| 1 | 660 JVM-Tests, CI blockierend | ✅ | – |
+| 2 | Agent führt Projekt-Tests aus (Tool) | ✅ (run_tests: Gradle/npm/pytest, Approval) | – |
 | 3 | Test-first-Workflow (Agent schreibt Tests zuerst) | 🟡 (Prompt-Richtlinie) | P2 |
 | 4 | Lint/Format-Check nach Edits | ❌ | P2 |
 | 5 | Verifizierungs-Schritt vor Loop-Ende (reviewer-Pflicht) | 🟡 (Rolle optional) | P2 |
@@ -340,6 +340,8 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 | 16 | Explorer-Suche + Project-Dashboard + Route-Status-Panel | K11/K10 | Alltagseffizienz; Status-Panel macht ∞-Modus beobachtbar | Widgets: P3 |
 
 ### P2 – Ausbau
+
+> **Stand Dez 2026 (Reality-Sync):** P0 vollständig umgesetzt; P1 komplett erledigt – inkl. #14 Test-Runner (`run_tests`) und #6/#8/#12 (task-Parallelität, Streaming, Session-Resume). Offen geblieben: P2-/P3-Reste pro Kategorie sowie K1 #9 (Warteschlange), K1 #12 (Loop-Watchdog), K2 #6 (Tool-Whitelist), K4 #4 (Repo-Map-Signaturen).
 Multi-Task-Warteschlange, Task-Dashboard, Aktivitäts-Zeitachse, Statistiken, Diff-Zentralansicht, Rolle-Prompts editierbar, Hand-off-Schema, Shell-Tool (sandboxed, approval-gated), Datei-Historie/Rollback ohne Git, Templates, SAF-externe Ordner, Tabs/Undo/Suche-ersetze im Editor, Git-Branches/Log/Remote, Audit-Log, Biometrie-Sperre, Backup-Rotation, Token-Statistiken, Quota-Kalender, Streaming-Metadata, Konsistente Error-Typen, Health-Checks, Skills-Bibliothek, App-Intents, Datei-Anhänge, Vision-Routing, Lint-Gate, Fuzzing-Parser, RecyclerView-Paging, Projekt-Diff-Ansicht.
 
 ### P3 – Optional/Später
