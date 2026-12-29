@@ -12,6 +12,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,6 +37,29 @@ public class ToolRegistry {
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
             new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command"));
+
+    /**
+     * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
+     * gesetzt vom Runner vor dem Loop). Immutable Liste; Custom-Tools sind pauschal gated.
+     */
+    private static volatile List<CustomTool> customTools = new ArrayList<>();
+
+    /** Setzt die Custom-Tools (immutable Kopie); null → keine. Thread-safe via volatile. */
+    public static void setCustomTools(List<CustomTool> l) {
+        customTools = l == null
+                ? new ArrayList<CustomTool>()
+                : Collections.unmodifiableList(new ArrayList<>(l));
+    }
+
+    /** Custom-Tool mit diesem Namen (oder null); Fehler-sicher bei null-Liste. */
+    private static CustomTool customTool(String name) {
+        List<CustomTool> list = customTools;
+        if (list == null || name == null) return null;
+        for (CustomTool t : list) {
+            if (t != null && name.equals(t.name)) return t;
+        }
+        return null;
+    }
 
     // =====================================================================================
     // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree + web_fetch + run_command
@@ -115,6 +139,23 @@ public class ToolRegistry {
                     props()
                             .put("id", new JSONObject().put("type", "string").put("description", "Name des wiederherzustellenden Checkpoints")),
                     new String[]{"id"}));
+            // Custom-Tools (aus .fullaicontr/tools.json) ans Ende anhängen
+            for (CustomTool t : customTools) {
+                if (t == null || !CustomTool.isValidName(t.name)) continue;
+                JSONObject properties = new JSONObject();
+                JSONArray required = new JSONArray();
+                for (String p : t.params.keySet()) {
+                    properties.put(p, new JSONObject().put("type", "string"));
+                    required.put(p);
+                }
+                JSONObject parameters = new JSONObject().put("type", "object").put("properties", properties);
+                if (required.length() > 0) parameters.put("required", required);
+                tools.put(new JSONObject().put("type", "function")
+                        .put("function", new JSONObject()
+                                .put("name", t.name)
+                                .put("description", t.description)
+                                .put("parameters", parameters)));
+            }
             return tools;
         } catch (Exception e) {
             return new JSONArray();
@@ -251,8 +292,9 @@ public class ToolRegistry {
                     return ToolResult.fail("Ungültige Tool-Argumente (kein JSON-Objekt): " + call.name);
                 }
             }
-            // Approval-Gate: schreibende Tools und task nur nach Nutzer-Freigabe ausführen
-            if (APPROVAL != null && GATED_TOOLS.contains(call.name)
+            // Approval-Gate: schreibende Tools, task UND alle Custom-Tools nur nach Nutzer-Freigabe
+            boolean gated = GATED_TOOLS.contains(call.name) || customTool(call.name) != null;
+            if (APPROVAL != null && gated
                     && !APPROVAL.approve(call.name, approvalSummary(call.name, args, call.argsJson))) {
                 return ToolResult.fail("Vom Nutzer abgelehnt: " + call.name);
             }
@@ -274,7 +316,13 @@ public class ToolRegistry {
                 case "run_command": return RunTools.run(ws, args);
                 case "checkpoint_save": return checkpointTool(ws, args, false);
                 case "checkpoint_restore": return checkpointTool(ws, args, true);
-                default: return ToolResult.fail("Unbekanntes Tool: " + call.name);
+                default: {
+                    // Custom-Tool-Dispatch: Command substituieren und über run_command ausführen
+                    // (gleiche Blocklist/Timeout wie run_command; pauschal gated, siehe oben).
+                    CustomTool t = customTool(call.name);
+                    if (t == null) return ToolResult.fail("Unbekanntes Tool: " + call.name);
+                    return runCustomTool(ws, t, args);
+                }
             }
         } catch (Exception e) {
             return ToolResult.fail(e.getMessage() != null ? e.getMessage() : e.toString());
@@ -288,6 +336,9 @@ public class ToolRegistry {
     /** Menschenlesbare Kurzfassung des Calls (Pfad bzw. oldText→newText bzw. role+prompt). */
     private static String approvalSummary(String name, JSONObject args, String argsJson) {
         try {
+            // Custom-Tools: substituierter Befehl anzeigen (Fehler → JSON-Fallback unten)
+            CustomTool t = customTool(name);
+            if (t != null) return "cmd=" + trunc(CustomToolLoader.substitute(t, args), 80);
             switch (name) {
                 case "write_file":
                 case "delete_file":
@@ -315,6 +366,20 @@ public class ToolRegistry {
     private static String trunc(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+
+    /** Custom-Tool ausführen: Platzhalter substituieren (fehlende Params → clean fail) und
+     *  den fertigen Befehl über RunTools laufen lassen (Blocklist/Timeout/Output-Cap gelten). */
+    private static ToolResult runCustomTool(Workspace ws, CustomTool t, JSONObject args) {
+        try {
+            String command = CustomToolLoader.substitute(t, args);
+            return RunTools.run(ws, new JSONObject().put("command", command));
+        } catch (IllegalArgumentException e) {
+            return ToolResult.fail("Custom-Tool \"" + t.name + "\": " + e.getMessage());
+        } catch (Exception e) {
+            return ToolResult.fail("Custom-Tool \"" + t.name + "\" fehlgeschlagen: "
+                    + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
     }
 
     /** checkpoint_save / checkpoint_restore: CheckpointManager im aktiven Projekt. */

@@ -9,7 +9,7 @@ Exit-Code 1 = Fehler (CI rot), 0 = alles OK.
 """
 import json, re, sys, urllib.request, os
 
-SRC = os.path.join(os.path.dirname(__file__), '..', 'app', 'src', 'main', 'java', 'com', 'ghostmax', 'ModelCatalog.java')
+SRC = os.path.join(os.path.dirname(__file__), '..', 'app', 'src', 'main', 'java', 'com', 'fullaicontr', 'ModelCatalog.java')
 OR_URL = 'https://openrouter.ai/api/v1/models'
 
 def fetch(url):

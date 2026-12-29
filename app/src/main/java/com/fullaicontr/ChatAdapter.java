@@ -89,6 +89,27 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private int viewMode = VIEW_ALL;
     private float fontSizeSp = 15f;   // Einstellung "Schriftgröße im Chat" (vorher gespeichert, aber nie angewendet)
 
+    // ---- 👍/👎 Qualitäts-Bewertung (Daumen unter Bot-Antworten) ----
+    /** Rückmeldung des Nutzers zur Antwort-Qualität; bewertet den aktuellen Provider
+     *  (Supplier, nicht die Message – Vereinfachung, siehe setQualityCallback). */
+    public interface QualityCallback {
+        void onRate(String provider, boolean good);
+    }
+
+    private QualityCallback qualityCallback;
+    private java.util.function.Supplier<String> currentProviderSupplier;
+
+    /**
+     * Daumen-UI aktivieren (ohne Callback bleiben die 👍/👎 unsichtbar).
+     * Der Supplier liefert den Provider der zuletzt genutzten Antwort
+     * (MainActivity: {@code () -> currentProvider}) – die Daumen bewerten immer diesen.
+     */
+    public void setQualityCallback(QualityCallback cb, java.util.function.Supplier<String> currentProviderSupplier) {
+        this.qualityCallback = cb;
+        this.currentProviderSupplier = currentProviderSupplier;
+        notifyDataSetChanged();   // bestehende Bot-Views ein-/ausblenden
+    }
+
     public void setFontSize(float sp) {
         if (sp <= 0) return;
         boolean changed = fontSizeSp != sp;
@@ -244,6 +265,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (m.type == TYPE_BOT) {
             h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
             renderBotMessage(h, m, ctx);
+            bindThumbs(h, ctx);   // 👍/👎 Qualitäts-Bewertung (nur sichtbar mit gesetztem Callback)
         } else {
             h.tvText.setText(m.text);
             if (m.type == TYPE_USER) {
@@ -359,6 +381,44 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 h.contentContainer.addView(tv);
             }
         }
+    }
+
+    /** 👍/👎 Daumen-Reihe unter der Meta-Zeile von Bot-Antworten: dynamische Views im
+     *  Sprechblasen-Container ( Eltern von tvText), nach tvMeta angehängt. Recycling-sicher:
+     *  alte Reihe wird vor jedem Bind per Tag ("rate_row", "rate_good", "rate_bad") entfernt.
+     *  Ohne gesetzten QualityCallback bleibt die Reihe GONE. */
+    private void bindThumbs(MessageViewHolder h, Context ctx) {
+        ViewGroup bubble = (ViewGroup) h.tvText.getParent();
+        if (bubble == null) return;
+        for (int i = bubble.getChildCount() - 1; i >= 0; i--) {
+            Object tag = bubble.getChildAt(i).getTag();
+            if ("rate_row".equals(tag) || "rate_good".equals(tag) || "rate_bad".equals(tag)) {
+                bubble.removeViewAt(i);
+            }
+        }
+        LinearLayout row = new LinearLayout(ctx);
+        row.setTag("rate_row");
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(makeThumb(ctx, "👍", "rate_good", true));
+        row.addView(makeThumb(ctx, "👎", "rate_bad", false));
+        row.setVisibility(qualityCallback == null ? View.GONE : View.VISIBLE);
+        bubble.addView(row);   // ans Ende = unter der Meta-Zeile
+    }
+
+    /** Ein Daumen: textSize 14, padding 8dp; Klick → onRate(currentProvider, good) + Toast. */
+    private TextView makeThumb(Context ctx, String glyph, String tag, boolean good) {
+        TextView tv = new TextView(ctx);
+        tv.setTag(tag);
+        tv.setText(glyph);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setPadding(dpPx(ctx, 8), dpPx(ctx, 8), dpPx(ctx, 8), dpPx(ctx, 8));
+        tv.setOnClickListener(v -> {
+            if (qualityCallback == null) return;
+            String provider = currentProviderSupplier == null ? null : currentProviderSupplier.get();
+            qualityCallback.onRate(provider, good);
+            Toast.makeText(ctx, "Bewertet: " + (good ? "gut" : "schlecht"), Toast.LENGTH_SHORT).show();
+        });
+        return tv;
     }
 
     private View inflateCodeBlock(Context ctx, CodeBlockParser.Segment s) {

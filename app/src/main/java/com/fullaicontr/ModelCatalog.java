@@ -72,6 +72,46 @@ public class ModelCatalog {
     private static final String UAI     = "https://xpasfhcxsldtjymqemey.supabase.co";
     private static final String HFG     = "https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space";   // Gradio-Space (Protokoll 'gradio'), anonym
 
+    // ---- Remote-Overrides (CatalogRemote): Ersatz/Aufnahme ohne App-Update ----
+    // Jeder Override ersetzt Basis-Eintraege mit gleichem provider+modelId (Merge in
+    // applyOverrides, angewandt in getAll()); applyRemote wird von CatalogRemote.applyFromUrl
+    // nach erfolgreichem Fetch aufgerufen. Volatile, weil applyFromUrl im Hintergrund-Thread laeuft.
+    private static volatile List<ModelEntry> REMOTE_OVERRIDES = Collections.emptyList();
+
+    /** Ersetzt die komplette Remote-Override-Liste (immutable Kopie; null leert sie). */
+    public static void applyRemote(List<ModelEntry> overrides) {
+        List<ModelEntry> copy = (overrides == null)
+                ? new ArrayList<ModelEntry>() : new ArrayList<>(overrides);
+        REMOTE_OVERRIDES = Collections.unmodifiableList(copy);
+    }
+
+    /** Entfernt alle Remote-Overrides (Basis-Katalog ohne Merge; fuer Tests/Reset). */
+    public static void clearRemote() {
+        REMOTE_OVERRIDES = Collections.emptyList();
+    }
+
+    /** Aktuelle Remote-Overrides (fuer Anzeige/Tests, unveränderlich). */
+    public static List<ModelEntry> getRemoteOverrides() {
+        return REMOTE_OVERRIDES;
+    }
+
+    /**
+     * Merged Basis-Liste mit REMOTE_OVERRIDES: pro provider+modelId gewinnt der Override
+     * (Basis-Eintrag entfällt), Overrides ohne Basis-Match werden zusätzlich aufgenommen.
+     * Doppelte Overrides untereinander werden dedupliziert (letzter gewinnt).
+     * Ohne Overrides wird die Basis-Liste unverändert zurückgegeben.
+     */
+    static List<ModelEntry> applyOverrides(List<ModelEntry> basis) {
+        List<ModelEntry> overrides = REMOTE_OVERRIDES;
+        if (overrides.isEmpty()) return basis;
+        Map<String, ModelEntry> byKey = new LinkedHashMap<>();
+        for (ModelEntry o : overrides) byKey.put(o.provider + "\n" + o.modelId, o);
+        List<ModelEntry> result = new ArrayList<>(basis.size() + byKey.size());
+        for (ModelEntry b : basis) if (!byKey.containsKey(b.provider + "\n" + b.modelId)) result.add(b);
+        result.addAll(byKey.values());
+        return result;
+    }
+
     public static List<ModelEntry> getAll() {
         List<ModelEntry> list = new ArrayList<>();
         String U = "Uncensored", NF_ = "No Filter", F = "Filtered", C = "Chat", R = "Reasoning", CODE = "Coding";
@@ -304,7 +344,7 @@ public class ModelCatalog {
         list.add(new ModelEntry("Gemini 2.0 Pro", "Google", "gemini-2.0-pro-exp", C, F, "Google", true, false, GOOGLE));
         list.add(new ModelEntry("Imagen 3", "Google", "imagen-3.0-generate-002", "Image", F, "Bildgenerierung", true, false, GOOGLE_NATIVE));
 
-        return list;
+        return applyOverrides(list);
     }
 
     public static List<ModelEntry> getByFilterType(String filterType) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher-Shortcuts (res/xml/shortcuts.xml): Labels müssen String-Ressourcen sein -->
+    <string name="shortcuts_short_label_agent">Agent-Task</string>
+    <string name="shortcuts_long_label_agent">Neuer Agent-Task</string>
+    <string name="shortcuts_short_label_files">Dateien</string>
+    <string name="shortcuts_long_label_files">Dateien durchsuchen</string>
+</resources>

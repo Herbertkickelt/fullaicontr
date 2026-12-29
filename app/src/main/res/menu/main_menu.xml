@@ -12,10 +12,12 @@
     <item android:id="@+id/action_server" android:title="Lokaler Server" app:showAsAction="never"/>
     <item android:id="@+id/action_secret" android:title="Geheim-Modus" app:showAsAction="never"/>
     <item android:id="@+id/action_clear" android:title="Chat leeren" app:showAsAction="never"/>
+    <item android:id="@+id/action_catalog_refresh" android:title="Katalog aktualisieren (Remote)" app:showAsAction="never"/>
     <item android:id="@+id/action_stats" android:title="Statistik" app:showAsAction="never"/>
     <item android:id="@+id/action_diffs" android:title="Diffs ansehen" app:showAsAction="never"/>
     <item android:id="@+id/action_search" android:title="Suchen" app:showAsAction="never"/>
     <item android:id="@+id/action_share_last" android:title="Letzte Antwort teilen" app:showAsAction="never"/>
     <item android:id="@+id/action_export_md" android:title="Chat als Markdown exportieren" app:showAsAction="never"/>
     <item android:id="@+id/action_regen" android:title="Letzte Antwort neu generieren" app:showAsAction="never"/>
+    <item android:id="@+id/action_tts" android:title="Vorlesen umschalten" app:showAsAction="never"/>
 </menu>

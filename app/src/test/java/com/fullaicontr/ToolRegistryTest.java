@@ -1,5 +1,6 @@
 package com.fullaicontr;
 
+import com.fullaicontr.tools.CustomTool;
 import com.fullaicontr.tools.ToolCall;
 import com.fullaicontr.tools.ToolRegistry;
 import com.fullaicontr.tools.ToolResult;
@@ -10,7 +11,10 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import static org.junit.Assert.*;
 
@@ -25,12 +29,14 @@ public class ToolRegistryTest {
     @Before
     public void setUp() throws Exception {
         ToolRegistry.APPROVAL = null; // statisches Feld: sonst beeinflussen sich Tests gegenseitig
+        ToolRegistry.setCustomTools(Collections.<CustomTool>emptyList()); // Custom-Tools neutralisieren
         ws = new Workspace(tmp.getRoot());
     }
 
     @After
     public void tearDown() {
         ToolRegistry.APPROVAL = null; // statisches Feld immer zurücksetzen
+        ToolRegistry.setCustomTools(Collections.<CustomTool>emptyList());
     }
 
     // ---------- Approval-Gate ----------
@@ -377,5 +383,142 @@ public class ToolRegistryTest {
         assertFalse(r.success);
         assertFalse("web_fetch darf das Approval-Gate nicht durchlaufen", r.output.contains("abgelehnt"));
         assertTrue(r.output, r.output.contains("Nur http/https"));
+    }
+
+    // ---------- Custom-Tools (.fullaicontr/tools.json via CustomToolLoader) ----------
+
+    /** Echo-Test-Tool: "echo {text}" mit Pflicht-Param text. */
+    private static CustomTool echoTool() {
+        return new CustomTool("echo_test", "Gibt den Text zurück", "echo {text}",
+                Collections.singletonMap("text", "string"), true);
+    }
+
+    @Test
+    public void customToolAppearsInSchemas() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("count_lines", "Zählt Zeilen",
+                "wc -l {path}", Collections.singletonMap("path", "string"), true)));
+        JSONArray tools = ToolRegistry.schemasJson();
+        assertEquals("12 eingebaute + 1 Custom", 13, tools.length());
+        JSONObject fn = tools.getJSONObject(tools.length() - 1).getJSONObject("function");
+        assertEquals("count_lines", fn.optString("name"));
+        assertTrue(fn.optString("description"), fn.optString("description").contains("Zählt Zeilen"));
+        JSONObject parameters = fn.getJSONObject("parameters");
+        assertEquals("object", parameters.optString("type"));
+        JSONObject path = parameters.getJSONObject("properties").getJSONObject("path");
+        assertEquals("string", path.optString("type"));
+        assertEquals("path", parameters.getJSONArray("required").getString(0));
+    }
+
+    @Test
+    public void customToolWithoutParamsHasSchemaWithoutRequired() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(
+                new CustomTool("no_args", "ohne Parameter", "date", Collections.<String, String>emptyMap(), true)));
+        JSONArray tools = ToolRegistry.schemasJson();
+        JSONObject fn = tools.getJSONObject(tools.length() - 1).getJSONObject("function");
+        assertEquals("no_args", fn.optString("name"));
+        assertFalse("kein required bei leerer params-Map", fn.getJSONObject("parameters").has("required"));
+    }
+
+    @Test
+    public void customToolIsAlwaysGatedAndRejectWorks() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_test",
+                new JSONObject().put("text", "hallo").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("abgelehnt"));
+    }
+
+    @Test
+    public void customToolGatedEvenIfToolFlagFalse() throws Exception {
+        // gated=false in tools.json zählt NICHT: Custom-Tools sind pauschal gated
+        ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("echo_free", "x", "echo {text}",
+                Collections.singletonMap("text", "string"), false)));
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_free",
+                new JSONObject().put("text", "hi").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("abgelehnt"));
+    }
+
+    @Test
+    public void customToolExecutesThroughRunToolsWithSubstitution() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        ToolRegistry.APPROVAL = null; // Auto-Approve
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_test",
+                new JSONObject().put("text", "hallo").toString()), ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertTrue(r.output, r.output.startsWith("exit=0"));
+        assertTrue("substituierter Text in der Ausgabe", r.output.contains("hallo"));
+    }
+
+    @Test
+    public void customToolMissingParamFailsCleanlyBeforeExecution() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_test", "{}"), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("echo_test"));
+        assertTrue(r.output, r.output.contains("text"));
+    }
+
+    @Test
+    public void customToolApprovalSummaryShowsSubstitutedCommand() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        final List<String> seen = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(summary); return true; };
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_test",
+                new JSONObject().put("text", "gate-view").toString()), ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertEquals(1, seen.size());
+        assertTrue(seen.get(0), seen.get(0).startsWith("cmd="));
+        assertTrue(seen.get(0), seen.get(0).contains("echo gate-view"));
+    }
+
+    @Test
+    public void customToolApprovalSummaryFallsBackWhenSubstitutionFails() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        final List<String> seen = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(summary); return false; };
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "echo_test", "{}"), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertEquals(1, seen.size());
+        assertTrue("Fallback auf argsJson", seen.get(0).contains("{}"));
+    }
+
+    @Test
+    public void customToolUnderliesRunCommandBlocklist() throws Exception {
+        // Custom-Tools laufen über RunTools: destruktive Befehle bleiben blockiert
+        ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("remove_it", "x", "rm {path}",
+                Collections.singletonMap("path", "string"), true)));
+        ToolRegistry.APPROVAL = (toolName, summary) -> true; // sogar mit Freigabe
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "remove_it",
+                new JSONObject().put("path", "wichtig.txt").toString()), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Blockiert"));
+    }
+
+    @Test
+    public void unknownToolStillFailsWhenNoCustomMatches() throws Exception {
+        ToolRegistry.setCustomTools(Arrays.asList(echoTool()));
+        ToolResult r = ToolRegistry.execute(new ToolCall("x", "does_not_exist", "{}"), ws, null, null, null, null);
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Unbekanntes Tool"));
+    }
+
+    @Test
+    public void customToolLoaderEndToEndViaWorkspaceFile() throws Exception {
+        File dir = new File(ws.getRoot(), ".fullaicontr");
+        assertTrue(dir.mkdirs() || dir.isDirectory());
+        ws.writeFile(new File(dir, "tools.json"),
+                "{\"tools\":[{\"name\":\"count_lines\",\"description\":\"Zählt Zeilen\","
+                        + "\"command\":\"wc -l {path}\",\"params\":{\"path\":\"string\"},\"gated\":true}]}");
+        ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));
+        assertEquals(13, ToolRegistry.schemasJson().length());
+        ToolRegistry.APPROVAL = (toolName, summary) -> true;
+        ws.writeFile(ws.resolve("zahlen.txt"), "eins\nzwei\n");
+        ToolResult r = ToolRegistry.execute(new ToolCall("c1", "count_lines",
+                new JSONObject().put("path", "zahlen.txt").toString()), ws, null, null, null, null);
+        assertTrue(r.output, r.success);
+        assertTrue(r.output, r.output.contains("zahlen.txt"));
     }
 }

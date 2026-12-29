@@ -60,6 +60,7 @@ public class MainActivity extends AppCompatActivity {
     private BudgetManager budget;               // 💰 Budget-Verdrahtung (ROADMAP K15)
     private String runningTask = "";            // für AgentRunState (Crash-Recovery)
     private TextView statusLine;                // kompakter Status: Projekt · Modell · Route
+    private QualityTracker qualityTracker;      // Daumen-Bewertungen pro Provider
 
     /** UI-Callback nur an lebender Activity ausführen (verhindert BadTokenException bei Dialogen). */
     private void runIfAlive(Runnable r) {
@@ -80,6 +81,12 @@ public class MainActivity extends AppCompatActivity {
     private androidx.activity.result.ActivityResultLauncher<String> imagePickerLauncher;
     private String pendingImageBase64;
     private String pendingImageMime = "image/jpeg";
+
+    // 🔊 TTS (Vorlesen) + 📥 Share-In: on-device Sprachausgabe + aus anderen Apps geteilter Text
+    private TtsManager tts = new TtsManager();
+    private String pendingShareText;   // via Share-In empfangener Text (Agent-Prompt vorbereitet)
+    private static final String ACTION_SHORTCUT_AGENT = "com.fullaicontr.SHORTCUT_AGENT";
+    private static final String ACTION_SHORTCUT_FILES = "com.fullaicontr.SHORTCUT_FILES";
 
     /** @-Mentions expandieren (Datei-I/O); Fehler → Original-Text. */
     private static String safeExpand(String text, Workspace ws) {
@@ -135,6 +142,13 @@ public class MainActivity extends AppCompatActivity {
         chatAdapter.setFontSize(prefs.getFontSize());   // Einstellung war bisher gespeichert, aber nie angewendet
         chatRecycler.setLayoutManager(new LinearLayoutManager(this));
         statusLine = findViewById(R.id.statusLine);
+        try { String mirror = prefs.getRawPref("catalog_remote_mirror");
+            if (mirror != null && !mirror.isEmpty()) ModelCatalog.applyRemote(CatalogRemote.parse(mirror)); } catch (Exception ignored) { }
+        qualityTracker = new QualityTracker(prefs.getQualityState());
+        chatAdapter.setQualityCallback((prov, good) -> {
+            qualityTracker.record(prov, good);
+            prefs.setQualityState(qualityTracker.toJson());
+        }, () -> currentProvider);
         chatRecycler.setAdapter(chatAdapter);
 
         // Aktives Projekt aus Prefs im Workspace aktivieren (Agent + Explorer arbeiten nur darin)
@@ -267,6 +281,13 @@ public class MainActivity extends AppCompatActivity {
 
         // Notification-Recht ab SDK 33 nötig, damit die Foreground-Notification des Agent-Laufs sichtbar ist
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+
+        // 🔊 TTS: on-device Engine vorbereiten (gratis, kein Cloud-Dienst); Fehler → Callback, kein Crash
+        tts.init(this, null);
+
+        // 📥 Share-In & Launcher-Shortcuts: Intent auswerten (am Ende von onCreate, nach dem Setup;
+        // bei singleTop-Wiederaufrufen übernimmt onNewIntent dieselbe Logik)
+        handleIntent(getIntent());
     }
 
     /** Umschaltbare Ansichten: Alle / Agent-Events / Subagenten / nur Antworten (DESIGN.md §12-Erweiterung). */
@@ -294,6 +315,9 @@ public class MainActivity extends AppCompatActivity {
         getMenuInflater().inflate(R.menu.main_menu, menu);
         MenuItem secretItem = menu.findItem(R.id.action_secret);
         if (secretItem != null) secretItem.setTitle(secretMode ? "🕵️✔️ Geheim-Modus (aktiv)" : "🕵️ Geheim-Modus");
+        // 🔊 Vorlesen-Toggle: Zustand im Menütitel spiegeln
+        MenuItem ttsItem = menu.findItem(R.id.action_tts);
+        if (ttsItem != null) ttsItem.setTitle(prefs.isTts() ? "🔊 Vorlesen: AN (umschalten)" : "🔇 Vorlesen: AUS (umschalten)");
         // Agent-Modus-Schalter (DESIGN.md §13): Zustand aus Prefs, Toggle schreibt Prefs.
         MenuItem agentItem = menu.findItem(R.id.action_agent_mode);
         if (agentItem != null && agentItem.getActionView() instanceof SwitchCompat) {
@@ -326,9 +350,17 @@ public class MainActivity extends AppCompatActivity {
         if (id == R.id.action_search) { showSearchDialog(); return true; }
         if (id == R.id.action_share_last) { shareLastAnswer(); return true; }
         if (id == R.id.action_stats) { showStatsDialog(); return true; }
+        if (id == R.id.action_catalog_refresh) { refreshRemoteCatalog(); return true; }
         if (id == R.id.action_diffs) { showDiffsDialog(); return true; }
         if (id == R.id.action_export_md) { markdownExportLauncher.launch("fullaicontr-verlauf.md"); return true; }
         if (id == R.id.action_regen) { resendLast(); return true; }
+        if (id == R.id.action_tts) {
+            prefs.setTts(!prefs.isTts());
+            if (!prefs.isTts()) tts.stop();   // laufendes Vorlesen beim Abschalten sofort beenden
+            invalidateOptionsMenu();   // Menütitel (AN/AUS) auffrischen
+            Toast.makeText(this, prefs.isTts() ? "🔊 Vorlesen AN" : "🔇 Vorlesen AUS", Toast.LENGTH_SHORT).show();
+            return true;
+        }
         if (id == R.id.action_clear) { confirmClearChat(); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -613,6 +645,19 @@ public class MainActivity extends AppCompatActivity {
         testAllBtn.setText("Alle Provider & Modelle testen (speichert Vorab-Manifest)");
         testAllBtn.setOnClickListener(v -> runAllProviderTests());
         c2.addView(testAllBtn);
+        c2.addView(label("Remote-Katalog-URL (JSON mit replace) – aktualisiert Modelle ohne App-Update:"));
+        EditText catalogUrlInput = new EditText(this);
+        catalogUrlInput.setText(prefs.getCatalogUrl());
+        catalogUrlInput.setHint("https://…/catalog.json");
+        catalogUrlInput.setTextSize(12);
+        c2.addView(catalogUrlInput);
+        Button refreshBtn = new Button(this);
+        refreshBtn.setText("Katalog jetzt aktualisieren");
+        refreshBtn.setOnClickListener(v -> {
+            prefs.setCatalogUrl(catalogUrlInput.getText().toString().trim());
+            refreshRemoteCatalog();
+        });
+        c2.addView(refreshBtn);
         Button catalogBtn = new Button(this);
         catalogBtn.setText("Modell-Katalog öffnen (" + ModelCatalog.getAll().size() + " Modelle)");
         catalogBtn.setOnClickListener(v -> showModelCatalog());
@@ -739,6 +784,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.setModelFilterFilterless(fFilterlessCheck.isChecked());
                     prefs.setModelFilterUncensored(fUncensoredCheck.isChecked());
                     prefs.setShowOnlyTested(onlyTestedCheck.isChecked());
+                    prefs.setCatalogUrl(catalogUrlInput.getText().toString().trim());
                     prefs.setIpAutoRotate(ipRotateCheck.isChecked());
                     prefs.setRotateProxies(ipProxiesInput.getText().toString());
                     prefs.setStreaming(streamingCheck.isChecked());
@@ -1288,6 +1334,48 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** 🖥 Share-In (ACTION_SEND) + Launcher-Shortcuts: gemeinsame Intent-Auswertung.
+     *  Wird von onCreate (Kaltstart) UND onNewIntent (singleTop, App läuft schon) benutzt. */
+    private void handleIntent(Intent intent) {
+        if (intent == null || intent.getAction() == null) return;
+        String action = intent.getAction();
+        // Launcher-Shortcut "Neuer Agent-Task": Agent-Modus einschalten
+        if (ACTION_SHORTCUT_AGENT.equals(action)) {
+            prefs.setAgentMode(true);
+            View chipsBar = findViewById(R.id.viewChipsBar);
+            if (chipsBar != null) chipsBar.setVisibility(View.VISIBLE);
+            Toast.makeText(this, "🤖 Agent-Modus AN – Task beschreiben und senden", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Launcher-Shortcut "Dateien": direkt in den Explorer
+        if (ACTION_SHORTCUT_FILES.equals(action)) {
+            startActivity(new Intent(this, FileExplorerActivity.class));
+            return;
+        }
+        // 📥 Share-In aus anderen Apps
+        if (Intent.ACTION_SEND.equals(action)) {
+            String type = intent.getType();
+            if (type != null && type.startsWith("image/")) {
+                Uri img = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (img != null) handlePickedImage(img);   // gleiche Behandlung wie Bild-Eingabe (Cap 3.5 MB → Base64 + MIME)
+            } else {
+                String shared = intent.getStringExtra(Intent.EXTRA_TEXT);   // nur EXTRA_TEXT (kein Subject-Handling)
+                if (shared != null && !shared.trim().isEmpty()) {
+                    pendingShareText = shared.trim();
+                    inputText.setText(pendingShareText);
+                    Toast.makeText(this, "Geteilter Text übernommen – Agent auswählen und senden", Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
     private void sendMessage() {
         submit(inputText.getText().toString());
     }
@@ -1370,6 +1458,7 @@ public class MainActivity extends AppCompatActivity {
                         if (result.note != null) meta = result.note + (meta == null ? "" : " · " + meta);   // z.B. "Kein Key fuer X - geantwortet hat Y"
                         addMessage(result.text, false, meta);
                         history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, result.text, false));
+                        if (prefs.isTts()) tts.speak(result.text);   // 🔊 automatisch vorlesen (QUEUE_FLUSH stoppt vorheriges)
                     }
                     isProcessing.set(false);
                     sendButton.setEnabled(true);
@@ -1434,7 +1523,10 @@ public class MainActivity extends AppCompatActivity {
         AgentForegroundService.start(this, userText);
         // 🛡 Approval-Gate: nur aktiv, wenn Auto-Approve AUS (Cline-Stil: jede Schreib-Op bestätigen)
         ToolRegistry.APPROVAL = prefs.isAgentAutoApprove() ? null : buildApprovalHandler();   // Foreground-Service + WakeLock: Lauf überlebt Hintergrund
-        final AgentConfig cfg = AgentConfig.fromPrefs(prefs, null);
+                ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));   // Custom-Tools aus .fullaicontr/tools.json
+        String mem = ContextInjector.combined(ws);   // AGENT.md + Skills (Projekt-Konventionen)
+        final AgentConfig cfg = (mem.isEmpty() ? AgentConfig.fromPrefs(prefs, null)
+                : AgentConfig.fromPrefs(prefs, null).withSystemExtra(mem));
         final long start = System.currentTimeMillis();
 
         // Clean-Vordergrund: nur Frage/Antwort/Code/Dateien – Tool-Karten bleiben über "🛠 Agent" abrufbar
@@ -1604,6 +1696,7 @@ public class MainActivity extends AppCompatActivity {
                 if (fFinal.contains("(Maximale Iterationen erreicht")) meta += " · unvollständig – 'Weiter' schreiben";
                 addMessage(fFinal, false, meta);
                 history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, fFinal, false));
+                if (prefs.isTts()) tts.speak(fFinal);   // 🔊 Agent-Finaltext vorlesen (Cap 5000 im TtsManager)
 
                 // ---- Auto-Dateien: modell-/provider-unabhängig aus dem Antwort-Text ----
                 applyAutoFiles(ws, fFinal, snapshot);
@@ -1742,13 +1835,15 @@ public class MainActivity extends AppCompatActivity {
         AgentLoop.CANCELLED = true;
         ApiClient.cancelActiveCall();
         AgentForegroundService.stop(this);   // falls Agent noch läuft: Notification + WakeLock sauber beenden
+        tts.shutdown();   // 🔊 Sprachausgabe sauber freigeben
         super.onDestroy();
     }
 
     /** 📊 Statistik-Panel: Budget heute + Verlauf-Nutzung (StatsPanel, ROADMAP K10/K15). */
     private void showStatsDialog() {
         BudgetManager bm = new BudgetManager(prefs.getBudgetState());
-        String text = StatsPanel.combinedPanel(bm, prefs.getBudgetMaxPerProvider(), prefs.isBudgetFreeOnly(), history);
+        String text = StatsPanel.combinedPanel(bm, prefs.getBudgetMaxPerProvider(), prefs.isBudgetFreeOnly(), history)
+                + "\n" + StatsPanel.qualitySummary(qualityTracker);
         runIfAlive(() -> new AlertDialog.Builder(this)
                 .setTitle("📊 Statistik")
                 .setMessage(text)
@@ -1807,6 +1902,22 @@ public class MainActivity extends AppCompatActivity {
             catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             return ok[0];
         };
+    }
+
+    /** Remote-Katalog-Refresh: Overrides von URL laden (Netz-IO im Thread). */
+    private void refreshRemoteCatalog() {
+        String url = prefs.getCatalogUrl();
+        if (url.isEmpty()) { Toast.makeText(this, "Erst Katalog-URL in Einstellungen setzen", Toast.LENGTH_LONG).show(); return; }
+        Toast.makeText(this, "Lade Remote-Katalog …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                int n = CatalogRemote.applyFromUrl(url);
+                prefs.setRawPref("catalog_remote_mirror", CatalogRemote.toJsonForSave(ModelCatalog.getRemoteOverrides()));
+                runIfAlive(() -> { refreshModels(currentFilter()); Toast.makeText(this, "Katalog aktualisiert (" + n + " Overrides)", Toast.LENGTH_LONG).show(); });
+            } catch (Exception ex) {
+                runIfAlive(() -> Toast.makeText(this, "Katalog-Refresh: " + ex.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "catalog-refresh").start();
     }
 
     private void finishProcessingUI() {

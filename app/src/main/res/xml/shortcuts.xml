@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Neuer Agent-Task: MainActivity mit Custom-Action, schaltet Agent-Modus AN -->
+    <shortcut
+        android:shortcutId="agent_task"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcuts_short_label_agent"
+        android:shortcutLongLabel="@string/shortcuts_long_label_agent">
+        <intent
+            android:action="com.fullaicontr.SHORTCUT_AGENT"
+            android:targetPackage="com.fullaicontr"
+            android:targetClass="com.fullaicontr.MainActivity"/>
+    </shortcut>
+    <!-- Dateien: öffnet den FileExplorer über MainActivity (Action-Handling in onCreate) -->
+    <shortcut
+        android:shortcutId="files"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcuts_short_label_files"
+        android:shortcutLongLabel="@string/shortcuts_long_label_files">
+        <intent
+            android:action="com.fullaicontr.SHORTCUT_FILES"
+            android:targetPackage="com.fullaicontr"
+            android:targetClass="com.fullaicontr.MainActivity"/>
+    </shortcut>
+</shortcuts>

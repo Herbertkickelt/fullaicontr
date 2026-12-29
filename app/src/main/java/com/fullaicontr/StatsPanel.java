@@ -95,4 +95,22 @@ public final class StatsPanel {
                 + '\n' + SEPARATOR + '\n'
                 + usageSummary(history);
     }
+
+    /**
+     * Qualitäts-Teil des Panels: Kopfzeile "Bewertungen:" und je Provider mit ≥ 1 Bewertung
+     * eine Zeile "· name: 3/4 gut" (Reihenfolge = QualityTracker.ranked, Quote absteigend).
+     * Ohne Daten: "Bewertungen:" + "keine Bewertungen". Null-Tracker → ebenfalls keine Daten.
+     */
+    public static String qualitySummary(QualityTracker qt) {
+        StringBuilder sb = new StringBuilder("Bewertungen:");
+        List<String[]> ranked = qt == null ? java.util.Collections.emptyList() : qt.ranked();
+        if (ranked.isEmpty()) {
+            sb.append("\nkeine Bewertungen");
+            return sb.toString();
+        }
+        for (String[] e : ranked) {
+            sb.append('\n').append("· ").append(e[0]).append(": ").append(e[1]);
+        }
+        return sb.toString();
+    }
 }

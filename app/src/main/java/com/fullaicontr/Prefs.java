@@ -131,6 +131,13 @@ public class Prefs {
     public void setStreaming(boolean v) { sp.edit().putBoolean("chat_streaming", v).apply(); }
 
     // =====================================================================================
+    // 🔊 Text-to-Speech (Vorlesen): on-device über TtsManager (gratis, kein Cloud-Dienst).
+    // =====================================================================================
+    /** Antworten automatisch vorlesen (default false) – on-device TTS. */
+    public boolean isTts() { return sp.getBoolean("tts_enabled", false); }
+    public void setTts(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
+
+    // =====================================================================================
     // Agent-Modus (DESIGN.md §15): Modus-Schalter, Iterationen und Approval-Verhalten.
     // =====================================================================================
     /** Agent-Modus ein/aus (default true) – anstatt Plain-Chat startet sendMessage den AgentLoop. */
@@ -276,6 +283,14 @@ public class Prefs {
             if (e.getKey().startsWith("key_") && e.getValue() != null && !String.valueOf(e.getValue()).isEmpty()) n++;
         return n;
     }
+
+    /** Qualitäts-Tracking-State (Daumen pro Provider). */
+    public String getQualityState() { return sp.getString("quality_state", "{}"); }
+    public void setQualityState(String v) { sp.edit().putString("quality_state", v == null ? "{}" : v).apply(); }
+
+    /** Remote-Katalog-URL (leer = kein Refresh). */
+    public String getCatalogUrl() { return sp.getString("catalog_url", ""); }
+    public void setCatalogUrl(String v) { sp.edit().putString("catalog_url", v == null ? "" : v.trim()).apply(); }
 
     /** Gemerkte Sicherungs-Datei (SAF-URI) für Auto-Sync; "" = keine. */
     public String getBackupUri() { return sp.getString("key_backup_uri", ""); }
