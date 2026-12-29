@@ -10,6 +10,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.*;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
@@ -60,6 +61,8 @@ public class MainActivity extends AppCompatActivity {
     private BudgetManager budget;               // 💰 Budget-Verdrahtung (ROADMAP K15)
     private String runningTask = "";            // für AgentRunState (Crash-Recovery)
     private TextView statusLine;                // kompakter Status: Projekt · Modell · Route
+    private android.widget.TextView chipModel;  // Composer-Modell-Chip
+    private ChatSessions sessions;              // Multi-Konversationen
     private QualityTracker qualityTracker;      // Daumen-Bewertungen pro Provider
 
     /** UI-Callback nur an lebender Activity ausführen (verhindert BadTokenException bei Dialogen). */
@@ -104,6 +107,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        com.google.android.material.color.DynamicColors.applyIfAvailable(this); // M3: Android 12+ Wallpaper-Farben
         prefs = new Prefs(this);
         // FIX: Secret-Modus nach Neustart wiederherstellen (Menütitel + Historie bleibt leer)
         secretMode = prefs.isSecureMode();
@@ -129,6 +133,39 @@ public class MainActivity extends AppCompatActivity {
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
+        statusLine = findViewById(R.id.statusLine);
+        chipModel = findViewById(R.id.chipModel);
+        if (chipModel != null) chipModel.setOnClickListener(v -> showModelCatalog());
+        android.widget.TextView chipAt = findViewById(R.id.chipAt);
+        if (chipAt != null) chipAt.setOnClickListener(v -> {
+            int pos = Math.max(0, inputText.getSelectionStart());
+            inputText.getText().insert(pos, "@");
+        });
+        android.widget.ImageButton scrollFab = findViewById(R.id.scrollFab);
+        if (scrollFab != null) {
+            scrollFab.setOnClickListener(v -> scrollToBottom());
+            chatRecycler.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                @Override public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView rv, int dx, int dy) {
+                    scrollFab.setVisibility(dy < 0 ? View.VISIBLE : View.GONE);
+                }
+            });
+        }
+        sessions = new ChatSessions(prefs.getChatSessions());
+        chatAdapter.setMessageMenuListener(this::showMessageMenu);
+        // 💥 Crash-Recovery: App wurde während eines Agent-Laufs beendet?
+        if (prefs.hasCrashedRun()) {
+            final AgentRunState st = AgentRunState.parse(prefs.getAgentRunState());
+            if (st != null && st.isCrashed() && !st.task.isEmpty()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Lauf abgebrochen")
+                        .setMessage("Die Aufgabe wurde unterbrochen (App beendet?):\n\n\""
+                                + (st.task.length() > 200 ? st.task.substring(0, 200) + "…" : st.task) + "\"\n\nAufgabe wieder ins Eingabefeld legen?")
+                        .setPositiveButton("Ja, fortsetzen", (d2, w2) -> inputText.setText(st.task))
+                        .setNegativeButton("Verwerfen", null)
+                        .show();
+            }
+            prefs.clearAgentRunState();
+        }
         filterSpinner = findViewById(R.id.filterSpinner);
         modelSpinner = findViewById(R.id.modelSpinner);
         personalitySpinner = findViewById(R.id.personalitySpinner);
@@ -352,6 +389,7 @@ public class MainActivity extends AppCompatActivity {
         if (id == R.id.action_secret) { toggleSecretMode(); return true; }
         if (id == R.id.action_search) { showSearchDialog(); return true; }
         if (id == R.id.action_share_last) { shareLastAnswer(); return true; }
+        if (id == R.id.action_chats) { openChats(); return true; }
         if (id == R.id.action_stats) { showStatsDialog(); return true; }
         if (id == R.id.action_catalog_refresh) { refreshRemoteCatalog(); return true; }
         if (id == R.id.action_diffs) { showDiffsDialog(); return true; }
@@ -1501,6 +1539,7 @@ public class MainActivity extends AppCompatActivity {
         // dann nicht erreicht) und die Notification/WakeLock würden sonst weiterlaufen.
         AgentForegroundService.stop(this);
         ToolRegistry.APPROVAL = null;
+        prefs.clearAgentRunState();   // abgebrochener Lauf gilt nicht als crashed
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
@@ -1536,6 +1575,20 @@ public class MainActivity extends AppCompatActivity {
         final AgentConfig cfg = (mem.isEmpty() ? AgentConfig.fromPrefs(prefs, null)
                 : AgentConfig.fromPrefs(prefs, null).withSystemExtra(mem));
         final long start = System.currentTimeMillis();
+        // 💰 Budget-Zähler (persistiert sofort)
+        budget = new BudgetManager(prefs.getBudgetState());
+        // 💥 Lauf-State für Crash-Recovery ("running" = bei App-Kill gilt der Lauf als crashed)
+        runningTask = userText;
+        prefs.setAgentRunState(AgentRunState.toJson(userText,
+                currentEntry != null ? currentEntry.provider : currentProvider,
+                System.currentTimeMillis(), AgentRunState.STATUS_RUNNING,
+                history.size(), prefs.getHistory()));
+        // 🗂 Auto-Checkpoint vor dem Lauf (nur bei aktivem Projekt)
+        if (ws.getActiveProject() != null) {
+            try { new CheckpointManager(ws.getWorkspaceRoot()).snapshot(ws.getActiveProject(),
+                    "auto-" + System.currentTimeMillis(), ws.getRoot()); }
+            catch (Exception ignored) { }
+        }
 
         // Clean-Vordergrund: nur Frage/Antwort/Code/Dateien – Tool-Karten bleiben über "🛠 Agent" abrufbar
         if (prefs.isCleanView()) runOnUiThread(() -> chatAdapter.setViewMode(ChatAdapter.VIEW_TEXT));
@@ -1607,6 +1660,16 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 0; i < cands.size(); i++) {
                     ModelCatalog.ModelEntry c = cands.get(i);
                     if (AgentLoop.CANCELLED || gen != currentRequestGen) return;   // Stop wurde bereits im UI bedient
+                    // 💰 Billig-Modus + Budget-Limit pro Provider/Tag
+                    if (prefs.isBudgetFreeOnly() && !c.free) continue;
+                    if (!budget.allows(c.provider, prefs.getBudgetMaxPerProvider())) {
+                        final String hint = "Budget: " + c.provider + " erschöpft (" + budget.count(c.provider)
+                                + "/" + prefs.getBudgetMaxPerProvider() + " heute) – Route übersprungen";
+                        runIfAlive(() -> { if (!stale(gen)) addSystemMessage(hint); });
+                        continue;
+                    }
+                    budget.record(c.provider);
+                    prefs.setBudgetState(budget.toJson());
                     final String status = "♻️ Route " + (i + 1) + "/" + routes.size() + " · " + c.provider + " (Runde " + round + ")";
                     runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(status); if (!prefs.isCleanView()) addSystemMessage(status); } });
                     // Recorder: Ergebnis des Sub-Loops fangen, UI nicht doppelt bedienen
@@ -1932,9 +1995,85 @@ public class MainActivity extends AppCompatActivity {
         }, "catalog-refresh").start();
     }
 
+    /** ⋮-Menü einer Bot-Nachricht: Kopieren / Teilen / Bewerten / Löschen. */
+    private void showMessageMenu(int itemIdx) {
+        ChatAdapter.DisplayMessage msg = chatAdapter.get(itemIdx);
+        String text = msg.text == null ? "" : msg.text;
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, findViewById(R.id.chatRecycler));
+        pm.getMenu().add("📋 Kopieren").setOnMenuItemClickListener(x -> { copyText(text); return true; });
+        pm.getMenu().add("📤 Teilen").setOnMenuItemClickListener(x -> {
+            startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text));
+            return true; });
+        pm.getMenu().add("👍 Gut bewerten").setOnMenuItemClickListener(x -> { rateCurrent(true); return true; });
+        pm.getMenu().add("👎 Schlecht bewerten").setOnMenuItemClickListener(x -> { rateCurrent(false); return true; });
+        pm.getMenu().add("🗑 Löschen").setOnMenuItemClickListener(x -> { chatAdapter.removeAt(itemIdx); return true; });
+        runIfAlive(pm::show);
+    }
+
+    private void copyText(String text) {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("FullAiContr", text));
+        Toast.makeText(this, "Kopiert", Toast.LENGTH_SHORT).show();
+    }
+
+    private void rateCurrent(boolean good) {
+        qualityTracker.record(currentProvider, good);
+        prefs.setQualityState(qualityTracker.toJson());
+        Toast.makeText(this, good ? "Gut bewertet" : "Schlecht bewertet", Toast.LENGTH_SHORT).show();
+    }
+
+    /** 💬 Konversationen öffnen + Session-Wechsel laden. */
+    private androidx.activity.result.ActivityResultLauncher<String> chatsLauncher;
+    private void openChats() {
+        if (isProcessing.get()) { Toast.makeText(this, "Bitte erst Stoppen", Toast.LENGTH_SHORT).show(); return; }
+        saveHistory();
+        chatsLauncher.launch("");
+    }
+
+    /** Lädt die aktive Session-Historie in den Adapter (Session-Wechsel). */
+    private void loadActiveSession() {
+        sessions = new ChatSessions(prefs.getChatSessions());
+        String id = sessions.activeId();
+        chatAdapter.clear();
+        if (!id.isEmpty()) {
+            ChatSessions.Session s = sessions.get(id);
+            if (s != null) {
+                history = new ArrayList<>();
+                try {
+                    JSONArray arr = new JSONArray(s.historyJson);
+                    for (int i2 = 0; i2 < arr.length(); i2++) {
+                        JSONObject o = arr.getJSONObject(i2);
+                        ChatMessage cm2 = new ChatMessage(o.optInt("type", 0), o.optString("text", ""), o.optBoolean("isError", false));
+                        cm2.timestamp = new Date(o.optLong("timestamp", System.currentTimeMillis()));
+                        history.add(cm2);
+                    }
+                } catch (Exception ignored) { }
+                for (ChatMessage cm2 : history) {
+                    if (cm2.type == ChatMessage.TYPE_USER) chatAdapter.add(new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_USER, cm2.text, null, false));
+                    else if (cm2.type == ChatMessage.TYPE_ASSISTANT) chatAdapter.add(new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_BOT, cm2.text, null, cm2.isError));
+                }
+            }
+        }
+        updateStatusLine();
+    }
+
+    /** Kompakter Status: Projekt · Modell (ROADMAP K10: Status in einer Zeile). */
+    private void updateStatusLine() {
+        if (statusLine == null) return;
+        String proj = prefs.getActiveProject();
+        String model = currentEntry != null ? currentEntry.modelId : currentProvider;
+        statusLine.setText("📁 " + (proj == null || proj.isEmpty() ? "kein Projekt" : proj)
+                + "  ·  🤖 " + model);
+    }
+
     private void finishProcessingUI() {
         AgentForegroundService.stop(this);
         ToolRegistry.APPROVAL = null;   // Lauf fertig: Foreground-Notification + WakeLock beenden
+        prefs.setAgentRunState(AgentRunState.toJson(runningTask == null ? "" : runningTask,
+                currentEntry != null ? currentEntry.provider : currentProvider,
+                System.currentTimeMillis(), AgentRunState.STATUS_DONE,
+                history.size(), prefs.getHistory()));
+        if (statusLine != null) statusLine.setText("");
         isProcessing.set(false);
         sendButton.setEnabled(true);
         stopButton.setEnabled(false);
@@ -2211,6 +2350,10 @@ public class MainActivity extends AppCompatActivity {
                 arr.put(o);
             }
             prefs.saveHistory(arr.toString());
+            if (sessions != null && !sessions.activeId().isEmpty()) {
+                sessions.setHistory(sessions.activeId(), arr.toString());
+                prefs.setChatSessions(sessions.toJson());
+            }
         } catch (Exception ignored) {}
     }
 

@@ -46,6 +46,9 @@ public class Prefs {
     public void wipeHistory() {
         sp.edit().remove("chat_history").commit();
     }
+    /** Multi-Konversationen (ChatSessions-JSON). */
+    public String getChatSessions() { return sp.getString("chat_sessions", "{\"active\":\"\",\"sessions\":[]}"); }
+    public void setChatSessions(String v) { sp.edit().putString("chat_sessions", v == null ? "" : v).apply(); }
     public double getTemperature() { return sp.getFloat("temperature", 0.7f); }
     public void setTemperature(double v) { sp.edit().putFloat("temperature", (float) v).apply(); }
     public int getMaxTokens() { return sp.getInt("max_tokens", 1024); }

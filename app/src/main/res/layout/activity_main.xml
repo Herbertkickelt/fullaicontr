@@ -9,7 +9,7 @@
         android:id="@+id/appBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:theme="@style/ThemeOverlay.MaterialComponents.Dark.ActionBar">
+        android:theme="@style/ThemeOverlay.Material3.Dark.ActionBar">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
@@ -171,73 +171,144 @@
                 android:text="Antworten"/>
     </LinearLayout>
 
+        <!-- Scroll-to-bottom-FAB (Phase A4): rechtsbündig ÜBER der Composer-Card, mini,
+             ic_media_play um 90° gedreht = Pfeil nach unten. visibility=gone, Ein-/Ausblenden
+             und Klick-Logik in MainActivity (id scrollFab). -->
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/scrollFab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone"
+            android:rotation="90"
+            android:contentDescription="Nach unten scrollen"
+            app:fabSize="mini"
+            android:src="@android:drawable/ic_media_play"/>
+
+        <!-- Composer-Card (Phase A3): Eingabefeld oben (bis 6 Zeilen), darunter Aktions-Zeile
+             mit Bild-Anhang, @-Chip, Modell-Chip, Space, Kopieren/Stopp/Senden.
+             Alle bisherigen IDs (inputText/attachButton/copyButton/stopButton/sendButton)
+             bleiben erhalten – nur umgruppiert. -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="0dp"
-            app:cardElevation="6dp"
+            android:layout_margin="8dp"
+            app:cardCornerRadius="24dp"
+            app:cardElevation="2dp"
             app:cardBackgroundColor="@color/input_bar_bg">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
                 android:paddingStart="10dp"
                 android:paddingEnd="6dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
-
-                <!-- 🖼 Bild-Anhang (Vision): öffnet Bildauswahl, Base64 wird mit der nächsten
-                     Chat-Nachricht mitgesendet. Alpha 0.6 = inaktiv, 1.0 = Bild hängt an. -->
-                <ImageButton
-                    android:id="@+id/attachButton"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:alpha="0.6"
-                    android:src="@android:drawable/ic_menu_gallery"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Bild anhängen"/>
+                android:paddingTop="6dp"
+                android:paddingBottom="4dp">
 
                 <EditText
                     android:id="@+id/inputText"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="Nachricht ..."
-                    android:maxLines="4"
                     android:background="@null"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:minLines="1"
+                    android:maxLines="6"
+                    android:hint="Aufgabe…"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:paddingTop="6dp"
+                    android:paddingBottom="2dp"
                     android:textSize="15sp"
                     android:inputType="textMultiLine|textCapSentences"/>
 
-                <ImageButton
-                    android:id="@+id/copyButton"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:src="@android:drawable/ic_menu_save"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Kopieren"/>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
 
-                <ImageButton
-                    android:id="@+id/stopButton"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:enabled="false"
-                    android:alpha="0.4"
-                    android:src="@android:drawable/ic_media_pause"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Stopp"/>
+                    <!-- 🖼 Bild-Anhang (Vision): öffnet Bildauswahl, Base64 wird mit der nächsten
+                         Chat-Nachricht mitgesendet. Alpha 0.6 = inaktiv, 1.0 = Bild hängt an. -->
+                    <ImageButton
+                        android:id="@+id/attachButton"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:alpha="0.6"
+                        android:src="@android:drawable/ic_menu_gallery"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Bild anhängen"/>
 
-                <ImageButton
-                    android:id="@+id/sendButton"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:src="@android:drawable/ic_menu_send"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    app:tint="@color/colorPrimary"
-                    android:contentDescription="Senden"/>
+                    <!-- @-Chip: fügt "@" ins Eingabefeld ein (Verdrahtung MainActivity) -->
+                    <TextView
+                        android:id="@+id/chipAt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:gravity="center"
+                        android:text="@"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="#37414B"
+                        android:background="#E3E7ED"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:contentDescription="Datei referenzieren"/>
+
+                    <!-- Modell-Chip: zeigt aktuelles Modell (Verdrahtung MainActivity) -->
+                    <TextView
+                        android:id="@+id/chipModel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="6dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:gravity="center"
+                        android:text="Modell"
+                        android:textSize="12sp"
+                        android:textColor="#37414B"
+                        android:background="#E3E7ED"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:contentDescription="Aktuelles Modell"/>
+
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1"/>
+
+                    <ImageButton
+                        android:id="@+id/copyButton"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:src="@android:drawable/ic_menu_save"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Kopieren"/>
+
+                    <ImageButton
+                        android:id="@+id/stopButton"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:enabled="false"
+                        android:alpha="0.4"
+                        android:src="@android:drawable/ic_media_pause"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Stopp"/>
+
+                    <ImageButton
+                        android:id="@+id/sendButton"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:src="@android:drawable/ic_menu_send"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        app:tint="@color/colorPrimary"
+                        android:contentDescription="Senden"/>
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

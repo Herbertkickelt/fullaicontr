@@ -5,4 +5,16 @@
     <string name="shortcuts_long_label_agent">Neuer Agent-Task</string>
     <string name="shortcuts_short_label_files">Dateien</string>
     <string name="shortcuts_long_label_files">Dateien durchsuchen</string>
+
+    <!-- Multi-Konversationen (ChatsActivity, Phase A2) -->
+    <string name="chats_title">💬 Chats</string>
+    <string name="chats_fab_desc">Neue Konversation</string>
+    <string name="chats_new_default_title">Neuer Chat</string>
+    <string name="chats_empty">Noch keine Konversationen</string>
+    <string name="chats_action_rename">Umbenennen</string>
+    <string name="chats_action_delete">Löschen</string>
+    <string name="chats_rename_hint">Titel</string>
+    <string name="chats_delete_confirm">Diese Konversation wirklich löschen?</string>
+    <string name="chats_delete_active_hint">Diese Konversation ist aktiv – MainActivity lädt automatisch neu.</string>
+    <string name="chats_subtitle_messages">%1$d Nachrichten</string>
 </resources>

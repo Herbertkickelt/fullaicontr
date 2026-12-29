@@ -52,6 +52,21 @@
                 android:textSize="10sp"
                 android:layout_marginTop="2dp"
                 android:visibility="gone"/>
+
+            <!-- ⋮ Overflow (Phase A4): nur im Bot-Layout vorhanden, rechtsbündig unter der
+                 Meta-Zeile. NICHT im contentContainer (wird beim Bind geleert!). Bind +
+                 items-Index-Mapping in ChatAdapter.bindOverflow, Menü in MainActivity. -->
+            <TextView
+                android:id="@+id/msgOverflow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:text="⋮"
+                android:textSize="16sp"
+                android:padding="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Nachrichten-Menü"/>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 </LinearLayout>

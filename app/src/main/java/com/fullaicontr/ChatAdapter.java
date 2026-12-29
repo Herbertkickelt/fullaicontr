@@ -115,6 +115,19 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         notifyDataSetChanged();   // bestehende Bot-Views ein-/ausblenden
     }
 
+    // ---- ⋮ Overflow-Menü an Bot-Nachrichten (Phase A4) ----
+    /** Klick auf das ⋮ unter einer Bot-Antwort; itemIdx = Index in items (NICHT die
+     *  sichtbare Position – Mapping über {@code visible}, siehe bindOverflow). */
+    public interface MessageMenuListener {
+        void onMessageMenu(int itemIdx);
+    }
+
+    private MessageMenuListener menuListener;
+
+    /** ⋮-Menü aktivieren (Anschluss in MainActivity: {@code adapter.setMessageMenuListener(...)});
+     *  ohne Listener bleibt der Button wirkungslos. */
+    public void setMessageMenuListener(MessageMenuListener l) { this.menuListener = l; }
+
     public void setFontSize(float sp) {
         if (sp <= 0) return;
         boolean changed = fontSizeSp != sp;
@@ -280,6 +293,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
             renderBotMessage(h, m, ctx);
             bindThumbs(h, ctx);   // 👍/👎 Qualitäts-Bewertung (nur sichtbar mit gesetztem Callback)
+            bindOverflow(h);      // ⋮ Nachrichten-Menü (nur Bot-Layout, siehe bindOverflow)
         } else {
             h.tvText.setText(m.text);
             if (m.type == TYPE_USER) {
@@ -417,6 +431,21 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         row.addView(makeThumb(ctx, "👎", "rate_bad", false));
         row.setVisibility(qualityCallback == null ? View.GONE : View.VISIBLE);
         bubble.addView(row);   // ans Ende = unter der Meta-Zeile
+    }
+
+    /** ⋮ Overflow-Button an Bot-Nachrichten: meldet den ITEMS-Index an menuListener.
+     *  RecyclerView-Position → items-Index über {@code visible} (Ansichts-Filter beachten).
+     *  msgOverflow existiert nur im item_message_bot-Layout (User/System: null) – Bot-only
+     *  per Layout sichergestellt, kein Visibility-Schalten nötig. Recycling-sicher: Listener
+     *  wird bei jedem Bind neu gesetzt, {@code getBindingAdapterPosition()} liefert die
+     *  aktuelle (nicht die gebundene) Position. */
+    private void bindOverflow(MessageViewHolder h) {
+        if (h.msgOverflow == null) return;
+        h.msgOverflow.setOnClickListener(v -> {
+            int vp = h.getBindingAdapterPosition();
+            if (vp < 0 || vp >= visible.size()) return;   // aus dem Layout gefallen
+            if (menuListener != null) menuListener.onMessageMenu(visible.get(vp));
+        });
     }
 
     /** Ein Daumen: textSize 14, padding 8dp; Klick → onRate(currentProvider, good) + Toast. */
@@ -592,11 +621,13 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         TextView tvText;
         TextView tvMeta;
         LinearLayout contentContainer;   // nur im Bot-Layout vorhanden
+        TextView msgOverflow;            // ⋮ nur im Bot-Layout vorhanden (null bei user/system)
         MessageViewHolder(View itemView) {
             super(itemView);
             tvText = itemView.findViewById(R.id.tvText);
             tvMeta = itemView.findViewById(R.id.tvMeta);
             contentContainer = itemView.findViewById(R.id.contentContainer);
+            msgOverflow = itemView.findViewById(R.id.msgOverflow);
         }
     }
 
