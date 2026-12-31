@@ -18,6 +18,7 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 🤖 **Subagenten (Task-Tool)**: Rollen `planner`/`explorer`/`coder`/`reviewer` mit eigenen Kontexten (max. Rekursionstiefe 2), Ergebnis fließt als Tool-Result zurück
 - 📊 **Agent-Timeline-UI**: jeder Tool-Call als kollabierbare Karte (Status ⏳/✅/❌, Args-Zusammenfassung, Output, **Unified Diff** mit +grün/−rot, `+X −Y`-Statistik im Kopf)
 - 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
+- 🛠 **Coding-Workbench**: Multi-Datei-Editor mit Tabs/geteilter Ansicht und Konfliktabfrage beim Speichern, projektweite Suche und Ersetzung mit Vorschau, heuristische Symbolsuche, lokale Befehle/Tests, gespeicherte Run-Konfigurationen, sichere Markdown-/HTML-Vorschau, Vorlagen, einfache Whitespace-Formatierung, Abhängigkeits-/Lizenzdateiübersicht und redigierter Geheimnis-Scan. Der Befehl-Runner bleibt durch dieselben Shell-/Destruktiv-Befehlssperren begrenzt wie das Agent-Tool.
 - 🔄 **Automatischer IP-Wechsel** (optional, Einstellungen): bei aufgebrauchten Anfragen pro IP (ZeroGPU-Kontingent des anonymen HF-Space, 429/Rate-Limit) wechselt die App zyklisch den Pfad direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys und versucht es erneut (HF-Space: 1 Retry, Fallback-Ketten: Rotation vor dem nächsten Kandidaten) – nur bei keyless-Providern, da Key-Provider Account-Limits haben
 - ♾️ **Multi-Route-Betrieb (Hintergrund)**: bei Limit/Quota automatisch über weitere Modelle/Provider rotieren (Nutzer-Wahl → keyless → Free-Tier mit hinterlegtem Key), inkl. IP-Wechsel; optional **∞-Modus** (Runden mit 15 s Pause bis Erfolg oder Stop). **Clean-Vordergrund**: nur Frage/Antwort/Code/Dateien – Agent-Events/Tool-Karten nur über die Ansicht-Buttons
 - 📁 **Auto-Dateien (modell-/provider-unabhängig)**: Datei-Marker in Antworten (`=== DATEI: pfad ===`, ```lang pfad, `// file: pfad`) werden automatisch im aktiven Projekt angelegt – auch mit Modellen ohne natives Tool-Calling; **vor erster Datei-Erstellung wird bei fehlendem Projekt nach dem Projektnamen gefragt**
@@ -46,11 +47,15 @@ app/src/main/java/com/fullaicontr/
   SyntaxHighlighter.java    Spannable-Highlighting (HighlightRules = JVM-testbar)
   ApiClient.java            Provider-Engine: callSingleRaw/engineFor + bestehender Chat
   ChatAdapter/MainActivity  Tool-Karten, Agent-Toggle, Timeline
-  FileExplorerActivity      Baum, Viewer/Editor
+  FileExplorerActivity      Baum, Coding-Workbench, Suche/Ersetzen und Vorschau
+  MultiFileEditorActivity   Multi-Datei-Editor mit Tabs/Split-Ansicht und Save-Konfliktprüfung
+  WorkspaceIdeTools         Begrenzte lokale Suche, Symbole, Ersetzungen, Vorlagen und Geheimnis-Scan
   ModelCatalog.java         142 Modelle, 39 Provider
 docs/DESIGN.md              Vollständige Architektur-Spezifikation
 docs/competitor-analysis.md Top-5-Vergleich (Claude Code, Cursor, Aider, Cline, OpenHands)
 ```
+
+**Abgrenzung:** Es ist kein vollständiger Desktop-IDE-Ersatz: Ein echter Debugger, Language-Server-Protokoll/Quick-Fixes, Hunk-Staging und ein interaktives Streaming-Terminal benötigen Laufzeit-/VCS-Komponenten, die die Android-App derzeit nicht mitbringt. Die Symbolsuche und Formatierung sind bewusst als heuristische bzw. einfache lokale Helfer ausgewiesen.
 
 ## Installation
 CI baut bei jedem Push Debug- und Release-APK: **[Actions → neuester Run → Artifacts](https://github.com/Herbertkickelt/fullaicontr/actions)** → `fullaicontr-debug-APK` laden und installieren („Unbekannte Quellen" erlauben).

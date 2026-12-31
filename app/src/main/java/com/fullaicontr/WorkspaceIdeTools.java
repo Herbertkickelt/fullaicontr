@@ -1,0 +1,209 @@
+package com.fullaicontr;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Bounded, local-only project indexing helpers for the coding workbench. */
+public final class WorkspaceIdeTools {
+    private static final int MAX_FILES = 4000;
+    private static final long MAX_FILE_BYTES = 512 * 1024;
+    private static final Pattern SYMBOL = Pattern.compile(
+            "(?m)^\\s*(?:(?:public|private|protected|static|final|abstract|async|export|def|func|fn|class|interface|enum|struct|fun|function)\\s+)*(?:[\\w.$<>\\[\\]?]+\\s+)?([A-Za-z_$][\\w$]*)\\s*(?:\\(|\\{|:)");
+    private static final Pattern SECRET = Pattern.compile(
+            "(?i)(?:api[_-]?key|access[_-]?token|secret|password)\\s*[:=]\\s*['\"]?([A-Za-z0-9_./+=-]{8,})");
+    private static final List<String> EXCLUDED_DIRS = Arrays.asList(
+            ".git", ".gradle", ".idea", "build", "node_modules", ".venv", "venv");
+
+    private WorkspaceIdeTools() { }
+
+    public static final class Match {
+        public final String path;
+        public final int line;
+        public final String text;
+        Match(String path, int line, String text) {
+            this.path = path; this.line = line; this.text = text;
+        }
+        @Override public String toString() { return path + ":" + line + "  " + text; }
+    }
+
+    public static final class Replacement {
+        public final File file;
+        public final String before;
+        public final String after;
+        public final int occurrences;
+        Replacement(File file, String before, String after, int occurrences) {
+            this.file = file; this.before = before; this.after = after; this.occurrences = occurrences;
+        }
+    }
+
+    public static List<File> sourceFiles(Workspace workspace) throws IOException {
+        if (workspace == null) throw new IOException("Workspace fehlt");
+        List<File> files = new ArrayList<>();
+        collect(workspace, workspace.getRoot(), files);
+        return files;
+    }
+
+    private static void collect(Workspace ws, File dir, List<File> files) throws IOException {
+        if (files.size() >= MAX_FILES) return;
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        for (File child : children) {
+            if (files.size() >= MAX_FILES) return;
+            if (Files.isSymbolicLink(child.toPath())) continue;
+            if (child.isDirectory()) {
+                if (!EXCLUDED_DIRS.contains(child.getName())) collect(ws, child, files);
+            } else if (child.isFile() && child.length() <= MAX_FILE_BYTES && isTextFile(child)) {
+                String rel = relativePath(ws, child);
+                ws.resolve(rel);
+                files.add(child);
+            }
+        }
+    }
+
+    public static boolean isTextFile(File file) throws IOException {
+        try (InputStream input = Files.newInputStream(file.toPath())) {
+            byte[] sample = new byte[4096];
+            int count = input.read(sample);
+            for (int i = 0; i < count; i++) if (sample[i] == 0) return false;
+            return true;
+        }
+    }
+
+    private static String relativePath(Workspace ws, File file) throws IOException {
+        String root = ws.getRoot().getCanonicalPath() + File.separator;
+        String path = file.getCanonicalPath();
+        if (!path.startsWith(root)) throw new IOException("Datei liegt außerhalb des Arbeits-Ordners");
+        return path.substring(root.length()).replace(File.separatorChar, '/');
+    }
+
+    public static List<Match> search(Workspace ws, String query, int maxMatches) throws IOException {
+        if (query == null || query.isEmpty()) throw new IllegalArgumentException("Suchtext darf nicht leer sein");
+        List<Match> matches = new ArrayList<>();
+        for (File f : sourceFiles(ws)) {
+            String content = ws.readFile(f);
+            String[] lines = content.split("\\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                if (lines[i].toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) {
+                    matches.add(new Match(relativePath(ws, f), i + 1, lines[i].trim()));
+                    if (matches.size() >= maxMatches) return matches;
+                }
+            }
+        }
+        return matches;
+    }
+
+    public static List<Replacement> previewReplace(Workspace ws, String search, String replacement)
+            throws IOException {
+        if (search == null || search.isEmpty()) throw new IllegalArgumentException("Suchtext darf nicht leer sein");
+        List<Replacement> changes = new ArrayList<>();
+        for (File f : sourceFiles(ws)) {
+            String before = ws.readFile(f);
+            int count = occurrences(before, search);
+            if (count > 0) changes.add(new Replacement(f, before, before.replace(search, replacement), count));
+        }
+        return changes;
+    }
+
+    public static int applyReplacements(Workspace ws, List<Replacement> replacements) throws IOException {
+        if (replacements == null) throw new IllegalArgumentException("Änderungsvorschau fehlt");
+        for (Replacement item : replacements) {
+            if (!item.file.isFile() || !item.before.equals(ws.readFile(item.file)))
+                throw new IOException("Datei wurde seit der Vorschau geändert: " + relativePath(ws, item.file));
+        }
+        int changed = 0;
+        for (Replacement item : replacements) {
+            ws.writeFile(item.file, item.after);
+            changed += item.occurrences;
+        }
+        return changed;
+    }
+
+    private static int occurrences(String source, String query) {
+        int count = 0, offset = 0;
+        while ((offset = source.indexOf(query, offset)) >= 0) { count++; offset += query.length(); }
+        return count;
+    }
+
+    public static List<Match> findSymbols(Workspace ws, String query, int maxMatches) throws IOException {
+        String needle = query == null ? "" : query.toLowerCase(Locale.ROOT);
+        List<Match> result = new ArrayList<>();
+        for (File f : sourceFiles(ws)) {
+            String[] lines = ws.readFile(f).split("\\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                Matcher matcher = SYMBOL.matcher(lines[i]);
+                while (matcher.find()) {
+                    String name = matcher.group(1);
+                    if (needle.isEmpty() || name.toLowerCase(Locale.ROOT).contains(needle)) {
+                        result.add(new Match(relativePath(ws, f), i + 1, name));
+                        if (result.size() >= maxMatches) return result;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Reports locations and categories only; matched credential values are never returned. */
+    public static List<Match> scanSecrets(Workspace ws, int maxFindings) throws IOException {
+        List<Match> findings = new ArrayList<>();
+        for (File f : sourceFiles(ws)) {
+            String[] lines = ws.readFile(f).split("\\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                Matcher matcher = SECRET.matcher(lines[i]);
+                if (matcher.find()) {
+                    String prefix = lines[i].substring(0, matcher.start(1));
+                    findings.add(new Match(relativePath(ws, f), i + 1, prefix + "[REDACTED]"));
+                    if (findings.size() >= maxFindings) return findings;
+                }
+            }
+        }
+        return findings;
+    }
+
+    public static List<String> dependencyOverview(Workspace ws) throws IOException {
+        List<String> result = new ArrayList<>();
+        for (File f : sourceFiles(ws)) {
+            String name = f.getName();
+            if (name.equals("package.json") || name.equals("requirements.txt")
+                    || name.equals("pyproject.toml") || name.equals("pom.xml")
+                    || name.equals("build.gradle") || name.equals("build.gradle.kts")
+                    || name.equals("Cargo.toml")) {
+                result.add(relativePath(ws, f) + " (" + f.length() + " bytes)");
+            }
+        }
+        return result;
+    }
+
+    public static String formatWhitespace(String source) {
+        String[] lines = (source == null ? "" : source).replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        StringBuilder out = new StringBuilder();
+        int end = lines.length;
+        while (end > 0 && lines[end - 1].isEmpty()) end--;
+        for (int i = 0; i < end; i++) {
+            out.append(lines[i].replaceFirst("[ \\t]+$", ""));
+            if (i < end - 1) out.append('\n');
+        }
+        return out.length() == 0 ? "" : out.append('\n').toString();
+    }
+
+    public static String template(String id) {
+        if ("java".equals(id)) return "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, world!\");\n    }\n}\n";
+        if ("python".equals(id)) return "def main():\n    print(\"Hello, world!\")\n\nif __name__ == \"__main__\":\n    main()\n";
+        if ("web".equals(id)) return "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>New project</title></head>\n<body><main><h1>Hello, world!</h1></main></body>\n</html>\n";
+        throw new IllegalArgumentException("Unbekannte Vorlage: " + id);
+    }
+
+    public static List<String> templateIds() {
+        return Collections.unmodifiableList(Arrays.asList("java", "python", "web"));
+    }
+}

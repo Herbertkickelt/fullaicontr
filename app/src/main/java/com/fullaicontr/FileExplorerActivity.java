@@ -1,6 +1,7 @@
 package com.fullaicontr;
 
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.content.Intent;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -47,6 +49,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.json.JSONObject;
 
 /**
  * Datei-Browser für den Agent-Workspace (DESIGN.md §11): RecyclerView-Baum mit ein/ausklappbaren
@@ -221,8 +224,374 @@ public class FileExplorerActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_new_folder) { showCreateDialog(false); return true; }
         if (id == R.id.action_projects) { showProjectsDialog(); return true; }
+        if (id == R.id.action_workbench) { showWorkbench(); return true; }
+        if (id == R.id.action_multi_editor) {
+            startActivity(new Intent(this, MultiFileEditorActivity.class));
+            return true;
+        }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void showWorkbench() {
+        String[] actions = {
+                "🔍 Projektweit suchen", "♻️ Suchen/Ersetzen mit Vorschau", "⌕ Symbol suchen",
+                "▶ Tests ausführen", "⌨ Befehl ausführen", "📦 Abhängigkeiten & Lizenzdateien",
+                "🔐 Geheimnisse prüfen", "🧱 Projektvorlage erstellen", "▶ Run-Konfiguration",
+                "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches"
+        };
+        new AlertDialog.Builder(this).setTitle("Coding-Workbench")
+                .setItems(actions, (d, which) -> {
+                    switch (which) {
+                        case 0: promptText("Projektweit suchen", "Suchtext", this::searchProject); break;
+                        case 1: promptReplace(); break;
+                        case 2: promptText("Symbol suchen", "Klassen- oder Funktionsname", this::searchSymbols); break;
+                        case 3: runTests(); break;
+                        case 4: promptText("Befehl ausführen", "Programm und Argumente (keine Shell)", this::runCommand); break;
+                        case 5: showDependencies(); break;
+                        case 6: scanSecrets(); break;
+                        case 7: chooseTemplate(); break;
+                        case 8: showRunConfiguration(); break;
+                        case 9: chooseFileToFormat(); break;
+                        case 10: choosePreviewFile(); break;
+                        case 11: startActivity(new Intent(this, GitHubActivity.class)); break;
+                        default: break;
+                    }
+                }).show();
+    }
+
+    private interface TextAction { void run(String value); }
+
+    private void promptText(String title, String hint, TextAction action) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(hint);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        input.setPadding(pad, pad, pad, pad);
+        new AlertDialog.Builder(this).setTitle(title).setView(input)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Suchen", (d, w) -> action.run(input.getText().toString().trim()))
+                .show();
+    }
+
+    private interface WorkbenchTask { String run() throws Exception; }
+
+    private void runWorkbenchTask(String title, WorkbenchTask task) {
+        runWorkbenchTask(title, task, result -> showWorkbenchResult(title, result));
+    }
+
+    private void runWorkbenchTask(String title, WorkbenchTask task, TextAction completion) {
+        ProgressDialog progress = new ProgressDialog(this);
+        progress.setMessage(title + " …");
+        progress.setCancelable(false);
+        progress.show();
+        new Thread(() -> {
+            String result;
+            try { result = task.run(); }
+            catch (Exception e) {
+                result = "Fehler: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+            final String output = result;
+            runOnUiThread(() -> {
+                progress.dismiss();
+                if (isFinishing()) return;
+                completion.run(output);
+            });
+        }, "coding-workbench").start();
+    }
+
+    private void showWorkbenchResult(String title, String text) {
+        TextView output = new TextView(this);
+        output.setText(text == null || text.isEmpty() ? "Keine Treffer." : text);
+        output.setTextIsSelectable(true);
+        output.setTextSize(13);
+        output.setPadding(24, 16, 24, 16);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(output);
+        new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Schließen", null).show();
+    }
+
+    private void searchProject(String query) {
+        if (query.isEmpty()) { toast("Suchtext darf nicht leer sein"); return; }
+        runWorkbenchTask("Suche", () -> {
+            List<WorkspaceIdeTools.Match> hits = WorkspaceIdeTools.search(ws, query, 200);
+            StringBuilder out = new StringBuilder(hits.isEmpty() ? "Keine Treffer." : hits.size() + " Treffer:\n");
+            for (WorkspaceIdeTools.Match hit : hits) out.append("\n").append(hit);
+            if (hits.size() == 200) out.append("\n… Trefferlimit erreicht.");
+            return out.toString();
+        });
+    }
+
+    private void searchSymbols(String query) {
+        runWorkbenchTask("Symbolindex", () -> {
+            List<WorkspaceIdeTools.Match> hits = WorkspaceIdeTools.findSymbols(ws, query, 200);
+            StringBuilder out = new StringBuilder(hits.isEmpty() ? "Keine Symbole gefunden."
+                    : hits.size() + " Definitionen (heuristische Quelltextsuche, kein Language Server):\n");
+            for (WorkspaceIdeTools.Match hit : hits) out.append("\n").append(hit);
+            return out.toString();
+        });
+    }
+
+    private void promptReplace() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, 0, pad, 0);
+        EditText find = new EditText(this);
+        find.setSingleLine(true);
+        find.setHint("Zu suchender Text");
+        EditText replace = new EditText(this);
+        replace.setSingleLine(true);
+        replace.setHint("Ersetzen durch");
+        form.addView(find);
+        form.addView(replace);
+        new AlertDialog.Builder(this).setTitle("Projektweit ersetzen").setView(form)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Vorschau", (d, w) -> {
+                    String needle = find.getText().toString();
+                    String replacement = replace.getText().toString();
+                    if (needle.isEmpty()) { toast("Suchtext darf nicht leer sein"); return; }
+                    java.util.concurrent.atomic.AtomicReference<List<WorkspaceIdeTools.Replacement>> pending =
+                            new java.util.concurrent.atomic.AtomicReference<>();
+                    runWorkbenchTask("Ersetzungsvorschau", () -> {
+                        List<WorkspaceIdeTools.Replacement> changes = WorkspaceIdeTools.previewReplace(ws, needle, replacement);
+                        pending.set(changes);
+                        int occurrences = 0;
+                        StringBuilder preview = new StringBuilder();
+                        for (WorkspaceIdeTools.Replacement change : changes) {
+                            occurrences += change.occurrences;
+                            if (preview.length() < 2500) {
+                                preview.append("\n").append(ws.relPath(change.file)).append(" (")
+                                        .append(change.occurrences).append(" Treffer)");
+                            }
+                        }
+                        if (changes.isEmpty()) return "Keine Treffer.";
+                        return changes.size() + " Dateien, " + occurrences + " Ersetzungen." + preview;
+                    }, summary -> {
+                        List<WorkspaceIdeTools.Replacement> changes = pending.get();
+                        if (changes == null || changes.isEmpty()) {
+                            showWorkbenchResult("Ersetzungsvorschau", summary);
+                            return;
+                        }
+                        new AlertDialog.Builder(this)
+                                .setTitle("Änderungen übernehmen?")
+                                .setMessage(summary)
+                                .setNegativeButton("Abbrechen", null)
+                                .setPositiveButton("Ersetzen", (dialog, which) -> runWorkbenchTask(
+                                        "Ersetzen", () -> "Ersetzt: "
+                                                + WorkspaceIdeTools.applyReplacements(ws, changes)
+                                                + " Vorkommen in " + changes.size() + " Dateien."))
+                                .show();
+                    });
+                }).show();
+    }
+
+    private void runTests() {
+        runWorkbenchTask("Tests ausführen", () -> {
+            com.fullaicontr.tools.ToolResult result =
+                    com.fullaicontr.tools.RunTools.runTests(ws, new JSONObject());
+            return result.output;
+        });
+    }
+
+    private void runCommand(String command) {
+        if (command.isEmpty()) { toast("Befehl darf nicht leer sein"); return; }
+        runWorkbenchTask("Befehl", () -> {
+            JSONObject args = new JSONObject();
+            args.put("command", command);
+            com.fullaicontr.tools.ToolResult result = com.fullaicontr.tools.RunTools.run(ws, args);
+            return (result.success ? "Erfolgreich\n\n" : "Fehlgeschlagen oder blockiert\n\n") + result.output;
+        });
+    }
+
+    private void showDependencies() {
+        runWorkbenchTask("Abhängigkeiten", () -> {
+            List<String> manifests = WorkspaceIdeTools.dependencyOverview(ws);
+            StringBuilder out = new StringBuilder("Manifest-Dateien (keine Netzwerkabfrage):");
+            if (manifests.isEmpty()) out.append("\nKeine unterstützten Manifeste gefunden.");
+            for (String manifest : manifests) out.append("\n• ").append(manifest);
+            out.append("\n\nLizenzdateien:");
+            boolean licenseFound = false;
+            for (File f : WorkspaceIdeTools.sourceFiles(ws)) {
+                String name = f.getName().toLowerCase(Locale.ROOT);
+                if (name.startsWith("license") || name.startsWith("copying") || name.startsWith("notice")) {
+                    out.append("\n• ").append(ws.relPath(f));
+                    licenseFound = true;
+                }
+            }
+            if (!licenseFound) out.append("\nKeine erkannt.");
+            return out.toString();
+        });
+    }
+
+    private void scanSecrets() {
+        runWorkbenchTask("Geheimnisse prüfen", () -> {
+            List<WorkspaceIdeTools.Match> findings = WorkspaceIdeTools.scanSecrets(ws, 100);
+            StringBuilder out = new StringBuilder(findings.isEmpty()
+                    ? "Keine einfachen Schlüssel-/Passwortmuster gefunden."
+                    : "Fundstellen (Werte sind redigiert):");
+            for (WorkspaceIdeTools.Match finding : findings) out.append("\n").append(finding);
+            return out.toString();
+        });
+    }
+
+    private void chooseTemplate() {
+        String[] labels = {"Java (Main.java)", "Python (main.py)", "Web (index.html)"};
+        String[] ids = {"java", "python", "web"};
+        new AlertDialog.Builder(this).setTitle("Projektvorlage").setItems(labels, (d, which) -> {
+            EditText path = new EditText(this);
+            path.setSingleLine(true);
+            path.setText(which == 0 ? "Main.java" : which == 1 ? "main.py" : "index.html");
+            new AlertDialog.Builder(this).setTitle("Zieldatei").setView(path)
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Erstellen", (dialog, button) -> {
+                        String target = path.getText().toString().trim();
+                        runWorkbenchTask("Vorlage erstellen", () -> {
+                            File file = ws.resolve(target);
+                            if (file.exists()) throw new IOException("Zieldatei existiert bereits: " + target);
+                            ws.writeFile(file, WorkspaceIdeTools.template(ids[which]));
+                            return "Vorlage erstellt: " + target;
+                        });
+                    }).show();
+        }).show();
+    }
+
+    private void showRunConfiguration() {
+        String saved = prefs.getRawPref("ide_run_config_command");
+        EditText command = new EditText(this);
+        command.setSingleLine(true);
+        command.setHint("Programm und Argumente, z. B. python main.py");
+        command.setText(saved);
+        new AlertDialog.Builder(this).setTitle("Run-Konfiguration · Projekt-Root")
+                .setMessage("Wird lokal und ohne Shell ausgeführt. Änderungen bleiben auf diesem Gerät.")
+                .setView(command).setNegativeButton("Schließen", null)
+                .setNeutralButton("Speichern", (d, w) -> {
+                    String value = command.getText().toString().trim();
+                    if (value.isEmpty()) toast("Befehl darf nicht leer sein");
+                    else { prefs.setRawPref("ide_run_config_command", value); toast("Run-Konfiguration gespeichert"); }
+                }).setPositiveButton("Speichern & starten", (d, w) -> {
+                    String value = command.getText().toString().trim();
+                    if (value.isEmpty()) { toast("Befehl darf nicht leer sein"); return; }
+                    prefs.setRawPref("ide_run_config_command", value);
+                    runCommand(value);
+                }).show();
+    }
+
+    private void chooseFileToFormat() {
+        runWorkbenchTask("Dateien laden", () -> {
+            List<File> files = WorkspaceIdeTools.sourceFiles(ws);
+            List<File> candidates = new ArrayList<>();
+            for (File f : files) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (n.endsWith(".java") || n.endsWith(".kt") || n.endsWith(".js")
+                        || n.endsWith(".ts") || n.endsWith(".py") || n.endsWith(".json")
+                        || n.endsWith(".xml") || n.endsWith(".md") || n.endsWith(".html")
+                        || n.endsWith(".css")) candidates.add(f);
+            }
+            runOnUiThread(() -> {
+                String[] labels = new String[candidates.size()];
+                for (int i = 0; i < candidates.size(); i++) labels[i] = ws.relPath(candidates.get(i));
+                new AlertDialog.Builder(this).setTitle("Datei auswählen")
+                        .setItems(labels, (dialog, which) -> previewFormat(candidates.get(which))).show();
+            });
+            return candidates.size() + " formatierbare Dateien gefunden.";
+        });
+    }
+
+    private void previewFormat(File file) {
+        java.util.concurrent.atomic.AtomicReference<String> formatted =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> original =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        runWorkbenchTask("Formatierungsvorschau", () -> {
+            String before = ws.readFile(file);
+            String after = WorkspaceIdeTools.formatWhitespace(before);
+            if (before.equals(after)) return "Keine Formatierungsänderung nötig: " + ws.relPath(file);
+            original.set(before);
+            formatted.set(after);
+            return "Datei: " + ws.relPath(file) + "\nNur Zeilenenden, abschließende Leerzeichen "
+                    + "und fehlenden letzten Zeilenumbruch normalisieren.\n\nVorschau:\n"
+                    + after.substring(0, Math.min(after.length(), 1800));
+        }, preview -> {
+            if (formatted.get() == null) {
+                showWorkbenchResult("Formatierungsvorschau", preview);
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Formatierung übernehmen?")
+                    .setMessage(preview).setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Formatieren", (d, w) -> runWorkbenchTask("Formatieren", () -> {
+                        String before = original.get();
+                        String after = formatted.get();
+                        if (!before.equals(ws.readFile(file))) throw new IOException("Datei wurde inzwischen geändert");
+                        ws.writeFile(file, after);
+                        return "Formatiert: " + ws.relPath(file);
+                    })).show();
+        });
+    }
+
+    private void choosePreviewFile() {
+        runWorkbenchTask("Vorschau-Dateien laden", () -> {
+            List<File> files = WorkspaceIdeTools.sourceFiles(ws);
+            List<File> candidates = new ArrayList<>();
+            for (File f : files) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (n.endsWith(".md") || n.endsWith(".html")) candidates.add(f);
+            }
+            runOnUiThread(() -> {
+                String[] labels = new String[candidates.size()];
+                for (int i = 0; i < candidates.size(); i++) labels[i] = ws.relPath(candidates.get(i));
+                new AlertDialog.Builder(this).setTitle("Markdown/HTML auswählen")
+                        .setItems(labels, (dialog, which) -> showPreview(candidates.get(which))).show();
+            });
+            return candidates.size() + " Vorschau-Dateien gefunden.";
+        });
+    }
+
+    private void showPreview(File file) {
+        runWorkbenchTask("Vorschau laden", () -> {
+            String content = ws.readFile(file);
+            runOnUiThread(() -> {
+                android.webkit.WebView web = new android.webkit.WebView(this);
+                web.getSettings().setJavaScriptEnabled(false);
+                web.getSettings().setAllowFileAccess(false);
+                web.getSettings().setAllowContentAccess(false);
+                web.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(
+                            android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+                        return true;
+                    }
+                    @Override public android.webkit.WebResourceResponse shouldInterceptRequest(
+                            android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+                        String scheme = request.getUrl().getScheme();
+                        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                            return new android.webkit.WebResourceResponse("text/plain", "UTF-8",
+                                    new java.io.ByteArrayInputStream(new byte[0]));
+                        return super.shouldInterceptRequest(view, request);
+                    }
+                });
+                String html;
+                if (file.getName().toLowerCase(Locale.ROOT).endsWith(".html")) html = content;
+                else html = markdownPreviewHtml(content);
+                web.loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null);
+                new AlertDialog.Builder(this).setTitle(ws.relPath(file)).setView(web)
+                        .setPositiveButton("Schließen", null).show();
+            });
+            return "Vorschau geöffnet: " + ws.relPath(file);
+        });
+    }
+
+    private String markdownPreviewHtml(String markdown) {
+        String escaped = markdown.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        escaped = escaped.replaceAll("(?m)^### (.+)$", "<h3>$1</h3>")
+                .replaceAll("(?m)^## (.+)$", "<h2>$1</h2>")
+                .replaceAll("(?m)^# (.+)$", "<h1>$1</h1>")
+                .replaceAll("\\*\\*(.+?)\\*\\*", "<strong>$1</strong>")
+                .replaceAll("`([^`]+)`", "<code>$1</code>")
+                .replace("\n", "<br>");
+        return "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" "
+                + "content=\"width=device-width, initial-scale=1\"><style>"
+                + "body{font-family:sans-serif;padding:16px;line-height:1.55;word-wrap:break-word}"
+                + "code{font-family:monospace;background:#eee;padding:2px}</style><body>" + escaped + "</body>";
     }
 
     // =====================================================================================
