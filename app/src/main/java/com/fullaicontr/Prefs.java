@@ -151,8 +151,8 @@ public class Prefs {
     public int getAgentMaxIter() { return sp.getInt("agent_max_iter", 12); }
     public void setAgentMaxIter(int v) { sp.edit().putInt("agent_max_iter", v).apply(); }
 
-    /** Auto-Approve: Schreib-Tools ohne Bestätigung ausführen (default true). */
-    public boolean isAgentAutoApprove() { return sp.getBoolean("agent_auto_approve", true); }
+    /** Auto-Approve: Schreib-Tools ohne Bestätigung ausführen (default false). */
+    public boolean isAgentAutoApprove() { return sp.getBoolean("agent_auto_approve", false); }
     public void setAgentAutoApprove(boolean v) { sp.edit().putBoolean("agent_auto_approve", v).apply(); }
 
     // ---- Lauf-State für Crash-Recovery/Session-Resume (JSON von AgentRunState) ----

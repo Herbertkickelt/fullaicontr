@@ -138,6 +138,8 @@ Beibehaltene Stärken:
   pytest `-k`; npm bleibt ohne generische Filterannahme und benötigt dort einen manuellen Befehl.
 - **G16 Freigabe-Gate:** `checkpoint_restore` ist jetzt ebenfalls genehmigungspflichtig;
   der Freigabetext zeigt die konkrete Checkpoint-ID, bevor Dateien ersetzt werden.
+  Automatische Freigabe ist für Neuinstallationen standardmäßig aus und wird in den
+  Einstellungen ausdrücklich als unsicher gekennzeichnet.
 - **G3 Repo-Map/Symbolindex:** Agenten können einen auf 300 Symbole/6000 Zeichen begrenzten,
   heuristischen Datei-/Zeilenindex abfragen. Er ersetzt ausdrücklich kein semantisches LSP.
 - **G21 Kontextbudget:** Die Nachrichten-Trunkierung hält nun auch bei sehr kleinem Budget die

@@ -159,7 +159,7 @@ public class SettingsActivity extends AppCompatActivity {
         routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
         row("unbegrenzt routen runden pause erfolg stop").addView(routeUnlimitedCheck);
         autoApproveCheck = new CheckBox(this);
-        autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (AUS = jede Freigabe erfragen)");
+        autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (unsicher; AUS fragt vor jeder Freigabe)");
         autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
         row("schreib operationen automatisch genehmigen freigabe erfragen approval").addView(autoApproveCheck);
         compressCheck = new CheckBox(this);

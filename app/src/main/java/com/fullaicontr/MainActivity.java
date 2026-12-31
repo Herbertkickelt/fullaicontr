@@ -786,7 +786,7 @@ public class MainActivity extends AppCompatActivity {
         startFreeCheck.setChecked(prefs.isStartFreeTested());
         c1.addView(startFreeCheck);
         CheckBox autoApproveCheck = new CheckBox(this);
-        autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (AUS = jede Freigabe erfragen)");
+        autoApproveCheck.setText("Schreib-Operationen automatisch genehmigen (unsicher; AUS fragt vor jeder Freigabe)");
         autoApproveCheck.setChecked(prefs.isAgentAutoApprove());
         c1.addView(autoApproveCheck);
         CheckBox compressCheck = new CheckBox(this);
