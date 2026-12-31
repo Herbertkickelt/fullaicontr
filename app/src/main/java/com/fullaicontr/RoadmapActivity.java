@@ -47,7 +47,11 @@ public class RoadmapActivity extends AppCompatActivity {
     };
 
     private static final int[] DEFAULT_PLANNED = {
-            4, 7, 12, 13, 14
+            4, 7, 13, 14
+    };
+
+    private static final int[] DEFAULT_IN_PROGRESS = {
+            12
     };
 
     @Override protected void onCreate(Bundle state) {
@@ -101,6 +105,7 @@ public class RoadmapActivity extends AppCompatActivity {
         if (!status.isEmpty()) return status;
         for (int done : DEFAULT_DONE) if (done == index) return "done";
         for (int planned : DEFAULT_PLANNED) if (planned == index) return "planned";
+        for (int inProgress : DEFAULT_IN_PROGRESS) if (inProgress == index) return "progress";
         return "progress";
     }
 
