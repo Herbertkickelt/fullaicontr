@@ -37,7 +37,7 @@ Schemata als JSON (OpenAI-`parameters`-Stil, aus denen Anthropic `input_schema` 
   - anthropic: `content[]` Blöcke `type=="tool_use"` (`id,name,input`)
   - gemini: `candidates[0].content.parts[]` mit `functionCall` (`name,args`; id = generiert)
   - openai-Text-Fallback: Codefence `ooled…ooled` mit JSON `[{"name","arguments":{...}}]`
-- `static ToolResult execute(ToolCall, Workspace)` – dispatch auf FileTools + `task` (Subagent) + `get_workspace_tree`.
+- `static ToolResult execute(ToolCall, Workspace)` – dispatch auf FileTools + `task` (Subagent) + `get_workspace_tree` und den begrenzten heuristischen `get_repo_map` (kein LSP).
 - `static JSONArray toolResultsMessages(...)` – Protokoll-spezifische `tool`/`tool_result`/`functionResponse`-Nachrichten (in ApiClient verwendet).
 
 ### 6. `SubagentManager.java` – Subagent-System (Task-Tool)

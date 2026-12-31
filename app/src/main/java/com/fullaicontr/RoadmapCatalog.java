@@ -43,7 +43,7 @@ final class RoadmapCatalog {
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
             "g14-run-profiles-environment", "g15-security-license-scan",
             "g16-approval-sandbox-audit", "g17-run-checkpoints-replay",
-            "g19-background-agent-resume", "g22-model-router",
+            "g03-repo-map-symbol-index", "g19-background-agent-resume", "g22-model-router",
             "g23-skills-prompt-packs", "g27-mobile-workbench", "g30-release-update-telemetry",
             "k17-git-file-status", "k44-rerun-single-test", "k45-test-filter");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");

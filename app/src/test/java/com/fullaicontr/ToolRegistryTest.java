@@ -250,9 +250,9 @@ public class ToolRegistryTest {
     // ---------- schemasJson ----------
 
     @Test
-    public void schemasContainAllFourteenWellFormedTools() throws Exception {
+    public void schemasContainAllFifteenWellFormedTools() throws Exception {
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals(14, tools.length());
+        assertEquals(15, tools.length());
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < tools.length(); i++) {
             JSONObject t = tools.getJSONObject(i);
@@ -263,7 +263,7 @@ public class ToolRegistryTest {
             assertEquals("object", fn.getJSONObject("parameters").optString("type"));
             assertTrue(fn.optString("name"), fn.getJSONObject("parameters").has("properties"));
         }
-        assertEquals(14, names.size());
+        assertEquals(15, names.size());
         assertTrue(names.contains("list_files"));
         assertTrue(names.contains("read_file"));
         assertTrue(names.contains("write_file"));
@@ -272,6 +272,7 @@ public class ToolRegistryTest {
         assertTrue(names.contains("search_files"));
         assertTrue(names.contains(ToolRegistry.TOOL_TASK));
         assertTrue(names.contains(ToolRegistry.TOOL_TREE));
+        assertTrue(names.contains(ToolRegistry.TOOL_REPO_MAP));
         assertTrue(names.contains("web_fetch"));
         assertTrue(names.contains("run_command"));
         assertTrue(names.contains("run_tests"));
@@ -316,6 +317,17 @@ public class ToolRegistryTest {
         ToolResult t = ToolRegistry.execute(new ToolCall("c2", "get_workspace_tree", "{}"), ws, null, null, null, null);
         assertTrue(t.success);
         assertTrue(t.output, t.output.contains("x.txt"));
+    }
+
+    @Test
+    public void repoMapToolReturnsBoundedHeuristicIndex() throws Exception {
+        ws.writeFile(ws.resolve("src/App.java"), "public class App {\n  public void start() {}\n}\n");
+        ToolResult result = ToolRegistry.execute(new ToolCall("map", ToolRegistry.TOOL_REPO_MAP,
+                new JSONObject().put("maxSymbols", 10).toString()),
+                ws, null, null, null, null);
+        assertTrue(result.output, result.success);
+        assertTrue(result.output, result.output.contains("kein LSP"));
+        assertTrue(result.output, result.output.contains("src/App.java"));
     }
 
     @Test
@@ -538,7 +550,7 @@ public class ToolRegistryTest {
                 "{\"tools\":[{\"name\":\"count_lines\",\"description\":\"Zählt Zeilen\","
                         + "\"command\":\"wc -l {path}\",\"params\":{\"path\":\"string\"},\"gated\":true}]}");
         ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));
-        assertEquals(15, ToolRegistry.schemasJson().length());
+        assertEquals(16, ToolRegistry.schemasJson().length());
         ToolRegistry.APPROVAL = (toolName, summary) -> true;
         ws.writeFile(ws.resolve("zahlen.txt"), "eins\nzwei\n");
         ToolResult r = ToolRegistry.execute(new ToolCall("c1", "count_lines",

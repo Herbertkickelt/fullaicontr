@@ -138,6 +138,8 @@ Beibehaltene Stärken:
   pytest `-k`; npm bleibt ohne generische Filterannahme und benötigt dort einen manuellen Befehl.
 - **G16 Freigabe-Gate:** `checkpoint_restore` ist jetzt ebenfalls genehmigungspflichtig;
   der Freigabetext zeigt die konkrete Checkpoint-ID, bevor Dateien ersetzt werden.
+- **G3 Repo-Map/Symbolindex:** Agenten können einen auf 300 Symbole/6000 Zeichen begrenzten,
+  heuristischen Datei-/Zeilenindex abfragen. Er ersetzt ausdrücklich kein semantisches LSP.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

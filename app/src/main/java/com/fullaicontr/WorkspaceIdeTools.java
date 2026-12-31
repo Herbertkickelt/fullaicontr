@@ -153,6 +153,7 @@ public final class WorkspaceIdeTools {
     public static List<Match> findSymbols(Workspace ws, String query, int maxMatches) throws IOException {
         String needle = query == null ? "" : query.toLowerCase(Locale.ROOT);
         List<Match> result = new ArrayList<>();
+        if (maxMatches <= 0) return result;
         for (File f : sourceFiles(ws)) {
             String[] lines = ws.readFile(f).split("\\n", -1);
             for (int i = 0; i < lines.length; i++) {
@@ -167,6 +168,23 @@ public final class WorkspaceIdeTools {
             }
         }
         return result;
+    }
+
+    /** Bounded, explicitly heuristic symbol map for agent context; this is not an LSP index. */
+    public static String repoMap(Workspace ws, int maxSymbols) throws IOException {
+        int limit = Math.max(1, Math.min(maxSymbols, 300));
+        List<Match> symbols = findSymbols(ws, "", limit);
+        StringBuilder out = new StringBuilder("Heuristischer Symbolindex (kein LSP):\n");
+        if (symbols.isEmpty()) return out.append("Keine Symbole erkannt.").toString();
+        int emitted = 0;
+        for (Match symbol : symbols) {
+            String line = symbol.path + ":" + symbol.line + "  " + symbol.text + "\n";
+            if (out.length() + line.length() > 6000) break;
+            out.append(line);
+            emitted++;
+        }
+        if (emitted < symbols.size()) out.append("… Symbolindex gekürzt.\n");
+        return out.toString().trim();
     }
 
     /** Reports locations and categories only; matched credential values are never returned. */

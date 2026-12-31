@@ -27,6 +27,7 @@ public class ToolRegistry {
 
     public static final String TOOL_TASK = "task";
     public static final String TOOL_TREE = "get_workspace_tree";
+    public static final String TOOL_REPO_MAP = "get_repo_map";
 
     /**
      * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file) und task
@@ -118,6 +119,11 @@ public class ToolRegistry {
             tools.put(fn(TOOL_TREE,
                     "Gibt den Workspace als kompakten ASCII-Baum zurück (max. 200 Zeilen).",
                     props(), null));
+            tools.put(fn(TOOL_REPO_MAP,
+                    "Liefert einen begrenzten heuristischen Index erkannter Klassen und Funktionen mit Dateipfad/Zeile. Kein LSP und keine garantierte Vollständigkeit.",
+                    props().put("maxSymbols", new JSONObject().put("type", "integer")
+                            .put("description", "Maximale Symbole, default 120, maximal 300")),
+                    null));
             tools.put(fn("web_fetch",
                     "Ruft eine http(s)-URL ab und liefert den Text-Inhalt (HTML wird zu Text umgewandelt). Nur öffentliche Adressen (localhost/Intranet blockiert), Ports 80/443, max 20000 Zeichen.",
                     props()
@@ -327,6 +333,9 @@ public class ToolRegistry {
                     break;
                 }
                 case TOOL_TREE: result = ToolResult.ok(ws.tree()); break;
+                case TOOL_REPO_MAP:
+                    result = ToolResult.ok(WorkspaceIdeTools.repoMap(ws, args.optInt("maxSymbols", 120)));
+                    break;
                 case "web_fetch": result = WebTools.fetch(ws, args, "FullAiContr/1.0"); break;
                 case "run_command": result = RunTools.run(ws, args); break;
                 case "run_tests": result = RunTools.runTests(ws, args); break;

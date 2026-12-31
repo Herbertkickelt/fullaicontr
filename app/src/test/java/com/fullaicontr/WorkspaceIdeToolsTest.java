@@ -62,6 +62,18 @@ public class WorkspaceIdeToolsTest {
     }
 
     @Test
+    public void repoMapListsHeuristicSymbolsWithLocationsAndBoundsResults() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("src/Service.java"),
+                "public class Service {\n  public void connect() {}\n  private int count() { return 1; }\n}\n");
+
+        String map = WorkspaceIdeTools.repoMap(ws, 1);
+        assertTrue(map, map.contains("kein LSP"));
+        assertTrue(map, map.contains("src/Service.java:1  Service"));
+        assertTrue(map, map.contains("Symbolindex gekürzt"));
+    }
+
+    @Test
     public void formatterOnlyNormalizesWhitespaceAndTemplatesAreAvailable() {
         assertEquals("one\ntwo\n", WorkspaceIdeTools.formatWhitespace("one  \r\ntwo\t\n\n"));
         assertTrue(WorkspaceIdeTools.template("web").contains("<!doctype html>"));
