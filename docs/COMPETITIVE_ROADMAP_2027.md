@@ -1,0 +1,150 @@
+# FullAiContr – Wettbewerbs-Roadmap 2027
+
+Stand: 31.12.2026
+
+Diese Roadmap erweitert die bestehende Android-Coding-Umgebung um 30 große Themen und
+50 kleinere, essenzielle Details. Die Priorität folgt Nutzen, Sicherheit und Umsetzbarkeit
+auf Android. „Wettbewerb besser" bezeichnet beobachtbare Produktfähigkeiten, nicht das
+Behaupten einer allgemeinen Überlegenheit des Vergleichsprodukts.
+
+## Referenzumfeld: Top 10
+
+| Rang | Produkt | Was diese Umgebung besser macht | Relevante Quelle |
+|---|---|---|---|
+| 1 | GitHub Copilot / Coding Agent | GitHub-native PR-, Issue-, Review-, Agent- und Repository-Integration; Enterprise-Policies; VS Code/JetBrains/GitHub/CLI-Abdeckung | https://docs.github.com/copilot |
+| 2 | Cursor | Schneller Multi-File-Apply, Composer-/Agent-Workflows, @-Kontext, Repo-Index und Checkpoints; starke Tab-Completion und Editor-UX | https://docs.cursor.com |
+| 3 | Claude Code | Claude-Cli-Agent mit Read/Write/Edit/Bash/Glob/Grep, Subagents, Hooks/Skills, Plan-Modus, Langlauf-Tool-Loops | https://docs.anthropic.com/en/docs/claude-code/overview |
+| 4 | Windsurf | Cascade-Flow über Workspace, Terminal und Browser; Memories; MCP; starke „Agent + Editor"-Kopplung | https://docs.windsurf.com |
+| 5 | Aider | Git-nativer Pair-Programmierer: Repo-Map, diff-basierte Edits, Git-Commits, mehrere Modelle, Watch-/Voice-Varianten | https://aider.chat/docs/ |
+| 6 | Cline | VS-Code-Plan/Act-Modi, Checkpoints, Browser-/Terminal-/MCP-Tools und menschliche Freigabe pro Risikoaktion | https://github.com/cline/cline |
+| 7 | Continue | Offene IDE-Erweiterung, lokale Konfiguration, Context-Provider, MCP/Rules/Prompts und breite VS-Code-/JetBrains-Nutzung | https://www.continue.dev/docs |
+| 8 | JetBrains AI / Junie | Tiefes PSI-Refactoring, Code-Inspections, Debugger, Run-Konfigurationen, IDE-Projektmodell und UI | https://www.jetbrains.com/ai/ |
+| 9 | VS Code Agent Mode / Copilot | Reifstes Extension-/LSP-/Terminal-/Git-/Task-/Debug-/MCP-Ökosystem und sehr breiter Sprachsupport | https://code.visualstudio.com/docs/copilot/chat/chat-agent-mode |
+| 10 | Zed AI | Sehr schnelle native Editing-Engine, Kollaboration/CRDT, Multi-Buffer/Terminal-Integration und geringe Latenz | https://zed.dev/docs/ai/overview |
+
+## Wettbewerbsprofil: FullAiContr ist besser oder anders
+
+FullAiContr besitzt zwei klare Differenzierungen: lokaler Android-Workspace mit
+verschlüsselten Einstellungen und eine flexible Multi-Provider-/IP-/Gratis-Routen-Engine.
+Beibehaltene Stärken:
+
+- Kein Anbieter ist hart erforderlich; lokaler Workspace, keyless und kostenlose Provider bleiben nutzbar.
+- Multi-Route-Failover, ∞-Modus, Budgets, Cooldowns und Qualitäts-Tracking sind integriert.
+- Pfad-Containment, Secret-Redaction, Secret-Scanning und atomare Writes schützen den Workspace.
+- 40 spezialisierte Persönlichkeiten decken Coding-, Review-, Security-, Data-, Produkt- und andere Rollen ab.
+- Projektprofile, Checkpoints, GitHub-Push/Pull, ZIP-Import/Export und Offline-Autosave sind vorhanden.
+- Multi-Datei-Editor, Split-Ansicht, Terminal, Tests, Diagnose, Diffs, Befehlspalette und Projektprofile existieren.
+
+## 30 große Themen
+
+| # | Großthema | Priorität | Warum essenziell | Aktueller FullAiContr-Stand | Vergleichsvorteil der Konkurrenz |
+|---|---|---|---|---|---|
+| G1 | Echter Language Server | P0 | Diagnostik, Completion, Definition, Refactor und Quick-Fixes brauchen semantische Daten. | Heuristische Textdiagnostik vorhanden. | JetBrains/VS Code/Cursor/Zed liefern tiefe native LSP-/IDE-Semantik. |
+| G2 | Laufzeit-Debugger | P0 | Breakpoints allein sind kein Debugger. | Breakpoints persistieren, kein Live-Debug-Runtime. | JetBrains/VS Code/Cursor unterstützen Breakpoints, Watches, Step, Call Stack und Debug-Console. |
+| G3 | Repo-Map/Symbol-Index | P0 | Große Projekte brauchen Signaturen statt kompletter Dateiinhalte. | Tree-Ansicht, Symboltextsuche. | Aider nutzt Repo-Maps; Cursor/Claude Code nutzen umfassende Workspace-/Symbolkontexte. |
+| G4 | Semantische Projektsuche | P1 | Schnelles Finden von Definition, Referenz und verwandtem Code. | Text-/Symbolheurstik. | JetBrains/VS Code/Cursor bieten Language-Server-Symbolik. |
+| G5 | Tabs/Split/Arbeitsflächen | P1 | Mehrere Dateien müssen gleichzeitig editierbar bleiben. | Tabs + Split vorhanden. | Cursor/VS Code/JetBrains/Zed bieten reifere Workbench-/Group-Layouts. |
+| G6 | Desktop-reifer Editor | P1 | Undo/Redo, Faltung, Cursormodell und Fallbacks sind Kernarbeit. | Basic-Editor vorhanden. | VS Code/JetBrains/Zed/Cursor haben mature Editier-Infrastruktur. |
+| G7 | Native Git-Hunks | P0 | Teilweise Staging, Commit-Auswahl und Hunk-Diffs sind sicherer als ganze Dateien. | Lokaler Hunk-/Staging-Vorschlag. | Aider/Cline/Cursor/VS Code bieten native Hunk-/Index-Workflows. |
+| G8 | Branch/Rebase/Cherry-Pick | P1 | Entwicklungsströme brauchen echte VCS-Operationen. | GitHub-Branches/Push/Pull vorhanden. | Git-native IDE-/CLI-Produkte sind deutlich vollständiger. |
+| G9 | Three-Way-Merge | P1 | Merge-Konflikte müssen semantisch und visuell lösbar sein. | Marker-Resolver lokal/remote. | VS Code/JetBrains/Cursor bieten 3-Wege-Editoren und Out-of-the-box-Merge. |
+| G10 | MCP-/Tool-Gateway | P1 | Externe Tools, Datenquellen und lokale Services sollten standardisiert anschließbar sein. | Custom-Tools lokal. | Claude Code/Cline/Cursor/VS Code/Continue bieten MCP. |
+| G11 | Streaming-PTY-Terminal | P1 | Live-Prozesse, Pipes, Tests und Server benötigen echtes Terminalverhalten. | Begrenzter nicht-interaktiver Befehlslauf. | Claude Code/Cline/VS Code/JetBrains bieten echte interaktive Terminals. |
+| G12 | Test-Explorer | P1 | Testlisten, Einzeltests, Filter und Fehlernavigation beschleunigen QA. | Gradle/npm/pytest-Summary. | VS Code/JetBrains/Cursor-AI haben strukturierte Test-Explorer und Debug-Jump. |
+| G13 | CI/CD-Ausführung | P2 | Lokaler Build allein reicht nicht für PR-/Release-Schutz. | GitHub-Status/Actions vorhanden, keine App-Ausführung. | Copilot/GitHub/VS Code/Cursor integrieren PR-/CI-Status direkt. |
+| G14 | Run-Profile/Environment | P1 | Startbefehle müssen Argumente, Variablen und Profile trennen. | Gespeicherter einfacher Befehl. | JetBrains/VS Code/Cursor/Claude besitzen umfangreiche Run-Konfigurationen. |
+| G15 | Schwachstellen-/Lizenzscan | P1 | Supply-Chain-Risiken müssen vor Push sichtbar sein. | Secret-/Lizenzdatei-Scan. | Copilot/GitHub/VS Code bieten Code-, Secret- und Dependency-Scanning. |
+| G16 | Approval-/Sandbox-/Audit | P0 | Freigaben müssen nachvollziehbar und riskobezogen sein. | Tool-/Auto-Approve existiert, kein vollständiges Audit-Sandboxing. | Cline/Cursor/Claude Code/Copilot bieten Risk-/Approval-Modelle. |
+| G17 | Lauf-Checkpoints/Replay | P1 | Jeder Agent-Lauf braucht Snapshot, Wiederholung und Zielzustand. | AgentRunState/Checkpoints teilweise. | Cursor/Cline/Claude Code bieten Checkpoints oder Sitzungs-Replay. |
+| G18 | Aufgabenwarteschlange | P2 | Mehrere Aufgaben brauchen Priorität, Pause, Wiederholung. | Einzelner Agent-Lauf. | Copilot/Cline/Cursor unterstützen parallelere Session-/Task-UX. |
+| G19 | Robuster Hintergrund-Agent | P0 | Mobile Arbeit darf nicht beim Hintergrundwechsel sterben. | Foreground-Service/Wake-Lock vorhanden. | Copilot/Cursor/Claude Cloud bieten Server-/Remote-Hintergrundläufe. |
+| G20 | Verschlüsselter Multi-Device-Sync | P2 | Projekte und Einstellungen brauchen optionales portables Sync. | Zip/SAF/Key-Backup lokal. | Cursor/Copilot/Zed/JetBrains bieten Konto-/Geräte-Sync. |
+| G21 | Kontext-Budget | P0 | Modell-Limits müssen vorher berechnet und sichtbar bleiben. | Kontextkompression/Token-Näherung. | Claude/Cursor/Aider/Continue bieten moderne Kontextranking-/Compaction-Muster. |
+| G22 | Intelligenter Modell-Router | P1 | Auswahl, Kosten und Fähigkeiten müssen zusammenpassen. | Multi-Route/∞/Qualität vorhanden. | Cursor/VS Copilot/Copilot-Clients nutzen Aufgaben-/Modell-Routing. |
+| G23 | Skills-/Prompt-Packs | P2 | Wiederholbare Teamstandards müssen teilbar sein. | Skills, Persönlichkeiten, Custom-Tools. | Claude Skills/Hooks, Continue Rules/Prompts, Cursor Rules sind stärker verteilt. |
+| G24 | Onboarding/Projektvorlagen | P1 | Neue Projekte müssen in wenigen Schritten startklar sein. | Einzeldateivorlagen. | Cursor/VS Code/JetBrains bieten umfassende Templates, Wizards und Guided Setup. |
+| G25 | Team-/Review-Zusammenarbeit | P2 | Review, Kommentare und gemeinsamer Zustand gehören in den Agent-Lauf. | GitHub-Review-/Commit-Verknüpfung. | GitHub Copilot/Cursor/VS Code/Zed haben native Collaboration. |
+| G26 | Lokale Offline-Modelle | P2 | Privater Betrieb muss ohne Netz funktionieren. | llama.cpp lokal vorhanden. | Continue/Cursor/VS Code/JetBrains können lokale Modelle oder Remote-Backends integrieren. |
+| G27 | Mobile-first Workbench | P1 | Touch, Tablet, Tastatur und kleinere Screens brauchen eigene Interaktionen. | Android-Native UI. | Mobil ist bei allen Desktop-Produkten schwächer; FullAiContr hat hier Differenzierungspotenzial. |
+| G28 | Accessibility | P1 | Codework muss Tastatur, TalkBack und hohe Kontraste unterstützen. | Teilweise accessible controls. | Desktop-IDEs bieten reifere Tastatur-/Screenreader-/Zoom-Muster. |
+| G29 | Plugin-/Extension-SDK | P2 | Drittanbieter müssen UI, Tools und Kontext erweitern können. | Custom-Tools/Custom-Provider. | VS Code/JetBrains/Cursor/Continue haben erheblich reifere Ökosysteme. |
+| G30 | Releases/Updates/Telemetrie | P1 | Signierte Releases, Rollback und Crash-Diagnostik sind für Vertrauen nötig. | CI/APK-Signaturprüfung/CrashLog. | GitHub/JetBrains/VS Code/Cursor verfügen über reife Update-/Crash-/Telemetry-Pipelines. |
+
+## 50 kleine Themen
+
+| # | Kleines Thema | Priorität | Ziel |
+|---|---|---|---|
+| K1 | Zeilennummern und Go-to-Line | P1 | Schnelle Navigation |
+| K2 | Codefaltung | P1 | Große Dateien lesbarer |
+| K3 | Minimap | P2 | Dateiübersicht |
+| K4 | Auto-Vervollständigung | P0 | Produktive Text-/API-Eingabe |
+| K5 | Snippets und Tab-Stops | P2 | Wiederkehrende Muster |
+| K6 | JSON/XML/Whitespace-Formatierung | P2 | Strukturierte Formate |
+| K7 | Quick-Fixes | P1 | Ein-Klick-Korrekturen |
+| K8 | Dateisymbol-/Klassenübersicht | P1 | Schnelle Struktur |
+| K9 | Breadcrumb-Navigation | P2 | Pfad-/Symbolnavigation |
+| K10 | Projektweite Textsuche | P1 | Texttreffer |
+| K11 | Suchen/Ersetzen | P1 | Globale Änderungen |
+| K12 | Regex-Suche | P2 | Präzise Treffer |
+| K13 | Unified-Diff-Ansicht | P1 | Änderungssicht |
+| K14 | Merge-Konfliktmarker | P1 | Konfliktbearbeitung |
+| K15 | Git-Blame | P2 | Herkunft |
+| K16 | Git-Stash | P2 | Temporäre Änderungen |
+| K17 | Changed/New/Deleted-Status | P1 | Git-Zustand |
+| K18 | Branch-Auswahl | P1 | Arbeitsstrang |
+| K19 | Dateien wieder öffnen | P2 | Sitzungsfortsetzung |
+| K20 | Encoding-Auswahl | P2 | Dateikompatibilität |
+| K21 | Zeilenenden-Auswahl | P2 | Cross-Platform-Diffs |
+| K22 | Einrückungs-/Tab-Einstellungen | P1 | Sprache/Teamkonvention |
+| K23 | Klammertreffer | P2 | Lesbarkeit |
+| K24 | Hover-Dokumentation | P1 | Schnellinfos |
+| K25 | Parameter-Hilfe | P2 | API-Signaturen |
+| K26 | Inlay-Hints | P2 | Typ-/Paraminfos |
+| K27 | Favoriten | P3 | Schnellzugriff |
+| K28 | Angeheftete Tabs | P2 | Arbeitskontext |
+| K29 | Drag-and-Drop-Tabs | P3 | Layout |
+| K30 | Multi-Cursor | P2 | Schnelles Editieren |
+| K31 | Gefilterte Befehlspalette | P1 | Aktionssuche |
+| K32 | Tastaturkürzel | P1 | Mobile-Hardware-Tastatur |
+| K33 | Konfigurierbare Keymaps | P2 | Nutzerprofil |
+| K34 | Hell-/Dunkel-/Kontrastthemen | P1 | Sichtbarkeit |
+| K35 | Schrift-/Zoom-Einstellungen | P1 | Barrierefreiheit |
+| K36 | Statuszeile | P2 | Lauf-/Dateizustand |
+| K37 | Aktion-/Fehler-Benachrichtigungen | P1 | Rückmeldung |
+| K38 | Pfad kopieren/öffnen | P2 | Arbeitsübergabe |
+| K39 | Datei in externer App öffnen | P2 | Interoperabilität |
+| K40 | Dateisystem-Watcher | P1 | Externe Änderungen |
+| K41 | Debounced Autosave | P1 | Verlustschutz |
+| K42 | Crash-/Session-Recovery | P0 | Lauf- und Editor-Recovery |
+| K43 | Netzwerk-Reconnect | P1 | Unterbrochene Requests |
+| K44 | Einzelnen Test erneut ausführen | P1 | Schnelles QA |
+| K45 | Testfilter | P2 | Große Suites |
+| K46 | Run-Environment-Variablen | P1 | Profile |
+| K47 | Secret-Redaction | P0 | Datenschutz |
+| K48 | Lokale Aktivitätslogs | P1 | Diagnose |
+| K49 | Update-/Rollback-Hinweise | P2 | Safe Releases |
+| K50 | Workspacespeicher-Übersicht | P2 | Ressourcensteuerung |
+
+## Empfohlene Umsetzung in Wellen
+
+### Welle 1 – Sicherheit und Agent-Kern
+G16, G19, G21, G7, G10, G11, G17, G30 sowie K42, K47, K43, K48.
+
+### Welle 2 – Editor und Sprache
+G1, G2, G3, G4, G5, G6 sowie K1-K14, K22-K26, K31-K35.
+
+### Welle 3 – Git und QA
+G7-G9, G12-G14 sowie K15-K18, K44-K46.
+
+### Welle 4 – Team und Erweiterbarkeit
+G10, G20, G22-G25, G29 sowie K27-K30, K36-K40, K49-K50.
+
+### Welle 5 – Plattformzukunft
+G26-G28 sowie Hintergrund-, Offline- und Accessibility-Tests auf realen Geräten.
+
+## Bewusst nicht als sofortige Pflicht
+
+- Vollständiges Desktop-LSP auf allen Android-SDKs ist ohne Runtime-/Server-Architektur nicht realistisch.
+- Ein echter Hardware-Debugger ist nur mit Prozess-/ADB-/JVM-/Native-Adapter sinnvoll.
+- Cloud-Sync bleibt opt-in; Datenschutz und lokaler Workspace bleiben Standard.
+- Kein Auto-Push oder destructive Git-/Shell-Operationen ohne explizite Freigabe.

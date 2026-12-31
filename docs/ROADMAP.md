@@ -1,4 +1,6 @@
-STATUS: P0–P3 vollständig umgesetzt (Stand: letzter CI-Run grün).
+> **Aktualisiert 31.12.2026:** Diese ältere Roadmap ist teilweise überschrieben durch
+> [`COMPETITIVE_ROADMAP_2027.md`](COMPETITIVE_ROADMAP_2027.md), die 30 große Themen,
+> 50 kleine Themen und den Vergleich mit zehn führenden Coding-Umgebungen enthält.
 
 # FullAiContr – Wettbewerbsvergleich & Roadmap
 
