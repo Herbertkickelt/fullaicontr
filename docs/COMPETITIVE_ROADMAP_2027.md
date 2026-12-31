@@ -136,6 +136,8 @@ Beibehaltene Stärken:
   nicht den lokalen Git-Index.
 - **K44/K45 Einzeltest und Filter:** gezieltes erneutes Ausführen per Gradle `--tests` und
   pytest `-k`; npm bleibt ohne generische Filterannahme und benötigt dort einen manuellen Befehl.
+- **G16 Freigabe-Gate:** `checkpoint_restore` ist jetzt ebenfalls genehmigungspflichtig;
+  der Freigabetext zeigt die konkrete Checkpoint-ID, bevor Dateien ersetzt werden.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

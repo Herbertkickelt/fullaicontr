@@ -119,6 +119,30 @@ public class ToolRegistryTest {
         assertEquals("Engine darf bei Ablehnung nicht aufgerufen werden", 0, engine.calls);
     }
 
+    @Test
+    public void checkpointRestoreRequiresApprovalAndShowsCheckpointId() throws Exception {
+        ws.createProject("project");
+        ws.setActiveProject("project");
+        ws.writeFile(ws.resolve("state.txt"), "snapshot");
+        new CheckpointManager(ws.getWorkspaceRoot())
+                .snapshot("project", "before-change", ws.getRoot());
+        ws.writeFile(ws.resolve("state.txt"), "current");
+
+        final List<String> approval = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> {
+            approval.add(toolName + "|" + summary);
+            return false;
+        };
+        ToolResult result = ToolRegistry.execute(new ToolCall("restore", "checkpoint_restore",
+                new JSONObject().put("id", "before-change").toString()),
+                ws, null, null, null, null);
+
+        assertFalse(result.success);
+        assertTrue(result.output, result.output.contains("abgelehnt"));
+        assertEquals("current", ws.readFile(ws.resolve("state.txt")));
+        assertEquals(Collections.singletonList("checkpoint_restore|checkpoint=before-change"), approval);
+    }
+
     // ---------- openai ----------
 
     @Test
