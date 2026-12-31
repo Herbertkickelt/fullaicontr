@@ -155,7 +155,9 @@ Beibehaltene Stärken:
 - **G6 Editor-Ausbau:** Der Multi-Datei-Editor bietet Undo/Redo mit pro-Datei-Verlauf,
   begrenztem Speicherverbrauch und verworfener Redo-Historie nach neuen Änderungen. Hardware-Tastatur
   unterstützt Tab-Einrückung, Einrückungsübernahme bei Enter sowie Ctrl+Z/Y/Shift+Z/S.
-  Codefaltung und weitere Desktop-Editor-Funktionen bleiben offen.
+  Heuristische Codefaltung klappt mehrzeilige Klammerblöcke am Cursor ein und wieder aus; Inhalte
+  in häufigen Kommentar- und Stringformen werden nicht als Blockgrenzen gewertet. Weitere
+  Desktop-Editor-Funktionen bleiben offen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

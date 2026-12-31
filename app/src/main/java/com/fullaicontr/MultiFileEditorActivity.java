@@ -46,6 +46,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         String original;
         String text;
         int cursor;
+        EditorFolding.FoldRange folded;
         Buffer(File file, String path, String content) {
             this.file = file; this.path = path; this.original = content; this.text = content;
             this.history = new EditorHistory(content);
@@ -90,6 +91,10 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(historyActions, "Undo", v -> undoBuffer());
         addAction(historyActions, "Redo", v -> redoBuffer());
         root.addView(historyActions);
+        LinearLayout foldActions = new LinearLayout(this);
+        foldActions.setOrientation(LinearLayout.HORIZONTAL);
+        addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
+        root.addView(foldActions);
 
         ScrollView tabScroll = new ScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(true);
@@ -222,11 +227,17 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         editor.setTypeface(android.graphics.Typeface.MONOSPACE);
         editor.setTextSize(13);
         editor.setHorizontallyScrolling(true);
-        editor.setText(buffer.text);
+        editor.setText(buffer.folded == null ? buffer.text
+                : EditorFolding.collapse(buffer.text, buffer.folded));
         editor.setTag(index);
+        if (buffer.folded != null) {
+            editor.setFocusable(false);
+            editor.setFocusableInTouchMode(false);
+        }
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (buffer.folded != null) return;
                 String updated = s.toString();
                 if (!updated.equals(buffer.text)) {
                     buffer.text = updated;
@@ -308,6 +319,29 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         buffer.cursor = Math.min(buffer.cursor, buffer.text.length());
         render();
         scheduleRecoverySave();
+    }
+
+    private void toggleFold() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        if (buffer.folded != null) {
+            buffer.folded = null;
+            render();
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        int cursor = editor == null ? buffer.cursor : editor.getSelectionStart();
+        EditorFolding.FoldRange range = EditorFolding.findRange(buffer.text, cursor);
+        if (range == null) {
+            toast("Kein mehrzeiliger {}-Block am Cursor gefunden");
+            return;
+        }
+        if (editor != null) buffer.cursor = editor.getSelectionStart();
+        buffer.folded = range;
+        render();
     }
 
     private Buffer activeBufferForHistory() {
