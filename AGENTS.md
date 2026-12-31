@@ -26,7 +26,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 ## CI (`.github/workflows/android-ci.yml`)
 
 - Trigger: **Push auf alle Branches**, PRs auf main, manuell (`workflow_dispatch`).
-- Schritte: Checkout → JDK 17 → Gradle-Cache → `verify_catalog.py` (**continue-on-error**, nur Warnung) → `testDebugUnitTest` (blockierend) → Test-Report-Artefakt → Debug-APK → Release-APK (unsigned, continue-on-error) → beide APKs als Artefakte (`fullaicontr-debug-APK`, `fullaicontr-release-APK`, `fullaicontr-unit-test-report`).
+- Schritte: Checkout → JDK 17 → Gradle-Cache → `verify_catalog.py` (**continue-on-error**, nur Warnung) → `testDebugUnitTest` (blockierend) → Test-Report-Artefakt → signierte Debug-APK + Signaturprüfung bei jedem Push → Release-APK (unsigned, continue-on-error) → beide APKs als Artefakte (`fullaicontr-debug-APK`, `fullaicontr-release-APK`, `fullaicontr-unit-test-report`).
 - CI-Status via gh: `gh run list`, `gh run view <id> --log-failed`, `gh run download <id>`.
 - **Geparkte Warnungen – NICHT eigenmächtig bumpen** (nur auf ausdrücklichen Wunsch des Nutzers): `actions/checkout@v4`, `setup-java@v4` (v5 verfügbar), `upload-artifact@v4`, `gradle/actions/setup-gradle@v4` (Node 20 deprecated).
 

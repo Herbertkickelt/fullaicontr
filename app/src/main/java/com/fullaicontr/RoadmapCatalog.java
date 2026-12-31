@@ -38,7 +38,7 @@ final class RoadmapCatalog {
             "g05-multifile-editor", "g21-context-budget", "k01-line-numbers-goto",
             "k10-project-text-search", "k11-search-replace", "k13-unified-diff",
             "k14-merge-markers", "k31-filtered-command-palette", "k41-debounced-autosave",
-            "k42-session-recovery", "k47-secret-redaction");
+            "k42-session-recovery", "k47-secret-redaction", "k50-workspace-storage-overview");
     private static final Set<String> IN_PROGRESS = set(
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
             "g14-run-profiles-environment", "g15-security-license-scan",

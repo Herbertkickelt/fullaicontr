@@ -148,6 +148,10 @@ Beibehaltene Stärken:
 - **G14/K46 Run-Umgebungen:** `run_command` und `run_tests` akzeptieren validierte,
   zusätzlich gesetzte Umgebungsvariablen; Werte und Namen werden geprüft und ohne Shell-Auswertung
   an den Prozess übergeben.
+- **G30 CI-Artefakte:** Jeder Push erstellt und prüft eine signierte Debug-APK. Die separate
+  Release-APK wird derzeit ohne persistenten Release-Key gebaut und ist deshalb nicht signiert.
+- **K50 Workspace-Speicherübersicht:** Das Datei-Explorer-Dashboard zeigt Datei-/Ordnerzahl,
+  Gesamtgröße und den Zeitpunkt der letzten Änderung.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
