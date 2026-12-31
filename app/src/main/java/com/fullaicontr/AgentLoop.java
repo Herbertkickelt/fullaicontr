@@ -103,12 +103,17 @@ public class AgentLoop {
             while (iterations < maxIter) {
                 if (CANCELLED) { doneCancelled(toolCalls, iterations); return; }
                 iterations++;
-                JSONObject resp = engine.call(messages, cfg.allowTools ? ToolRegistry.schemasJson() : null);
+                boolean allowTools = cfg != null && cfg.allowTools;
+                JSONObject resp = engine.call(messages, allowTools ? ToolRegistry.schemasJson() : null);
                 if (resp != null && resp.has("_error")) {
                     listener.onError(resp.optString("_error", "Unbekannter Fehler"));
                     return;
                 }
                 List<ToolCall> calls = ToolRegistry.parseToolCalls(engine.protocol(), resp);
+                if (!allowTools && !calls.isEmpty()) {
+                    listener.onError("Modell lieferte Tool-Aufrufe, obwohl Tools deaktiviert sind");
+                    return;
+                }
                 if (calls.isEmpty()) {
                     String finalText = SubagentManager.extractFinalText(engine.protocol(), resp);
                     if (finalText == null || finalText.trim().isEmpty()) listener.onError("Modell lieferte keinen Text");

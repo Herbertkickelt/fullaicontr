@@ -204,6 +204,34 @@ public class AgentLoopTest {
         assertTrue(listener.errors.get(0), listener.errors.get(0).contains("keinen Text"));
     }
 
+    @Test
+    public void disabledToolsRejectToolCallsWithoutExecutingThem() throws Exception {
+        FakeEngine engine = new FakeEngine("openai",
+                openAiToolCall("c1", "write_file",
+                        new JSONObject().put("path", "blocked.txt").put("content", "must not exist")));
+
+        new AgentLoop(engine, ws, new AgentConfig().withAllowTools(false), null, null, listener)
+                .run(new ArrayList<ChatMessage>(), "Nur antworten");
+
+        assertEquals(1, listener.errors.size());
+        assertTrue(listener.errors.get(0).contains("Tools deaktiviert"));
+        assertTrue(listener.toolCalls.isEmpty());
+        assertFalse(ws.resolve("blocked.txt").exists());
+        assertNull(engine.lastTools);
+    }
+
+    @Test
+    public void nullConfigDisablesToolsByDefault() throws Exception {
+        FakeEngine engine = new FakeEngine("openai", openAiText("Antwort"));
+
+        new AgentLoop(engine, ws, null, null, null, listener)
+                .run(new ArrayList<ChatMessage>(), "Frage");
+
+        assertEquals(1, listener.done.size());
+        assertEquals("Antwort", listener.done.get(0));
+        assertNull(engine.lastTools);
+    }
+
     // ---------- Abbruch ----------
 
     @Test
