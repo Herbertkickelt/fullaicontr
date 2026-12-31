@@ -43,7 +43,7 @@ public class RoadmapActivity extends AppCompatActivity {
     };
 
     private static final int[] DEFAULT_DONE = {
-            0, 1, 2, 5, 6, 15, 16, 19
+            0, 1, 2, 5, 6, 10, 11, 13, 15, 16, 17, 18, 19
     };
 
     private static final int[] DEFAULT_PLANNED = {

@@ -149,4 +149,24 @@ public class WorkspaceIdeToolsTest {
             assertTrue(expected.getMessage().contains("Ungültiges package.json"));
         }
     }
+
+    @Test
+    public void projectProfilesSaveLoadReplaceAndDelete() throws Exception {
+        String saved = ProjectProfileManager.save("", "Android", "Demo", "python main.py");
+        saved = ProjectProfileManager.save(saved, "Web", "", "python serve.py");
+
+        assertEquals(java.util.Arrays.asList("Android", "Web"),
+                ProjectProfileManager.names(saved));
+        ProjectProfileManager.Profile android = ProjectProfileManager.load(saved, "Android");
+        assertEquals("Demo", android.project);
+        assertEquals("python main.py", android.runCommand);
+
+        saved = ProjectProfileManager.save(saved, "Android", "Demo2", "./gradlew test");
+        android = ProjectProfileManager.load(saved, "Android");
+        assertEquals("Demo2", android.project);
+        assertEquals("./gradlew test", android.runCommand);
+
+        saved = ProjectProfileManager.remove(saved, "Web");
+        assertEquals(java.util.Arrays.asList("Android"), ProjectProfileManager.names(saved));
+    }
 }

@@ -246,7 +246,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "▶ Tests ausführen", "⌨ Befehl ausführen", "📦 Abhängigkeiten & Lizenzdateien",
                 "🔐 Geheimnisse prüfen", "🧱 Projektvorlage erstellen", "▶ Run-Konfiguration",
                 "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches",
-                "📋 Lokale Hunks", "⚠ Merge-Konflikte"
+                "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -265,6 +265,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 11: startActivity(new Intent(this, GitHubActivity.class)); break;
                         case 12: showLocalHunks(); break;
                         case 13: showMergeConflicts(); break;
+                        case 14: showProjectProfiles(); break;
                         default: break;
                     }
                 }).show();
@@ -293,6 +294,7 @@ public class FileExplorerActivity extends AppCompatActivity {
         actions.add(new PaletteAction("Merge-Konflikte", this::showMergeConflicts));
         actions.add(new PaletteAction("Lokale Git-Hunks", this::showLocalHunks));
         actions.add(new PaletteAction("Projekt auswählen", this::showProjectsDialog));
+        actions.add(new PaletteAction("Projektprofile verwalten", this::showProjectProfiles));
         actions.add(new PaletteAction("Roadmap öffnen", () ->
                 startActivity(new Intent(this, RoadmapActivity.class))));
         EditText query = new EditText(this);
@@ -677,6 +679,92 @@ public class FileExplorerActivity extends AppCompatActivity {
                     prefs.setRawPref("ide_run_config_command", value);
                     runCommand(value);
                 }).show();
+    }
+
+    private void showProjectProfiles() {
+        String[] actions = {"Profil speichern", "Profil laden", "Profil löschen"};
+        new AlertDialog.Builder(this).setTitle("Projektprofile")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) saveProjectProfile();
+                    else if (which == 1) loadProjectProfile();
+                    else deleteProjectProfile();
+                }).show();
+    }
+
+    private void saveProjectProfile() {
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("Profilname");
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        name.setPadding(pad, pad, pad, pad);
+        new AlertDialog.Builder(this).setTitle("Projektprofil speichern")
+                .setView(name)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Speichern", (dialog, which) -> {
+                    String profileName = name.getText().toString().trim();
+                    if (profileName.isEmpty()) { toast("Profilname darf nicht leer sein"); return; }
+                    try {
+                        String project = ws.getActiveProject() == null ? "" : ws.getActiveProject();
+                        String runCommand = prefs.getRawPref("ide_run_config_command");
+                        String updated = ProjectProfileManager.save(
+                                prefs.getRawPref(ProjectProfileManager.STORE_KEY),
+                                profileName, project, runCommand);
+                        prefs.setRawPref(ProjectProfileManager.STORE_KEY, updated);
+                        toast("Profil gespeichert: " + profileName);
+                    } catch (Exception e) {
+                        toast("Profil konnte nicht gespeichert werden: " + e.getMessage());
+                    }
+                }).show();
+    }
+
+    private void loadProjectProfile() {
+        List<String> names = ProjectProfileManager.names(
+                prefs.getRawPref(ProjectProfileManager.STORE_KEY));
+        if (names.isEmpty()) { toast("Keine Projektprofile gespeichert"); return; }
+        String[] labels = names.toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Projektprofil laden")
+                .setItems(labels, (dialog, which) -> {
+                    ProjectProfileManager.Profile profile = ProjectProfileManager.load(
+                            prefs.getRawPref(ProjectProfileManager.STORE_KEY), labels[which]);
+                    if (profile == null) { toast("Profil nicht gefunden"); return; }
+                    prefs.setRawPref("ide_run_config_command", profile.runCommand);
+                    if (!profile.project.isEmpty()) {
+                        try {
+                            ws.setActiveProject(profile.project);
+                            prefs.setActiveProject(profile.project);
+                            updateSubtitle();
+                            rebuild();
+                            toast("Profil geladen: " + profile.name);
+                        } catch (Exception e) {
+                            toast("Projektprofil konnte nicht aktiviert werden: " + e.getMessage());
+                        }
+                    } else {
+                        ws.clearActiveProject();
+                        prefs.setActiveProject("");
+                        updateSubtitle();
+                        rebuild();
+                        toast("Profil geladen: " + profile.name);
+                    }
+                }).show();
+    }
+
+    private void deleteProjectProfile() {
+        List<String> names = ProjectProfileManager.names(
+                prefs.getRawPref(ProjectProfileManager.STORE_KEY));
+        if (names.isEmpty()) { toast("Keine Projektprofile gespeichert"); return; }
+        String[] labels = names.toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Projektprofil löschen")
+                .setItems(labels, (dialog, which) -> new AlertDialog.Builder(this)
+                        .setTitle("Profil löschen?")
+                        .setMessage(labels[which])
+                        .setNegativeButton("Abbrechen", null)
+                        .setPositiveButton("Löschen", (confirm, button) -> {
+                            String updated = ProjectProfileManager.remove(
+                                    prefs.getRawPref(ProjectProfileManager.STORE_KEY), labels[which]);
+                            prefs.setRawPref(ProjectProfileManager.STORE_KEY, updated);
+                            toast("Profil gelöscht: " + labels[which]);
+                        }).show())
+                .show();
     }
 
     private void chooseFileToFormat() {
