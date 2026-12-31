@@ -40,8 +40,8 @@ public class ApiClient {
     public static boolean isLocalLlmUp() { return isPortOpen("127.0.0.1", 8080, 400); }
 
     // ===================== Automatischer IP-Wechsel (IpRotator) =====================
-    // Sinnvoll bei keyless/IP-limitierten Providern: anonymes HF-Space (ZeroGPU-Kontingent pro IP),
-    // Pollinations-Rate-Limit (429), allgemeine Quota-Meldungen. Key-Provider haben Account-Limits
+    // Sinnvoll bei keyless/IP-limitierten Providern: anonymes HF-Space (ZeroGPU-Kontingent pro IP)
+    // und allgemeine IP-Quota-Meldungen. Key-Provider haben Account-Limits
     // – dort bringt ein IP-Wechsel nichts und wird deshalb nicht ausgelöst.
 
     /** Aktueller Pfad in IpRotator-Notation ("direct" | "http@host:port" | "socks5@host:port"). */
@@ -169,8 +169,8 @@ public class ApiClient {
     static {
         // ---------- lokal / ohne Key ----------
         reg("LocalLLM", "http://127.0.0.1:8080/completion", "", "local", false, "", "", "Lokal auf dem Geraet (llama.cpp), gratis");
-        reg("Pollinations", "https://text.pollinations.ai/openai/chat/completions", "openai-fast", "openai", false,
-                "", "", "Gratis OHNE Key: 1 Antwort / 45 s (Nemotron 3.5 Lightning)");
+        reg("Pollinations", "https://gen.pollinations.ai/v1/chat/completions", "openai/gpt-5.4-nano",
+                "https://enter.pollinations.ai/keys", "API-Key und Konto erforderlich; aktuelle Preise/Guthaben beim Anbieter");
 
         // ---------- HF Space (Gradio-Protokoll, ANONYM): Gemma 4 31B unzensiert auf ZeroGPU ----------
         // Live geprueft 2026-12-28: komplett ohne Key/Registrierung, 26 s pro Antwort, System-Prompt frei.
@@ -178,7 +178,7 @@ public class ApiClient {
         // (gratis) erhoeht das Kontingent und wird als Bearer geschickt - der Provider bleibt keyless.
         reg("Gemma 4 Unzensiert (HF Space)", "https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space", "gemma-4-31b-uncensored", "gradio", false,
                 "HF-Token (optional, mehr GPU-Kontingent)", "https://huggingface.co/settings/tokens",
-                "Gratis & ANONYM (ohne Key): Gemma 4 31B unzensiert, ~180 s GPU/Tag/IP = ca. 6-8 Antworten");
+                "Zuletzt 2026-12-28 anonym geprueft; ZeroGPU-Kontingent und aktueller Status koennen sich aendern");
 
         // ---------- OpenAI-kompatibel, dauerhaft kostenlos ----------
         reg("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free",
@@ -280,10 +280,10 @@ public class ApiClient {
         return true;
     }
 
-    /** Custom-Provider ohne Key-Pflicht: lokal, Gradio-Space (anonym) und Pollinations. */
+    /** Custom-Provider ohne Key-Pflicht: lokaler Server und oeffentliche Gradio-Spaces. */
     private static boolean customNeedsKey(CustomProvider cp) {
         String type = cp.type == null ? "openai" : cp.type;
-        return !"local".equals(type) && !"gradio".equals(type) && !(cp.baseUrl != null && cp.baseUrl.contains("text.pollinations.ai"));
+        return !"local".equals(type) && !"gradio".equals(type);
     }
 
     public static class Result {
@@ -399,7 +399,7 @@ public class ApiClient {
     }
 
     // Gibt alle Provider zurueck, die fuer einen Fallback ueberhaupt in Frage kommen:
-    // Provider OHNE Key-Pflicht (Pollinations, HF Space) immer, sonst nur mit API-Key, LocalLLM nur wenn erreichbar.
+    // Provider ohne Key-Pflicht immer, sonst nur mit API-Key; LocalLLM nur wenn erreichbar.
     public static List<String> getFallbackCandidates(Prefs prefs, String exclude) {
         List<String> list = new ArrayList<>();
         for (String p : ALL_PROVIDERS) {
@@ -412,7 +412,7 @@ public class ApiClient {
 
     /**
      * Fallback-Reihenfolge: fuer unzensierte Modelle zuerst die keyless unzensierten Quellen (HF Space),
-     * dann der Rest (Pollinations, Provider mit Key ...), LocalLLM zuletzt (nur wenn erreichbar).
+     * dann der Rest (Provider mit Key ...), LocalLLM zuletzt (nur wenn erreichbar).
      */
     private static List<String> orderedCandidates(List<String> in, final String category) {
         List<String> out = new ArrayList<>(in);
@@ -441,7 +441,7 @@ public class ApiClient {
             return "Uncensored.ai: gratis Account auf uncensored.ai anlegen, dann 'email:passwort' als Key eintragen (3 Antworten/Tag). Ohne Key: '" + HF_GEMMA + "'.";
         String link = b == null ? "" : b.keyUrl;
         return "API-Key fuer " + provider + " fehlt" + (link.isEmpty() ? "" : " (gibt es hier: " + link + ")")
-                + " - bis dahin antwortet anonym '" + HF_GEMMA + "' oder Pollinations.";
+                + " - ohne Konto: LocalLLM (lokal) oder '" + HF_GEMMA + "' (sofern der Space verfuegbar ist).";
     }
 
     public static Result callWithFallback(String prefProvider, Prefs prefs, List<ChatMessage> history, String userText, String category) {
@@ -502,7 +502,7 @@ public class ApiClient {
         if (!r.isError || !prefs.getFallbackEnabled()) return r;
         // FIX #4: frueher wurden ALLE Provider durchprobiert - auch ohne API-Key und
         // LocalLLM mit 30s-Connect-Timeout. Jetzt: nur Provider mit Key oder ohne Key-Pflicht,
-        // LocalLLM nur wenn erreichbar. Pollinations (keyless) ist damit immer eine Rettungsinsel.
+        // LocalLLM nur wenn erreichbar; der anonyme HF-Space ist die einzige derzeit bekannte Remote-Route ohne Key.
         List<String> tried = new ArrayList<>();
         String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
         for (String cand : orderedCandidates(getFallbackCandidates(prefs, prefProvider), category)) {
@@ -522,7 +522,7 @@ public class ApiClient {
             }
             tried.add(cand + ": " + alt.text);
         }
-        // Wenn der Fallback ebenfalls scheiterte, zeigt der Fehler auch WARUM (z.B. Pollinations 45-s-Limit)
+        // Wenn der Fallback ebenfalls scheiterte, zeigt der Fehler auch WARUM (z.B. Provider-Quota)
         if (!tried.isEmpty()) r.text += "\nFallback " + String.join(" | ", tried);
         if (rotatedInfo != null) r.text += "\n🌐 IP gewechselt (" + rotatedInfo + ") – half nicht mehr in dieser Kette";
         return r;
@@ -538,8 +538,7 @@ public class ApiClient {
     static Result callSingle(ProviderInfo info, Prefs prefs, List<ChatMessage> history, String userText, String sysPrompt) {
         String provider = info.name;
         String key = keyFor(provider, prefs);
-        // FIX: Key-Pflicht haengt jetzt am Provider (needsKey), nicht mehr am Namen "LocalLLM" -
-        // dadurch funktioniert Pollinations ganz ohne Key.
+        // Key-Pflicht wird pro Provider ausgewertet.
         if (info.needsKey && key.isEmpty()) return new Result("Kein API-Key für "+provider, provider, true);
         try {
             String text;
@@ -832,10 +831,10 @@ public class ApiClient {
                         if (content == null) content = choices.getJSONObject(0).optString("text", "Keine Antwort");
                         return content;
                     }
-                    // FIX: 429 (Rate-Limit) bei Pollinations = 45-Sekunden-Sperre -> verstaendliche Meldung
                     if (r.code() == 402 || r.code() == 429) {
-                        return "Fehler " + r.code() + " (Rate-Limit): " + shorten(json, 220)
-                                + (url.contains("pollinations") ? "\n↳ Gratis-Limit: 1 Antwort alle 45 s. Kurz warten und erneut senden." : "\n↳ Tages-/Minuten-Limit erreicht. Anderen Provider waehlen.");
+                        String limitType = r.code() == 402 ? " (Guthaben/Kontingent)" : " (Rate-Limit)";
+                        return "Fehler " + r.code() + limitType + ": " + shorten(json, 220)
+                                + "\n↳ Provider-Limit erreicht. Guthaben/Limit pruefen oder anderen Provider waehlen.";
                     }
                     if (r.code()<500 || attempt==1) return friendlyHttpError(r.code(), json);
                 } catch (IOException e) { if (attempt==1) return ioError(e); }  // FIX #7

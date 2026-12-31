@@ -12,7 +12,7 @@ package com.fullaicontr;
  */
 public class ProviderInfo {
     public String name, baseUrl, model, type;
-    public boolean needsKey;   // false = kein Key noetig (LocalLLM, Pollinations)
+    public boolean needsKey;   // false = kein Key noetig (LocalLLM, anonyme Gradio-Spaces)
     public String keyHint;     // Platzhalter-Text fuer das Key-Feld (z.B. "email:passwort")
     public String keyUrl;      // wo holt man den Key? (leer = kein Key noetig)
     public String freeInfo;    // "Gratis: ..." bzw. Preis-Hinweis

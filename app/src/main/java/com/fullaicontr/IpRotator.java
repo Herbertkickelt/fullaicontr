@@ -6,7 +6,7 @@ import java.util.Locale;
 
 /**
  * Automatischer IP-Wechsel bei aufgebrauchten Anfragen pro IP (keyless/IP-limitierte Provider:
- * anonymes HF-Space mit ZeroGPU-Kontingent, Pollinations-Rate-Limit, allgemeine 429s).
+ * anonymes HF-Space mit ZeroGPU-Kontingent und allgemeine 429s).
  *
  * Pfade (zyklische Rotation, immer ein ANDERER als der aktuelle):
  *   "direct"                 – keine Proxy ( Mobilfunk/WLAN-IP)
@@ -108,7 +108,7 @@ public final class IpRotator {
     /**
      * Erkennt "Anfragen pro IP aufgebraucht": ZeroGPU-Kontingent (auch deutsche Meldung),
      * allgemeine Quota-/Limit-Meldungen und HTTP 429 / Rate-Limit. Auch Limit-TEXT im
-     * Antwort-Body (Pollinations: "Free limit reached: 1 reply every 45 seconds").
+     * Antwort-Body mit Quota-/Wartezeit-Hinweis.
      */
     public static boolean isQuotaSignal(String text) {
         if (text == null) return false;

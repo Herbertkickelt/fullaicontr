@@ -112,8 +112,8 @@ public class IpRotatorTest {
         assertFalse(IpRotator.isQuotaSignal(" Hallo, hier ist deine Antwort "));
     }
 
-    @Test public void detectsPollinationsFreeLimitText() {
-        // Live-Signal (getestet 2026-12-28): "Free limit reached: 1 reply every 45 seconds per network"
+    @Test public void detectsProviderFreeLimitText() {
+        // Legacy provider responses with a wait hint remain recognized generically.
         assertTrue(IpRotator.isQuotaSignal("Free limit reached: 1 reply every 45 seconds per network. Please wait 41 seconds or get unlimited replies, then try again."));
         assertTrue(IpRotator.isQuotaSignal("free limit reached"));
         assertTrue(IpRotator.isQuotaSignal("please wait 30 seconds"));

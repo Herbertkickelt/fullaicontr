@@ -11,7 +11,7 @@ sh gradlew assembleRelease --console=plain     # Release-APK (unsigned)
 python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs prüfen
 ```
 
-- Kein globales Gradle: immer `sh gradlew` (Wrapper läuft über JDK 21 lokal, JDK 17 in CI – beides ok).
+- Kein globales Gradle: immer `sh gradlew` (Wrapper 9.9.4 / AGP 9.3.2 laufen über JDK 21 lokal und in CI; compileSdk 36, targetSdk 34).
 - SDK-Probleme: `export ANDROID_HOME=$HOME/android-sdk`. RAM: `gradle.properties` setzt `-Xmx2048m`; Daemon-Leichen mit `sh gradlew --stop` killen.
 - Test-Report: `app/build/reports/tests/testDebugUnitTest/`.
 
@@ -26,9 +26,9 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 ## CI (`.github/workflows/android-ci.yml`)
 
 - Trigger: **Push auf alle Branches**, PRs auf main, manuell (`workflow_dispatch`).
-- Schritte: Checkout → JDK 17 → Gradle-Cache → `verify_catalog.py` (**continue-on-error**, nur Warnung) → `testDebugUnitTest` (blockierend) → Test-Report-Artefakt → Debug-APK → Release-APK (unsigned, continue-on-error) → beide APKs als Artefakte (`fullaicontr-debug-APK`, `fullaicontr-release-APK`, `fullaicontr-unit-test-report`).
+- Schritte: Checkout → JDK 21 → Gradle-Cache → `verify_catalog.py` (**continue-on-error**, nur Warnung) → `testDebugUnitTest` (blockierend) → Test-Report-Artefakt → Debug-APK → Release-APK (unsigned, continue-on-error) → beide APKs als Artefakte (`fullaicontr-debug-APK`, `fullaicontr-release-APK`, `fullaicontr-unit-test-report`).
 - CI-Status via gh: `gh run list`, `gh run view <id> --log-failed`, `gh run download <id>`.
-- **Geparkte Warnungen – NICHT eigenmächtig bumpen** (nur auf ausdrücklichen Wunsch des Nutzers): `actions/checkout@v4`, `setup-java@v4` (v5 verfügbar), `upload-artifact@v4`, `gradle/actions/setup-gradle@v4` (Node 20 deprecated).
+- Versionierte Actions: `actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions/setup-gradle@v6`, `actions/upload-artifact@v7`.
 
 ## Architektur (Kurzreferenz)
 

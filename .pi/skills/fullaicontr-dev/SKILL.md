@@ -7,7 +7,7 @@ description: FullAiContr Android app development guide - architecture, protocols
 
 ## Stack
 
-Android-App (Java 8 syntax level), Single-Module `:app`, Package `com.fullaicontr`, compileSdk 34, minSdk 26. Dependencies: OkHttp 4.12 (HTTP/SSE), Material 1.11, RecyclerView, AppCompat, security-crypto 1.1.0-alpha06 (EncryptedSharedPreferences). Tests: JUnit 4 + echte org.json. Gradle 8.6 über Wrapper (`sh gradlew`).
+Android-App (Java 8 syntax level), Single-Module `:app`, Package `com.fullaicontr`, compileSdk 36, minSdk 26. Dependencies: OkHttp 4.12 (HTTP/SSE), Material 1.11, RecyclerView, AppCompat, security-crypto 1.1.0-alpha06 (EncryptedSharedPreferences). Tests: JUnit 4 + echte org.json. Gradle 9.9.4 über Wrapper (`sh gradlew`), JDK 21 lokal und in CI.
 
 ## Befehle
 
@@ -28,7 +28,7 @@ Nachrichtfluss: `MainActivity` (UI/State) → `ApiClient` (wählt Provider+Proto
 ### ApiClient (Herzstück)
 - Provider-Register: `reg("Name", url, modell, protokoll, ...)`-Aufrufe; jeder im Katalog genutzte Provider muss hier registriert sein (Test prüft das).
 - Protokolle: `openai` (OpenAI-kompatibel/SSE), `gemini` (nativ), `anthropic`, `llamacpp`, `uncensored` (Uncensored.ai, SSE reverse-engineered, Login email:passwort), `gradio` (HF-Spaces, keyless/anonym).
-- No-Key-Auto-Route: Key-Provider ohne Key → anonymer Gratis-Provider antwortet (Uncensored→HF-Space zuerst, sonst Pollinations), mit transparentem Hinweis.
+- No-Key-Auto-Route: Key-Provider ohne Key → lokaler llama.cpp-Server oder anonymer HF-Space, sofern erreichbar; Pollinations-Generation benötigt inzwischen einen API-Key.
 - Stop-Button bricht laufende HTTP-Anfragen wirklich ab.
 
 ### ModelCatalog
@@ -51,7 +51,7 @@ Nachrichtfluss: `MainActivity` (UI/State) → `ApiClient` (wählt Provider+Proto
 
 ## CI (`android-ci.yml`)
 
-Push auf alle Branches + PRs auf main + workflow_dispatch. Ablauf: verify_catalog (Warnung) → testDebugUnitTest (blockierend) → Report-Artefakt → assembleDebug → assembleRelease (tolerant) → APK-Artefakte. Status: `gh run list` / `gh run view <id> --log-failed`. Actions-v4-Node-20-Warnungen sind vom Nutzer geparkt.
+Push auf alle Branches + PRs auf main + workflow_dispatch. Ablauf: verify_catalog (Warnung) → testDebugUnitTest (blockierend) → Report-Artefakt → assembleDebug → assembleRelease (tolerant) → APK-Artefakte. Status: `gh run list` / `gh run view <id> --log-failed`. Aktuelle Actions-Majors stehen in `.github/workflows/android-ci.yml`.
 
 ## Release-Checkliste
 
