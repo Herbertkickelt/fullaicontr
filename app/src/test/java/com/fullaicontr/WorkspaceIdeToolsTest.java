@@ -116,7 +116,7 @@ public class WorkspaceIdeToolsTest {
             store.save("demo", drafts);
             fail("oversized draft must be rejected");
         } catch (java.io.IOException expected) {
-            assertTrue(expected.getMessage().contains("Größenlimit"));
+            assertTrue(expected.getMessage().contains("Dateigrößenlimit"));
         }
     }
 }
