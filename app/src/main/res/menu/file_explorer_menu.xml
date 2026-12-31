@@ -4,6 +4,7 @@
     <item android:id="@+id/action_projects" android:title="🗂️ Projekte (Arbeits-Ordner wählen)" app:showAsAction="never"/>
     <item android:id="@+id/action_workbench" android:title="🛠 Coding-Workbench" app:showAsAction="never"/>
     <item android:id="@+id/action_multi_editor" android:title="🗃 Multi-Datei-Editor" app:showAsAction="never"/>
+    <item android:id="@+id/action_terminal" android:title="🖥 Lokales Terminal" app:showAsAction="never"/>
     <item android:id="@+id/action_versions" android:title="🕘 Versionen (Checkpoints)" app:showAsAction="never"/>
     <item android:id="@+id/action_new_folder" android:title="📁 Neuer Ordner" app:showAsAction="never"/>
     <item android:id="@+id/action_refresh" android:title="🔄 Aktualisieren" app:showAsAction="never"/>

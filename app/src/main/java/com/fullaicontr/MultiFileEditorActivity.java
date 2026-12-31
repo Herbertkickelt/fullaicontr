@@ -24,6 +24,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private final List<Buffer> buffers = new ArrayList<>();
     private LinearLayout tabs;
     private LinearLayout panes;
+    private BreakpointManager breakpoints;
     private boolean split;
     private int activeIndex;
     private int splitIndex = -1;
@@ -42,6 +43,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         workspace = Workspace.forContext(this);
+        breakpoints = new BreakpointManager(this);
         try { workspace.setActiveProject(new Prefs(this).getActiveProject()); }
         catch (Exception e) { workspace.clearActiveProject(); }
         buildUi();
@@ -65,6 +67,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(actions, "Split", v -> toggleSplit());
         addAction(actions, "Speichern", v -> saveBuffer(activeIndex));
         addAction(actions, "Alle speichern", v -> saveAll());
+        addAction(actions, "Breakpoint", v -> toggleBreakpoint());
         root.addView(actions);
 
         ScrollView tabScroll = new ScrollView(this);
@@ -211,6 +214,28 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         split = false;
         splitIndex = -1;
         render();
+    }
+
+    private void toggleBreakpoint() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) return;
+        EditText activeEditor = null;
+        for (int i = 0; i < panes.getChildCount(); i++) {
+            View child = panes.getChildAt(i);
+            if (child instanceof EditText && ((Integer) child.getTag()) == activeIndex) {
+                activeEditor = (EditText) child;
+                break;
+            }
+        }
+        if (activeEditor == null) { toast("Kein aktiver Editor"); return; }
+        String text = activeEditor.getText().toString();
+        int offset = Math.max(0, activeEditor.getSelectionStart());
+        int line = 1;
+        for (int i = 0; i < Math.min(offset, text.length()); i++)
+            if (text.charAt(i) == '\n') line++;
+        Buffer buffer = buffers.get(activeIndex);
+        String project = workspace.getActiveProject();
+        boolean enabled = breakpoints.toggle(project == null ? "" : project, buffer.path, line);
+        toast((enabled ? "🔴 Breakpoint gesetzt" : "Breakpoint entfernt") + ": " + buffer.path + ":" + line);
     }
 
     private void saveBuffer(int index) {

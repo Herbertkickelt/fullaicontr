@@ -67,4 +67,23 @@ public class WorkspaceIdeToolsTest {
         assertTrue(WorkspaceIdeTools.template("web").contains("<!doctype html>"));
         assertEquals(3, WorkspaceIdeTools.templateIds().size());
     }
+
+    @Test
+    public void mergeConflictResolverKeepsLocalOrIncomingChanges() throws Exception {
+        String conflict = "<<<<<<< HEAD\nlocal line\n=======\nincoming line\n>>>>>>> branch\nlast\n";
+        assertEquals("local line\nlast\n", GitWorkspaceTools.resolveConflict(conflict, true));
+        assertEquals("incoming line\nlast\n", GitWorkspaceTools.resolveConflict(conflict, false));
+    }
+
+    @Test
+    public void conflictScanReturnsFileAndLine() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("Conflict.java"),
+                "before\n<<<<<<< HEAD\nlocal\n=======\nremote\n>>>>>>> main\n");
+        List<GitWorkspaceTools.Conflict> conflicts = GitWorkspaceTools.findConflicts(ws);
+        assertEquals(1, conflicts.size());
+        assertEquals("Conflict.java", conflicts.get(0).path);
+        assertEquals(2, conflicts.get(0).startLine);
+        assertEquals(1, conflicts.get(0).conflictCount);
+    }
 }

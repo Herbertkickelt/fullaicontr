@@ -229,6 +229,10 @@ public class FileExplorerActivity extends AppCompatActivity {
             startActivity(new Intent(this, MultiFileEditorActivity.class));
             return true;
         }
+        if (id == R.id.action_terminal) {
+            startActivity(new Intent(this, TerminalActivity.class));
+            return true;
+        }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -238,7 +242,8 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "🔍 Projektweit suchen", "♻️ Suchen/Ersetzen mit Vorschau", "⌕ Symbol suchen",
                 "▶ Tests ausführen", "⌨ Befehl ausführen", "📦 Abhängigkeiten & Lizenzdateien",
                 "🔐 Geheimnisse prüfen", "🧱 Projektvorlage erstellen", "▶ Run-Konfiguration",
-                "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches"
+                "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches",
+                "📋 Lokale Hunks", "⚠ Merge-Konflikte"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -255,6 +260,8 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 9: chooseFileToFormat(); break;
                         case 10: choosePreviewFile(); break;
                         case 11: startActivity(new Intent(this, GitHubActivity.class)); break;
+                        case 12: showLocalHunks(); break;
+                        case 13: showMergeConflicts(); break;
                         default: break;
                     }
                 }).show();
@@ -391,6 +398,101 @@ public class FileExplorerActivity extends AppCompatActivity {
             com.fullaicontr.tools.ToolResult result =
                     com.fullaicontr.tools.RunTools.runTests(ws, new JSONObject());
             return result.output;
+        });
+    }
+
+    private void showLocalHunks() {
+        java.util.concurrent.atomic.AtomicReference<List<GitWorkspaceTools.Hunk>> pending =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        runWorkbenchTask("Lokale Hunks", () -> {
+            String project = prefs.getActiveProject();
+            Map<String, String> baseline = PushSnapshot.load(ws, project);
+            List<GitWorkspaceTools.Hunk> hunks = GitWorkspaceTools.hunks(ws, baseline);
+            pending.set(hunks);
+            if (hunks.isEmpty()) return "Keine Änderungen gegenüber dem letzten gespeicherten Stand.";
+            StringBuilder out = new StringBuilder(hunks.size() + " Datei-Hunks:\n");
+            for (GitWorkspaceTools.Hunk hunk : hunks) {
+                out.append("\n[").append(hunk.kind).append("] ").append(hunk.path)
+                        .append("\n").append(hunk.patch, 0, Math.min(hunk.patch.length(), 5000));
+            }
+            return out.toString();
+        }, summary -> {
+            List<GitWorkspaceTools.Hunk> hunks = pending.get();
+            if (hunks == null || hunks.isEmpty()) { showWorkbenchResult("Lokale Hunks", summary); return; }
+            String[] labels = new String[hunks.size()];
+            boolean[] staged = new boolean[hunks.size()];
+            Set<String> previouslyStaged = stagedPaths(projectKey());
+            for (int i = 0; i < hunks.size(); i++) {
+                labels[i] = "[" + hunks.get(i).kind + "] " + hunks.get(i).path;
+                staged[i] = previouslyStaged.contains(hunks.get(i).path);
+            }
+            new AlertDialog.Builder(this).setTitle("Hunks zum Commit stagen")
+                    .setMultiChoiceItems(labels, staged, (d, which, checked) -> staged[which] = checked)
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Staging speichern", (d, w) -> {
+                        Set<String> selected = new HashSet<>();
+                        for (int i = 0; i < hunks.size(); i++)
+                            if (staged[i]) selected.add(hunks.get(i).path);
+                        prefs.setRawPref(projectKey() + "_staged_paths", String.join("\n", selected));
+                        toast(selected.size() + " Datei-Hunks vorgemerkt");
+                        showWorkbenchResult("Lokale Hunks", summary);
+                    }).show();
+        });
+    }
+
+    private String projectKey() {
+        String project = prefs.getActiveProject();
+        return "ide_git_" + (project == null || project.isEmpty() ? "workspace" : project);
+    }
+
+    private Set<String> stagedPaths(String key) {
+        String raw = prefs.getRawPref(key + "_staged_paths");
+        Set<String> result = new HashSet<>();
+        if (raw == null || raw.isEmpty()) return result;
+        for (String path : raw.split("\\n")) if (!path.trim().isEmpty()) result.add(path.trim());
+        return result;
+    }
+
+    private void showMergeConflicts() {
+        runWorkbenchTask("Merge-Konflikte", () -> {
+            List<GitWorkspaceTools.Conflict> conflicts = GitWorkspaceTools.findConflicts(ws);
+            if (conflicts.isEmpty()) return "Keine Merge-Konfliktmarker gefunden.";
+            runOnUiThread(() -> {
+                String[] labels = new String[conflicts.size()];
+                for (int i = 0; i < conflicts.size(); i++) {
+                    GitWorkspaceTools.Conflict conflict = conflicts.get(i);
+                    labels[i] = conflict.path + " ab Zeile " + conflict.startLine
+                            + " (" + conflict.conflictCount + ")";
+                }
+                new AlertDialog.Builder(this).setTitle("Konfliktdatei auswählen")
+                        .setItems(labels, (d, which) -> resolveConflict(conflicts.get(which))).show();
+            });
+            return "Gefunden: " + conflicts.size() + " Konfliktdatei(en).";
+        });
+    }
+
+    private void resolveConflict(GitWorkspaceTools.Conflict conflict) {
+        runWorkbenchTask("Konflikt prüfen", () -> {
+            File file = ws.resolve(conflict.path);
+            String content = ws.readFile(file);
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setTitle("Merge-Konflikt lösen")
+                    .setMessage(conflict.path + "\nAlle Konfliktmarker in der Datei werden aufgelöst.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setNeutralButton("Remote/Incoming", (d, w) -> writeConflictResolution(
+                            file, content, false))
+                    .setPositiveButton("Lokal/Current", (d, w) -> writeConflictResolution(
+                            file, content, true))
+                    .show());
+            return "Konfliktdatei bereit: " + conflict.path;
+        });
+    }
+
+    private void writeConflictResolution(File file, String content, boolean keepLocal) {
+        runWorkbenchTask("Konflikt speichern", () -> {
+            if (!content.equals(ws.readFile(file))) throw new IOException("Datei wurde seit dem Prüfen geändert");
+            ws.writeFile(file, GitWorkspaceTools.resolveConflict(content, keepLocal));
+            return "Konflikt gespeichert: " + ws.relPath(file);
         });
     }
 

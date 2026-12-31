@@ -58,6 +58,10 @@
             android:name="com.fullaicontr.MultiFileEditorActivity"
             android:exported="false"
             android:parentActivityName="com.fullaicontr.FileExplorerActivity"/>
+        <activity
+            android:name="com.fullaicontr.TerminalActivity"
+            android:exported="false"
+            android:parentActivityName="com.fullaicontr.FileExplorerActivity"/>
 
         <!-- ⚙️ Einstellungen (Phase A8): flache Liste mit Suche; speichert direkt in Prefs,
              MainActivity refreshed die Modell-UI in onResume -->
