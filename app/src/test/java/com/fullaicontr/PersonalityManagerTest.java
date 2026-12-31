@@ -10,7 +10,7 @@ public class PersonalityManagerTest {
 
     @Test public void defaultsAreComplete() {
         List<PersonalityManager.Personality> defs = PersonalityManager.getDefaultPersonalities();
-        assertTrue(defs.size() >= 10);
+        assertTrue("Sinnvolle Grundauswahl fehlt", defs.size() >= 30);
         Set<String> names = new HashSet<>();
         for (PersonalityManager.Personality p : defs) {
             assertTrue("Name leer", p.name != null && !p.name.isEmpty());
@@ -58,5 +58,33 @@ public class PersonalityManagerTest {
             assertEquals(p.systemPrompt, back.systemPrompt);
             assertEquals(p.provider, back.provider);
         }
+    }
+
+    @Test public void defaultsCoverCodingAndGeneralRoles() {
+        List<PersonalityManager.Personality> defs = PersonalityManager.getDefaultPersonalities();
+        Set<String> names = new HashSet<>();
+        for (PersonalityManager.Personality personality : defs) names.add(personality.name);
+
+        assertTrue(names.contains("Coding-Architekt"));
+        assertTrue(names.contains("Implementierungs-Coder"));
+        assertTrue(names.contains("Code-Reviewer"));
+        assertTrue(names.contains("Debug-Spezialist"));
+        assertTrue(names.contains("Test-Engineer"));
+        assertTrue(names.contains("Security-Engineer"));
+        assertTrue(names.contains("Android-Experte"));
+        assertTrue(names.contains("Privacy-Experte"));
+        assertTrue(names.contains("Übersetzer"));
+        assertTrue(names.contains("Lokaler Offline-Assistent"));
+    }
+
+    @Test public void legacyNamesResolveToRelevantDefaults() {
+        assertEquals("Implementierungs-Coder",
+                PersonalityManager.findByName("Coding-Profi", null).name);
+        assertEquals("Kreativer Autor",
+                PersonalityManager.findByName("Kreativer Kopf", null).name);
+        assertEquals("Übersetzer",
+                PersonalityManager.findByName("Sprachkünstler & Übersetzer", null).name);
+        assertEquals("Zukunftsanalyst",
+                PersonalityManager.findByName("Futuristischer Visionär", null).name);
     }
 }

@@ -9,6 +9,7 @@
 Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt/AiExInMax) (Chat-App) zu einem **AI-Coding-Agent** – der Architektur-Maßstab sind Claude Code, Cursor, Aider, Cline und OpenHands (siehe [docs/competitor-analysis.md](docs/competitor-analysis.md)). Zwei Modi:
 
 - **Chat-Modus** (wie GhostMax): 39 Provider, 20 mit Gratis-Tier, unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
+- 🧠 **Persönlichkeiten**: umfangreicher professioneller Grundbestand für Coding, Architektur, Review, Debugging, Testing, Security, DevOps, Android, Datenbanken, Produkt, Recherche, Sprache, Lernen, Datenschutz und Kreativarbeit; bestehende benutzerdefinierte Persönlichkeiten bleiben erhalten und alte Standardnamen werden auf passende neue Rollen migriert.
 - **Agent-Modus** (neu): das Modell bekommt Tools und arbeitet selbstständig im Workspace – Dateien lesen/schreiben/bearbeiten, suchen, Diffs erklären, Aufgaben an Subagenten delegieren.
 
 ## Agent-Modus (Stand der Technik)
