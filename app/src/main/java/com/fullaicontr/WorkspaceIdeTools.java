@@ -9,8 +9,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Iterator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Bounded, local-only project indexing helpers for the coding workbench. */
 public final class WorkspaceIdeTools {
@@ -20,6 +23,11 @@ public final class WorkspaceIdeTools {
             "(?m)^\\s*(?:(?:public|private|protected|static|final|abstract|async|export|def|func|fn|class|interface|enum|struct|fun|function)\\s+)*(?:[\\w.$<>\\[\\]?]+\\s+)?([A-Za-z_$][\\w$]*)\\s*(?:\\(|\\{|:)");
     private static final Pattern SECRET = Pattern.compile(
             "(?i)(?:api[_-]?key|access[_-]?token|secret|password)\\s*[:=]\\s*['\"]?([A-Za-z0-9_./+=-]{8,})");
+    private static final Pattern REQUIREMENT = Pattern.compile(
+            "^\\s*([A-Za-z0-9_.-]+)(?:\\[[^]]+])?\\s*(?:(===|==|~=|!=|>=|<=|>|<)\\s*([^;\\s]+))?");
+    private static final Pattern GRADLE_DEPENDENCY = Pattern.compile(
+            "^\\s*(implementation|api|compileOnly|runtimeOnly|testImplementation|"
+                    + "testRuntimeOnly|androidTestImplementation)\\s*\\(?\\s*['\"]([^'\"]+)['\"]");
     private static final List<String> EXCLUDED_DIRS = Arrays.asList(
             ".git", ".gradle", ".idea", "build", "node_modules", ".venv", "venv");
 
@@ -174,12 +182,57 @@ public final class WorkspaceIdeTools {
         List<String> result = new ArrayList<>();
         for (File f : sourceFiles(ws)) {
             String name = f.getName();
-            if (name.equals("package.json") || name.equals("requirements.txt")
-                    || name.equals("pyproject.toml") || name.equals("pom.xml")
-                    || name.equals("build.gradle") || name.equals("build.gradle.kts")
-                    || name.equals("Cargo.toml")) {
-                result.add(relativePath(ws, f) + " (" + f.length() + " bytes)");
+            if ("package.json".equals(name)) result.addAll(packageDependencies(ws, f));
+            else if ("requirements.txt".equals(name)) result.addAll(requirementsDependencies(ws, f));
+            else if ("build.gradle".equals(name) || "build.gradle.kts".equals(name))
+                result.addAll(gradleDependencies(ws, f));
+        }
+        return result;
+    }
+
+    private static List<String> packageDependencies(Workspace ws, File file) throws IOException {
+        List<String> result = new ArrayList<>();
+        String path = relativePath(ws, file);
+        final JSONObject manifest;
+        try { manifest = new JSONObject(ws.readFile(file)); }
+        catch (JSONException e) { throw new IOException("Ungültiges package.json: " + path, e); }
+        String[] scopes = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"};
+        for (String scope : scopes) {
+            JSONObject group = manifest.optJSONObject(scope);
+            if (group == null) continue;
+            Iterator<String> names = group.keys();
+            while (names.hasNext()) {
+                String name = names.next();
+                result.add(path + " · " + scope + " · " + name + "@" + group.optString(name));
             }
+        }
+        return result;
+    }
+
+    private static List<String> requirementsDependencies(Workspace ws, File file) throws IOException {
+        List<String> result = new ArrayList<>();
+        String path = relativePath(ws, file);
+        String[] lines = ws.readFile(file).split("\\n");
+        for (String line : lines) {
+            String clean = line.split("#", 2)[0].trim();
+            if (clean.isEmpty() || clean.startsWith("-") || clean.contains("://")) continue;
+            Matcher matcher = REQUIREMENT.matcher(clean);
+            if (matcher.find()) {
+                String version = matcher.group(2) == null ? "version unspecified"
+                        : matcher.group(2) + matcher.group(3);
+                result.add(path + " · " + matcher.group(1) + " · " + version);
+            }
+        }
+        return result;
+    }
+
+    private static List<String> gradleDependencies(Workspace ws, File file) throws IOException {
+        List<String> result = new ArrayList<>();
+        String path = relativePath(ws, file);
+        String[] lines = ws.readFile(file).split("\\n");
+        for (String line : lines) {
+            Matcher matcher = GRADLE_DEPENDENCY.matcher(line);
+            if (matcher.find()) result.add(path + " · " + matcher.group(1) + " · " + matcher.group(2));
         }
         return result;
     }

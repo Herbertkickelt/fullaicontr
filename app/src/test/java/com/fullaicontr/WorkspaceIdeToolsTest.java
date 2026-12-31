@@ -119,4 +119,34 @@ public class WorkspaceIdeToolsTest {
             assertTrue(expected.getMessage().contains("Dateigrößenlimit"));
         }
     }
+
+    @Test
+    public void dependencyOverviewReadsDeclaredNamesAndVersionsOffline() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("package.json"),
+                "{\"dependencies\":{\"alpha\":\"^1.2.3\"},\"devDependencies\":{\"lint\":\"~2.0\"}}");
+        ws.writeFile(ws.resolve("requirements.txt"), "requests>=2.31.0\n# ignored\npytest==8.0.0\n");
+        ws.writeFile(ws.resolve("build.gradle.kts"),
+                "dependencies {\n    implementation(\"org.example:sample:3.4.5\")\n}\n");
+
+        List<String> dependencies = WorkspaceIdeTools.dependencyOverview(ws);
+        assertTrue(dependencies.contains("package.json · dependencies · alpha@^1.2.3"));
+        assertTrue(dependencies.contains("package.json · devDependencies · lint@~2.0"));
+        assertTrue(dependencies.contains("requirements.txt · requests · >=2.31.0"));
+        assertTrue(dependencies.contains("requirements.txt · pytest · ==8.0.0"));
+        assertTrue(dependencies.contains("build.gradle.kts · implementation · org.example:sample:3.4.5"));
+        assertEquals(5, dependencies.size());
+    }
+
+    @Test
+    public void invalidPackageManifestIsReported() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("package.json"), "{not valid");
+        try {
+            WorkspaceIdeTools.dependencyOverview(ws);
+            fail("invalid manifest must not be silently ignored");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("Ungültiges package.json"));
+        }
+    }
 }

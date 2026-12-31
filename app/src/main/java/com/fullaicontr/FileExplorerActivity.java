@@ -606,10 +606,12 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     private void showDependencies() {
         runWorkbenchTask("Abhängigkeiten", () -> {
-            List<String> manifests = WorkspaceIdeTools.dependencyOverview(ws);
-            StringBuilder out = new StringBuilder("Manifest-Dateien (keine Netzwerkabfrage):");
-            if (manifests.isEmpty()) out.append("\nKeine unterstützten Manifeste gefunden.");
-            for (String manifest : manifests) out.append("\n• ").append(manifest);
+            List<String> dependencies = WorkspaceIdeTools.dependencyOverview(ws);
+            StringBuilder out = new StringBuilder(
+                    "Deklarierte Pakete und Versionen (lokale Manifeste, keine Netzwerkabfrage):");
+            if (dependencies.isEmpty()) out.append("\nKeine statischen Abhängigkeiten in package.json, "
+                    + "requirements.txt oder Gradle-Manifests gefunden.");
+            for (String dependency : dependencies) out.append("\n• ").append(dependency);
             out.append("\n\nLizenzdateien:");
             boolean licenseFound = false;
             for (File f : WorkspaceIdeTools.sourceFiles(ws)) {
