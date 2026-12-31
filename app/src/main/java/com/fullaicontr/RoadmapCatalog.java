@@ -41,6 +41,7 @@ final class RoadmapCatalog {
             "k42-session-recovery", "k47-secret-redaction", "k50-workspace-storage-overview");
     private static final Set<String> IN_PROGRESS = set(
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
+            "g06-desktop-editor",
             "g14-run-profiles-environment", "g15-security-license-scan",
             "g16-approval-sandbox-audit", "g17-run-checkpoints-replay",
             "g03-repo-map-symbol-index", "g19-background-agent-resume", "g22-model-router",

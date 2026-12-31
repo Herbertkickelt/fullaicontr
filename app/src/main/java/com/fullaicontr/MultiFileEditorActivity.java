@@ -42,10 +42,13 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private static final class Buffer {
         final File file;
         final String path;
+        final EditorHistory history;
         String original;
         String text;
+        int cursor;
         Buffer(File file, String path, String content) {
             this.file = file; this.path = path; this.original = content; this.text = content;
+            this.history = new EditorHistory(content);
         }
         boolean dirty() { return !original.equals(text); }
     }
@@ -81,6 +84,8 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         navigationActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(navigationActions, "Gehe zu Zeile", v -> showGoToLine());
         addAction(navigationActions, "Breakpoint", v -> toggleBreakpoint());
+        addAction(navigationActions, "Undo", v -> undoBuffer());
+        addAction(navigationActions, "Redo", v -> redoBuffer());
         root.addView(navigationActions);
 
         ScrollView tabScroll = new ScrollView(this);
@@ -219,16 +224,52 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                buffer.text = s.toString();
+                String updated = s.toString();
+                if (!updated.equals(buffer.text)) {
+                    buffer.text = updated;
+                    buffer.history.record(updated);
+                }
+                buffer.cursor = editor.getSelectionStart();
                 gutter.setText(EditorLineNumbers.gutterText(buffer.text));
                 updateTabLabel(index);
                 scheduleRecoverySave();
             }
             @Override public void afterTextChanged(Editable s) { }
         });
+        editor.setSelection(Math.min(buffer.cursor, editor.length()));
         editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 gutter.scrollTo(0, scrollY));
         return editor;
+    }
+
+    private void undoBuffer() {
+        Buffer buffer = activeBufferForHistory();
+        if (buffer == null) return;
+        if (!buffer.history.canUndo()) { toast("Nichts zum Rückgängigmachen"); return; }
+        buffer.text = buffer.history.undo();
+        buffer.cursor = Math.min(buffer.cursor, buffer.text.length());
+        render();
+        scheduleRecoverySave();
+    }
+
+    private void redoBuffer() {
+        Buffer buffer = activeBufferForHistory();
+        if (buffer == null) return;
+        if (!buffer.history.canRedo()) { toast("Nichts zum Wiederholen"); return; }
+        buffer.text = buffer.history.redo();
+        buffer.cursor = Math.min(buffer.cursor, buffer.text.length());
+        render();
+        scheduleRecoverySave();
+    }
+
+    private Buffer activeBufferForHistory() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return null;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor != null) buffers.get(activeIndex).cursor = editor.getSelectionStart();
+        return buffers.get(activeIndex);
     }
 
     private EditText findEditor(View view, int index) {
