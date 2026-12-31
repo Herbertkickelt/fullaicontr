@@ -94,6 +94,17 @@ public class ToolRegistryTest {
     }
 
     @Test
+    public void approvalRejectsCheckpointRestoreAndShowsCheckpointId() throws Exception {
+        final List<String> seen = new ArrayList<>();
+        ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(toolName + "|" + summary); return false; };
+        ToolResult result = ToolRegistry.execute(new ToolCall("c1", "checkpoint_restore",
+                new JSONObject().put("id", "before-change").toString()), ws, null, null, null, null);
+        assertFalse(result.success);
+        assertTrue(result.output, result.output.contains("abgelehnt"));
+        assertEquals(Collections.singletonList("checkpoint_restore|id=before-change"), seen);
+    }
+
+    @Test
     public void approvalSummaryContainsPath() throws Exception {
         final List<String> seen = new ArrayList<>();
         ToolRegistry.APPROVAL = (toolName, summary) -> { seen.add(toolName + "|" + summary); return true; };

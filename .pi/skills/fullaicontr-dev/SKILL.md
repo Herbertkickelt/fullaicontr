@@ -32,7 +32,7 @@ Nachrichtfluss: `MainActivity` (UI/State) → `ApiClient` (wählt Provider+Proto
 - Stop-Button bricht laufende HTTP-Anfragen wirklich ab.
 
 ### ModelCatalog
-- ~142 Modelle, 39 Provider, 36 unzensiert; Kategorien (No Filter/Filtered), Gratis-Flags, Key-Links. Dropdown-Filter + Icons (🔞💻🧮🖼️🤖, 🆓).
+- 144 Modelle, 40 Provider, 38 unzensierte Kategorie-Einträge; Kategorien (No Filter/Filtered), Gratis-Flags, Key-Links. Dropdown-Filter + Icons (🔞💻🧮🖼️🤖, 🆓).
 - Wird von `scripts/verify_catalog.py` per Regex geparst → Format der Einträge nicht umbrechen (Parser + ModelCatalogTest hängen daran).
 
 ### Persistenz & Sicherheit

@@ -1,6 +1,6 @@
 # FullAiContr – AI-Coding-Agent für Android
 
-**Chat-Client + Coding-Agent in einer App: 39 Provider (142 Modelle), nativer Tool-Calling-Loop, Datei-Tools auf Workspace, Subagent-System, Unified-Diff-Anzeige, Datei-Explorer mit Syntax-Highlighting.**
+**Chat-Client + Coding-Agent in einer App: 40 Provider (144 Modelle), nativer Tool-Calling-Loop, Datei-Tools auf Workspace, Subagent-System, Unified-Diff-Anzeige, Datei-Explorer mit Syntax-Highlighting.**
 
 [![Android CI](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml)
 
@@ -8,7 +8,7 @@
 
 Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt/AiExInMax) (Chat-App) zu einem **AI-Coding-Agent** – der Architektur-Maßstab sind Claude Code, Cursor, Aider, Cline und OpenHands (siehe [docs/competitor-analysis.md](docs/competitor-analysis.md)). Zwei Modi:
 
-- **Chat-Modus** (wie GhostMax): 39 Provider, 20 mit Gratis-Tier, unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
+- **Chat-Modus** (wie GhostMax): 40 Provider, Gratis-Tier- und unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
 - **Agent-Modus** (neu): das Modell bekommt Tools und arbeitet selbstständig im Workspace – Dateien lesen/schreiben/bearbeiten, suchen, Diffs erklären, Aufgaben an Subagenten delegieren.
 
 ## Agent-Modus (Stand der Technik)
@@ -47,7 +47,7 @@ app/src/main/java/com/fullaicontr/
   ApiClient.java            Provider-Engine: callSingleRaw/engineFor + bestehender Chat
   ChatAdapter/MainActivity  Tool-Karten, Agent-Toggle, Timeline
   FileExplorerActivity      Baum, Viewer/Editor
-  ModelCatalog.java         142 Modelle, 39 Provider
+  ModelCatalog.java         144 Modelle, 40 Provider
 docs/DESIGN.md              Vollständige Architektur-Spezifikation
 docs/competitor-analysis.md Top-5-Vergleich (Claude Code, Cursor, Aider, Cline, OpenHands)
 ```
@@ -63,7 +63,7 @@ sh gradlew assembleDebug --console=plain
 ```
 
 ## Tests
-667 JVM-Unit-Tests (JUnit 4 + echte `org.json:json`), in CI **blockierend** vor dem APK-Bau:
+669 JVM-Unit-Tests (JUnit 4 + echte `org.json:json`), in CI **blockierend** vor dem APK-Bau:
 
 | Testklasse | Deckt ab |
 |---|---|

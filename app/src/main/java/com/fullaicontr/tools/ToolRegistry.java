@@ -29,7 +29,7 @@ public class ToolRegistry {
     public static final String TOOL_TREE = "get_workspace_tree";
 
     /**
-     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file) und task
+     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file), task und checkpoint_restore
      * müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
      * null = Auto-Approve (Standard); die UI setzt den Handler je nach prefs.isAgentAutoApprove().
      */
@@ -37,7 +37,8 @@ public class ToolRegistry {
 
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "run_tests", "github_push"));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK,
+                    "run_command", "run_tests", "checkpoint_restore", "github_push"));
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
@@ -138,7 +139,7 @@ public class ToolRegistry {
                             .put("cwd", new JSONObject().put("type", "string").put("description", "Arbeitsverzeichnis relativ zum Workspace, default '.'")),
                     new String[]{"command"}));
             tools.put(fn("run_tests",
-                    "Führt die Test-Suite des aktiven Projekts aus (Auto-Erkennung: gradlew → ./gradlew test, package.json → npm test, pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
+                    "Führt die Test-Suite des aktiven Projekts aus (Android-Gradle → testDebugUnitTest, sonst gradlew → test; package.json → npm test; pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
                     props()
                             .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 240000, max 300000")),
                     null));
@@ -378,6 +379,7 @@ public class ToolRegistry {
                 case TOOL_TASK:
                     return "role=" + args.optString("role", "?") + ": " + trunc(args.optString("prompt", ""), 60);
                 case "checkpoint_restore":
+                    return "id=" + args.optString("id", "?");
                 case "run_command": {
                     Object cmd = args.opt("command");
                     String cmdText = cmd instanceof JSONArray ? ((JSONArray) cmd).join(" ") : String.valueOf(cmd);

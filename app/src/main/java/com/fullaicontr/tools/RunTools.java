@@ -3,6 +3,7 @@ package com.fullaicontr.tools;
 import com.fullaicontr.Workspace;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -95,15 +96,39 @@ public class RunTools {
     }
 
     /** Test-Befehl je Projekt-Setup (rein, JVM-testbar): null = nichts erkannt. */
-    public static List<String> detectTestCommand(File dir) {
+    public static List<String> detectTestCommand(File dir) throws IOException {
         if (dir == null || !dir.isDirectory()) return null;
         boolean windows = File.separatorChar == '\\';
-        if (new File(dir, windows ? "gradlew.bat" : "gradlew").isFile())
-            return Arrays.asList(windows ? "gradlew.bat" : "./gradlew", "test", "--console=plain");
+        if (new File(dir, windows ? "gradlew.bat" : "gradlew").isFile()) {
+            String task = isAndroidGradleProject(dir) ? "testDebugUnitTest" : "test";
+            return Arrays.asList(windows ? "gradlew.bat" : "./gradlew", task, "--console=plain");
+        }
         if (new File(dir, "package.json").isFile())
             return Arrays.asList("npm", "test", "--silent");
         if (hasPytestMarker(dir)) return Arrays.asList("python", "-m", "pytest", "-q");
         return null;
+    }
+
+    private static boolean isAndroidGradleProject(File dir) throws IOException {
+        File[] buildFiles = {
+                new File(dir, "app/build.gradle"),
+                new File(dir, "app/build.gradle.kts"),
+                new File(dir, "build.gradle"),
+                new File(dir, "build.gradle.kts")
+        };
+        for (File buildFile : buildFiles) {
+            if (!buildFile.isFile()) continue;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new java.io.FileInputStream(buildFile), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.contains("com.android.application")
+                            || line.contains("com.android.library")
+                            || line.contains("com.android.test")) return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** pytest-Indizien: pytest.ini / conftest.py / test_*.py im Root oder tests/conftest.py. */
