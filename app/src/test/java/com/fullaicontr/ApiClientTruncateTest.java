@@ -89,6 +89,31 @@ public class ApiClientTruncateTest {
         assertTrue(totalLength(out) <= 5000);
     }
 
+    @Test
+    public void verySmallBudgetIsNeverExceededAndCurrentMessageWinsOverSystem() throws Exception {
+        JSONArray input = new JSONArray()
+                .put(msg("system", padded("S", 10000)))
+                .put(msg("user", padded("U", 2000)));
+        JSONArray out = ApiClient.truncateMessages(input, 500);
+
+        assertEquals(2, out.length());
+        assertTrue("budget must be enforced", totalLength(out) <= 500);
+        assertTrue("system still has a useful prefix",
+                out.getJSONObject(0).optString("content").startsWith("S"));
+        assertTrue("current input remains represented",
+                out.getJSONObject(1).optString("content").startsWith("U"));
+    }
+
+    @Test
+    public void oversizedSingleSystemMessageIsNotDuplicated() throws Exception {
+        JSONArray input = new JSONArray().put(msg("system", padded("S", 5000)));
+        JSONArray out = ApiClient.truncateMessages(input, 200);
+
+        assertEquals(1, out.length());
+        assertEquals("system", out.getJSONObject(0).optString("role"));
+        assertEquals(200, totalLength(out));
+    }
+
     // ---------- kleine System-Message bleibt ungekürzt ----------
 
     @Test

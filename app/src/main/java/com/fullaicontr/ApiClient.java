@@ -615,42 +615,44 @@ public class ApiClient {
         int n = msgs.length();
         if (n == 0 || budgetChars <= 0) return msgs;
         int[] lens = new int[n];
-        int total = 0;
+        long total = 0;
         for (int i=0;i<n;i++) {
             lens[i] = msgs.getJSONObject(i).optString("content","").length();
             total += lens[i];
         }
         if (total <= budgetChars) return msgs; // unter Budget: unverändert
         boolean firstIsSystem = "system".equals(msgs.getJSONObject(0).optString("role"));
-        int sysLen = 0;
-        int from = 0;
-        if (firstIsSystem) {
-            sysLen = Math.min(lens[0], 4000); // System max. 4000 Zeichen
-            from = 1;
-        }
         int lastIdx = n - 1;
-        int used = sysLen + lens[lastIdx];
-        for (int k=from;k<lastIdx;k++) used += lens[k];
-        // Älteste (von vorne, nach evtl. System) ganz weglassen, bis unter Budget
-        int keepFrom = from;
-        while (keepFrom < lastIdx && used > budgetChars) {
-            used -= lens[keepFrom];
-            keepFrom++;
+        if (firstIsSystem && lastIdx == 0) {
+            String system = msgs.getJSONObject(0).optString("content", "");
+            return new JSONArray().put(new JSONObject().put("role", "system")
+                    .put("content", system.substring(0, Math.min(budgetChars, Math.min(4000, system.length())))));
         }
+
+        int systemLen = firstIsSystem ? Math.min(4000, lens[0]) : 0;
+        int currentLen = lens[lastIdx];
+        int systemBudget = firstIsSystem
+                ? Math.min(systemLen, Math.max(0, budgetChars - Math.min(currentLen, budgetChars))) : 0;
+        int currentBudget = Math.min(currentLen, budgetChars - systemBudget);
+        int remaining = budgetChars - systemBudget - currentBudget;
+        int from = firstIsSystem ? 1 : 0;
+        int keepFrom = lastIdx;
+        // Keep the newest complete history messages that fit alongside system + current input.
+        while (keepFrom > from && lens[keepFrom - 1] <= remaining) {
+            remaining -= lens[keepFrom - 1];
+            keepFrom--;
+        }
+
         JSONArray out = new JSONArray();
         if (firstIsSystem) {
             String c = msgs.getJSONObject(0).optString("content","");
-            if (c.length() > 4000) c = c.substring(0, 4000);
+            if (c.length() > systemBudget) c = c.substring(0, systemBudget);
             out.put(new JSONObject().put("role", "system").put("content", c));
         }
         for (int k=keepFrom;k<lastIdx;k++) out.put(msgs.getJSONObject(k));
         // Letzte Nachricht (userText) nie ganz entfernen; im Äußerstfall kürzen
         String lastContent = msgs.getJSONObject(lastIdx).optString("content","");
-        if (used > budgetChars) {
-            int maxLast = budgetChars - sysLen;
-            if (maxLast < 1) maxLast = 1;
-            if (lastContent.length() > maxLast) lastContent = lastContent.substring(0, maxLast);
-        }
+        if (lastContent.length() > currentBudget) lastContent = lastContent.substring(0, currentBudget);
         out.put(new JSONObject().put("role", msgs.getJSONObject(lastIdx).optString("role"))
                 .put("content", lastContent));
         return out;
