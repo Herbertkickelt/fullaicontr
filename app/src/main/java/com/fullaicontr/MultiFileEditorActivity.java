@@ -84,9 +84,12 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         navigationActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(navigationActions, "Gehe zu Zeile", v -> showGoToLine());
         addAction(navigationActions, "Breakpoint", v -> toggleBreakpoint());
-        addAction(navigationActions, "Undo", v -> undoBuffer());
-        addAction(navigationActions, "Redo", v -> redoBuffer());
         root.addView(navigationActions);
+        LinearLayout historyActions = new LinearLayout(this);
+        historyActions.setOrientation(LinearLayout.HORIZONTAL);
+        addAction(historyActions, "Undo", v -> undoBuffer());
+        addAction(historyActions, "Redo", v -> redoBuffer());
+        root.addView(historyActions);
 
         ScrollView tabScroll = new ScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(true);
@@ -237,9 +240,54 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable s) { }
         });
         editor.setSelection(Math.min(buffer.cursor, editor.length()));
+        editor.setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (event.isCtrlPressed()) {
+                if (keyCode == KeyEvent.KEYCODE_Z) {
+                    if (event.isShiftPressed()) redoBuffer(); else undoBuffer();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_Y) { redoBuffer(); return true; }
+                if (keyCode == KeyEvent.KEYCODE_S) { saveBuffer(index); return true; }
+            }
+            if (keyCode == KeyEvent.KEYCODE_TAB) {
+                EditorInput.Edit edit = EditorInput.insertIndent(editor.getText().toString(),
+                        editor.getSelectionStart(), editor.getSelectionEnd(), 4);
+                editor.getText().replace(0, editor.length(), edit.text);
+                editor.setSelection(edit.cursor);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_ENTER && !event.isCtrlPressed()
+                    && !event.isAltPressed() && !event.isMetaPressed()) {
+                EditorInput.Edit edit = EditorInput.insertNewlineWithIndent(editor.getText().toString(),
+                        editor.getSelectionStart(), editor.getSelectionEnd());
+                editor.getText().replace(0, editor.length(), edit.text);
+                editor.setSelection(edit.cursor);
+                return true;
+            }
+            return false;
+        });
         editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) ->
                 gutter.scrollTo(0, scrollY));
         return editor;
+    }
+
+    @Override public boolean onKeyShortcut(int keyCode, KeyEvent event) {
+        if (event.isCtrlPressed()) {
+            if (keyCode == KeyEvent.KEYCODE_Z) {
+                if (event.isShiftPressed()) redoBuffer(); else undoBuffer();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_Y) {
+                redoBuffer();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_S) {
+                saveBuffer(activeIndex);
+                return true;
+            }
+        }
+        return super.onKeyShortcut(keyCode, event);
     }
 
     private void undoBuffer() {

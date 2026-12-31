@@ -153,8 +153,9 @@ Beibehaltene Stärken:
 - **K50 Workspace-Speicherübersicht:** Das Datei-Explorer-Dashboard zeigt Datei-/Ordnerzahl,
   Gesamtgröße und den Zeitpunkt der letzten Änderung.
 - **G6 Editor-Ausbau:** Der Multi-Datei-Editor bietet Undo/Redo mit pro-Datei-Verlauf,
-  begrenztem Speicherverbrauch und verworfener Redo-Historie nach neuen Änderungen. Codefaltung
-  und weitere Desktop-Editor-Funktionen bleiben offen.
+  begrenztem Speicherverbrauch und verworfener Redo-Historie nach neuen Änderungen. Hardware-Tastatur
+  unterstützt Tab-Einrückung, Einrückungsübernahme bei Enter sowie Ctrl+Z/Y/Shift+Z/S.
+  Codefaltung und weitere Desktop-Editor-Funktionen bleiben offen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
