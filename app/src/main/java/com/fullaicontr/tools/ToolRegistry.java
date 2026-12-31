@@ -37,7 +37,8 @@ public class ToolRegistry {
 
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "run_tests", "github_push"));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command",
+                    "run_tests", "checkpoint_restore", "github_push"));
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
