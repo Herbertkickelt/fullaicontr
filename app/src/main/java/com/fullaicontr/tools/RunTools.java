@@ -90,6 +90,9 @@ public class RunTools {
             File root = ws.getRoot();
             if (root == null || !root.isDirectory())
                 return testRunFailure("Kein aktives Projekt – run_tests läuft im Projekt-Root", null);
+            java.util.Map<String, String> env = parseEnvironment(args);
+            if (env == null)
+                return testRunFailure("Ungültige Umgebungsvariablen", null);
             List<String> cmd = detectTestCommand(root);
             if (cmd == null)
                 return testRunFailure("Kein Test-Setup erkannt (erwartet: gradlew, package.json "
@@ -105,7 +108,7 @@ public class RunTools {
             long timeoutMs = args == null ? TEST_DEFAULT_TIMEOUT_MS : args.optLong("timeoutMs", TEST_DEFAULT_TIMEOUT_MS);
             if (timeoutMs <= 0) timeoutMs = TEST_DEFAULT_TIMEOUT_MS;
             if (timeoutMs > TEST_MAX_TIMEOUT_MS) timeoutMs = TEST_MAX_TIMEOUT_MS;
-            ToolResult raw = exec(root, cmd, timeoutMs, MAX_TEST_OUTPUT_CHARS);
+            ToolResult raw = exec(root, cmd, timeoutMs, MAX_TEST_OUTPUT_CHARS, env);
             if (raw == null) return testRunFailure("run_tests fehlgeschlagen", cmd);
             boolean ok = raw.success && raw.output.startsWith("exit=0\n");
             String body = raw.output.startsWith("exit=")
@@ -300,6 +303,9 @@ public class RunTools {
             long timeoutMs = args.optLong("timeoutMs", DEFAULT_TIMEOUT_MS);
             if (timeoutMs <= 0) timeoutMs = DEFAULT_TIMEOUT_MS;
             if (timeoutMs > MAX_TIMEOUT_MS) timeoutMs = MAX_TIMEOUT_MS;
+            java.util.Map<String, String> env = parseEnvironment(args);
+            if (env == null)
+                return ToolResult.fail("Ungültige Umgebungsvariable: nur [A-Za-z_][A-Za-z0-9_]* und kurze Werte");
             String cwd = args.optString("cwd", ".").trim();
             if (cwd.isEmpty()) cwd = ".";
             File dir;
@@ -309,7 +315,7 @@ public class RunTools {
                 return ToolResult.fail("Ungültiges cwd: " + e.getMessage());
             }
             if (!dir.isDirectory()) return ToolResult.fail("cwd existiert nicht: " + cwd);
-            return exec(dir, cmds, timeoutMs, MAX_OUTPUT_CHARS);
+            return exec(dir, cmds, timeoutMs, MAX_OUTPUT_CHARS, env);
         } catch (Exception e) {
             return ToolResult.fail("run_command fehlgeschlagen: "
                     + (e.getMessage() != null ? e.getMessage() : e.toString()));
@@ -321,10 +327,26 @@ public class RunTools {
             throws InterruptedException {
         Process process;
         try {
-            process = new ProcessBuilder(cmds)
+            return exec(dir, cmds, timeoutMs, maxOutputChars, null);
+        } catch (Exception e) {
+            return ToolResult.fail("Befehl konnte nicht gestartet werden: "
+                    + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
+    }
+
+    private static ToolResult exec(File dir, List<String> cmds, long timeoutMs, int maxOutputChars,
+                                   java.util.Map<String, String> env)
+            throws InterruptedException {
+        Process process;
+        try {
+            ProcessBuilder builder = new ProcessBuilder(cmds)
                     .directory(dir)
-                    .redirectErrorStream(true)
-                    .start();
+                    .redirectErrorStream(true);
+            if (env != null) {
+                java.util.Map<String, String> processEnv = builder.environment();
+                processEnv.putAll(env);
+            }
+            process = builder.start();
         } catch (Exception e) {
             return ToolResult.fail("Befehl konnte nicht gestartet werden: "
                     + (e.getMessage() != null ? e.getMessage() : e.toString()));
@@ -405,6 +427,26 @@ public class RunTools {
             return cmds;
         }
         return null;
+    }
+
+    /** Validierte Prozessumgebung für run_command/run_tests, ohne Shell-Auswertung. */
+    static java.util.Map<String, String> parseEnvironment(JSONObject args) {
+        if (args == null || !args.has("env") || args.opt("env") == JSONObject.NULL)
+            return new java.util.LinkedHashMap<>();
+        Object raw = args.opt("env");
+        if (!(raw instanceof JSONObject)) return null;
+        JSONObject env = (JSONObject) raw;
+        java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
+        java.util.Iterator<String> keys = env.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (!key.matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
+            String value = env.opt(key) instanceof String ? env.optString(key) : null;
+            if (value == null || value.length() > 4096 || value.matches(".*[\\p{Cntrl}].*"))
+                return null;
+            result.put(key, value);
+        }
+        return result;
     }
 
     /** Liest bis EOF; speichert max maxChars, danach werden Restdaten nur noch verworfen. */

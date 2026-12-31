@@ -145,6 +145,9 @@ Beibehaltene Stärken:
 - **G21 Kontextbudget:** Die Nachrichten-Trunkierung hält nun auch bei sehr kleinem Budget die
   Zeichengrenze exakt ein, priorisiert aktuelle Nutzereingabe vor dem Systemkontext und verhindert
   die Duplizierung einer einzelnen übergroßen Systemnachricht.
+- **G14/K46 Run-Umgebungen:** `run_command` und `run_tests` akzeptieren validierte,
+  zusätzlich gesetzte Umgebungsvariablen; Werte und Namen werden geprüft und ohne Shell-Auswertung
+  an den Prozess übergeben.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

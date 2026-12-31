@@ -183,6 +183,33 @@ public class RunToolsTest {
     }
 
     @Test
+    public void environmentVariablesReachTheProcessWithoutShellExpansion() throws Exception {
+        JSONObject env = new JSONObject().put("FULLAI_TEST_VALUE", "hallo welt");
+        ToolResult r = RunTools.run(ws, new JSONObject()
+                .put("command", "sh -c 'echo $FULLAI_TEST_VALUE'")
+                .put("env", env));
+        // Shell-Nesting bleibt bewusst blockiert; die Env-Validierung darf das nicht umgehen.
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Shell-Nesting"));
+
+        ToolResult direct = RunTools.run(ws, new JSONObject()
+                .put("command", new JSONArray().put("printenv").put("FULLAI_TEST_VALUE"))
+                .put("env", env));
+        assertTrue(direct.output, direct.success);
+        assertTrue(direct.output, direct.output.contains("hallo welt"));
+    }
+
+    @Test
+    public void invalidEnvironmentKeysFailValidation() throws Exception {
+        JSONObject env = new JSONObject().put("BAD-NAME", "x");
+        ToolResult r = RunTools.run(ws, new JSONObject()
+                .put("command", "echo x")
+                .put("env", env));
+        assertFalse(r.success);
+        assertTrue(r.output, r.output.contains("Umgebungsvariable"));
+    }
+
+    @Test
     public void missingCwdDirectoryFails() throws Exception {
         ToolResult r = RunTools.run(ws, new JSONObject().put("command", "ls").put("cwd", "gibtsnicht"));
         assertFalse(r.success);
