@@ -328,7 +328,7 @@ public class FileToolsTest {
     }
 
     @Test
-    public void findFilesRejectsInvalidInputAndWorkspaceEscape() {
+    public void findFilesRejectsInvalidInputAndWorkspaceEscape() throws Exception {
         assertFalse(FileTools.findFiles(ws, new JSONObject()).success);
         assertFalse(FileTools.findFiles(ws, new JSONObject().put("pattern", "[")).success);
         assertFalse(FileTools.findFiles(ws, new JSONObject().put("pattern", "**").put("path", "../outside")).success);
