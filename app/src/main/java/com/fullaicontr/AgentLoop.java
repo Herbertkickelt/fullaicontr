@@ -188,8 +188,8 @@ public class AgentLoop {
         Boolean[] approved = new Boolean[calls.size()];
         for (int i = 0; i < calls.size(); i++) {
             ToolCall c = calls.get(i);
-            if (ToolRegistry.TOOL_TASK.equals(c.name) && prevApproval != null) {
-                approved[i] = prevApproval.approve(c.name, taskApprovalSummary(c));
+            if (prevApproval != null && ToolRegistry.requiresApproval(c.name)) {
+                approved[i] = ToolRegistry.requestApproval(c, prevApproval);
             }
         }
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors
@@ -223,7 +223,9 @@ public class AgentLoop {
                 if (f == null) {
                     results.add(CANCELLED
                             ? ToolResult.fail("(Abgebrochen)")
-                            : ToolRegistry.execute(calls.get(i), ws, engine, entry, cfg, prefs));
+                            : (Boolean.FALSE.equals(approved[i])
+                                    ? ToolResult.fail("Vom Nutzer abgelehnt: " + calls.get(i).name)
+                                    : ToolRegistry.execute(calls.get(i), ws, engine, entry, cfg, prefs)));
                 } else {
                     // Per-Call-Fehlerbehandlung: EIN task-Fehler verwirft nicht die ganze Iteration
                     try {
@@ -242,18 +244,6 @@ public class AgentLoop {
         } finally {
             ToolRegistry.APPROVAL = prevApproval;   // Gate-Zustand restaurieren
             pool.shutdownNow();   // lokaler Pool: hängt nichts in der Session
-        }
-    }
-
-    /** Menschenlesbare Kurzfassung eines task-Calls für das Approval-Dialog-Fenster. */
-    private static String taskApprovalSummary(ToolCall c) {
-        try {
-            JSONObject args = c.argsJson != null && !c.argsJson.trim().isEmpty()
-                    ? new JSONObject(c.argsJson) : new JSONObject();
-            String s = "role=" + args.optString("role", "?") + ": " + args.optString("prompt", "");
-            return s.length() > 80 ? s.substring(0, 80) + "…" : s;
-        } catch (Exception e) {
-            return c.argsJson == null ? "" : c.argsJson;
         }
     }
 

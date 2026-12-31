@@ -29,8 +29,8 @@ public class ToolRegistry {
     public static final String TOOL_TREE = "get_workspace_tree";
 
     /**
-     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file), task und checkpoint_restore
-     * müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
+     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file), task und
+     * checkpoint_restore müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
      * null = Auto-Approve (Standard); die UI setzt den Handler je nach prefs.isAgentAutoApprove().
      */
     public static volatile ApprovalHandler APPROVAL;
@@ -39,6 +39,25 @@ public class ToolRegistry {
     private static final Set<String> GATED_TOOLS =
             new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK,
                     "run_command", "run_tests", "checkpoint_restore", "github_push"));
+
+    /** True when a built-in or custom tool requires an approval decision. */
+    public static boolean requiresApproval(String name) {
+        return name != null && (GATED_TOOLS.contains(name) || customTool(name) != null);
+    }
+
+    /** Requests one approval using the same summary and gating rules as normal dispatch. */
+    public static boolean requestApproval(ToolCall call, ApprovalHandler handler) {
+        if (call == null || handler == null || !requiresApproval(call.name)) return true;
+        JSONObject args = new JSONObject();
+        if (call.argsJson != null && !call.argsJson.trim().isEmpty()) {
+            try {
+                args = new JSONObject(call.argsJson);
+            } catch (Exception ignored) {
+                // Execution will reject malformed arguments after any approval decision.
+            }
+        }
+        return handler.approve(call.name, approvalSummary(call.name, args, call.argsJson));
+    }
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
@@ -312,8 +331,7 @@ public class ToolRegistry {
                 }
             }
             // Approval-Gate: schreibende Tools, task UND alle Custom-Tools nur nach Nutzer-Freigabe
-            boolean gated = GATED_TOOLS.contains(call.name) || customTool(call.name) != null;
-            if (APPROVAL != null && gated
+            if (APPROVAL != null && requiresApproval(call.name)
                     && !APPROVAL.approve(call.name, approvalSummary(call.name, args, call.argsJson))) {
                 return ToolResult.fail("Vom Nutzer abgelehnt: " + call.name);
             }

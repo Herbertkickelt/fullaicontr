@@ -404,29 +404,38 @@ public class AgentLoopTest {
         final List<String> approvals = java.util.Collections.synchronizedList(new ArrayList<String>());
         ToolRegistry.APPROVAL = (toolName, summary) -> {
             approvals.add(toolName + "|" + summary);
-            return !summary.contains("Recherchiere A");   // A ablehnen, B erlauben
+            return !summary.contains("Recherchiere A") && !summary.contains("blocked.txt");
         };
         try {
             JSONObject argsA = new JSONObject().put("role", "explorer").put("prompt", "Recherchiere A");
             JSONObject argsB = new JSONObject().put("role", "explorer").put("prompt", "Recherchiere B");
-            TaskDispatchEngine engine = new TaskDispatchEngine(twoTaskCalls("n1", argsA, "n2", argsB));
+            JSONObject mixedCalls = twoTaskCalls("n1", argsA, "n2", argsB);
+            mixedCalls.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                    .getJSONArray("tool_calls").put(new JSONObject().put("id", "n3").put("type", "function")
+                            .put("function", new JSONObject().put("name", "write_file")
+                                    .put("arguments", new JSONObject()
+                                            .put("path", "blocked.txt").put("content", "must not write").toString())));
+            TaskDispatchEngine engine = new TaskDispatchEngine(mixedCalls);
 
             new AgentLoop(engine, ws, new AgentConfig().withMaxIter(5), null, null, listener)
                     .run(new ArrayList<ChatMessage>(), "Approval-Batch");
 
-            // GENAU EIN approve() je Call, VORAB sequentiell (kein Race, keine Doppel-Frage
-            // im Task-Thread – sonst ständen hier 4 Einträge)
-            assertEquals(2, approvals.size());
+            // Jede gated Aktion im gemischten Batch muss vorab und genau einmal bestätigt werden.
+            assertEquals(3, approvals.size());
             assertTrue(approvals.get(0), approvals.get(0).startsWith("task|") && approvals.get(0).contains("Recherchiere A"));
             assertTrue(approvals.get(1), approvals.get(1).startsWith("task|") && approvals.get(1).contains("Recherchiere B"));
+            assertTrue(approvals.get(2), approvals.get(2).startsWith("write_file|") && approvals.get(2).contains("blocked.txt"));
 
-            // Abgelehnter Call ohne Ausführung als fail gemeldet, erlaubter liefert INNER-B
-            assertEquals(2, listener.toolResults.size());
+            // Abgelehnter Task und Schreib-Call werden nicht ausgeführt; erlaubter Task liefert INNER-B.
+            assertEquals(3, listener.toolResults.size());
             assertFalse(listener.toolResults.get(0).success);
             assertTrue(listener.toolResults.get(0).output, listener.toolResults.get(0).output.contains("Vom Nutzer abgelehnt"));
             assertTrue(listener.toolResults.get(1).success);
             assertTrue(listener.toolResults.get(1).output, listener.toolResults.get(1).output.contains("INNER-B"));
             assertFalse(engine.innerTexts.contains("INNER-A"));   // nie ausgeführt
+            assertFalse(listener.toolResults.get(2).success);
+            assertTrue(listener.toolResults.get(2).output, listener.toolResults.get(2).output.contains("Vom Nutzer abgelehnt"));
+            assertFalse(ws.resolve("blocked.txt").exists());
 
             // Gate-Zustand wurde im finally restauriert
             assertNotNull(ToolRegistry.APPROVAL);
