@@ -178,7 +178,7 @@ public class ApiClient {
         // (gratis) erhoeht das Kontingent und wird als Bearer geschickt - der Provider bleibt keyless.
         reg("Gemma 4 Unzensiert (HF Space)", "https://mxderncultxre-gemma4-31b-uncensored-assistant.hf.space", "gemma-4-31b-uncensored", "gradio", false,
                 "HF-Token (optional, mehr GPU-Kontingent)", "https://huggingface.co/settings/tokens",
-                "Zuletzt 2026-12-28 anonym geprueft; ZeroGPU-Kontingent und aktueller Status koennen sich aendern");
+                "Zuletzt 2026-12-28 anonym geprueft: Gemma 4 31B unzensiert; aktueller Status und ZeroGPU-Kontingent unbestaetigt");
 
         // ---------- OpenAI-kompatibel, dauerhaft kostenlos ----------
         reg("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free",

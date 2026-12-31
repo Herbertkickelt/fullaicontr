@@ -27,7 +27,7 @@ public class ApiClientAgentBodyTest {
         JSONObject body = ApiClient.buildOpenAIAgentBody("mein-modell", messages(), tools, 0.7, 4096);
         assertEquals("mein-modell", body.optString("model"));
         assertEquals(3, body.optJSONArray("messages").length());
-        assertEquals(14, body.optJSONArray("tools").length());
+        assertEquals(15, body.optJSONArray("tools").length());
         assertEquals(0.7, body.optDouble("temperature"), 1e-9);
         assertEquals(4096, body.optInt("max_tokens"));
         // OpenAI-Format bleibt unangetastet
@@ -60,7 +60,7 @@ public class ApiClientAgentBodyTest {
         assertEquals("assistant", msgs.getJSONObject(1).optString("role"));
 
         JSONArray t = body.optJSONArray("tools");
-        assertEquals(14, t.length());
+        assertEquals(15, t.length());
         JSONObject first = t.getJSONObject(0);
         assertEquals("list_files", first.optString("name"));
         assertTrue(first.has("description"));
@@ -102,7 +102,7 @@ public class ApiClientAgentBodyTest {
         JSONArray t = body.optJSONArray("tools");
         assertEquals(1, t.length());
         JSONArray decls = t.getJSONObject(0).optJSONArray("functionDeclarations");
-        assertEquals(14, decls.length());
+        assertEquals(15, decls.length());
         assertEquals("list_files", decls.getJSONObject(0).optString("name"));
         assertTrue(decls.getJSONObject(0).has("description"));
         assertEquals("object", decls.getJSONObject(0).getJSONObject("parameters").optString("type"));
