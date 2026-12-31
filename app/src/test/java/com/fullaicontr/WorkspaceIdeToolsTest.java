@@ -169,4 +169,34 @@ public class WorkspaceIdeToolsTest {
         saved = ProjectProfileManager.remove(saved, "Web");
         assertEquals(java.util.Arrays.asList("Android"), ProjectProfileManager.names(saved));
     }
+
+    @Test
+    public void formatterStructuresJsonObjectsArraysAndXml() throws Exception {
+        String json = WorkspaceIdeTools.formatFileContent("config.json", "{\"enabled\":true,\"items\":[1,2]}");
+        assertTrue(json.contains("\n  \"enabled\": true"));
+        assertTrue(json.contains("\n  \"items\": ["));
+        assertTrue(WorkspaceIdeTools.formatFileContent("values.json", "[1,2]").contains("\n  1,"));
+
+        String xml = WorkspaceIdeTools.formatFileContent("layout.xml", "<root><child id=\"x\"/></root>");
+        assertTrue(xml.contains("<root>"));
+        assertTrue(xml.contains("  <child id=\"x\"/>"));
+    }
+
+    @Test
+    public void formatterRejectsInvalidJsonAndXmlExternalEntities() throws Exception {
+        try {
+            WorkspaceIdeTools.formatFileContent("broken.json", "{bad");
+            fail("malformed JSON should fail");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("Ungültiges JSON"));
+        }
+
+        String xxe = "<!DOCTYPE root [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><root>&x;</root>";
+        try {
+            WorkspaceIdeTools.formatFileContent("unsafe.xml", xxe);
+            fail("DOCTYPE must be rejected");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("XML-Formatierung fehlgeschlagen"));
+        }
+    }
 }

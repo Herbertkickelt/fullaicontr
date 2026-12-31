@@ -795,12 +795,13 @@ public class FileExplorerActivity extends AppCompatActivity {
                 new java.util.concurrent.atomic.AtomicReference<>();
         runWorkbenchTask("Formatierungsvorschau", () -> {
             String before = ws.readFile(file);
-            String after = WorkspaceIdeTools.formatWhitespace(before);
+            String after = WorkspaceIdeTools.formatFileContent(file.getName(), before);
             if (before.equals(after)) return "Keine Formatierungsänderung nötig: " + ws.relPath(file);
             original.set(before);
             formatted.set(after);
-            return "Datei: " + ws.relPath(file) + "\nNur Zeilenenden, abschließende Leerzeichen "
-                    + "und fehlenden letzten Zeilenumbruch normalisieren.\n\nVorschau:\n"
+            return "Datei: " + ws.relPath(file)
+                    + "\nJSON/XML werden strukturell formatiert; andere unterstützte Dateien "
+                    + "normalisieren Whitespace.\n\nVorschau:\n"
                     + after.substring(0, Math.min(after.length(), 1800));
         }, preview -> {
             if (formatted.get() == null) {

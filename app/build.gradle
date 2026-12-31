@@ -17,11 +17,34 @@ android {
         versionCode vCode
         versionName vName
     }
+    def signingValues = [
+            System.getenv('FULLAICONTR_KEYSTORE_PATH'),
+            System.getenv('FULLAICONTR_KEYSTORE_PASSWORD'),
+            System.getenv('FULLAICONTR_KEY_ALIAS'),
+            System.getenv('FULLAICONTR_KEY_PASSWORD')
+    ]
+    def hasAnySigningValue = signingValues.any { it != null && !it.trim().isEmpty() }
+    def hasCompleteSigningValues = signingValues.every { it != null && !it.trim().isEmpty() }
+    if (hasAnySigningValue && !hasCompleteSigningValues) {
+        throw new GradleException('Release signing requires all FULLAICONTR_KEYSTORE_PATH, '
+                + 'FULLAICONTR_KEYSTORE_PASSWORD, FULLAICONTR_KEY_ALIAS and FULLAICONTR_KEY_PASSWORD values.')
+    }
+    if (hasCompleteSigningValues) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('FULLAICONTR_KEYSTORE_PATH'))
+                storePassword System.getenv('FULLAICONTR_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('FULLAICONTR_KEY_ALIAS')
+                keyPassword System.getenv('FULLAICONTR_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         debug { minifyEnabled false }
         release {
             minifyEnabled false
-            // Unsignierte Release-APK fuer die CI; signieren lokal mit apksigner/Android Studio
+            // CI stays unsigned unless an authorized signing key is supplied via environment.
+            if (hasCompleteSigningValues) signingConfig signingConfigs.release
         }
     }
     compileOptions {

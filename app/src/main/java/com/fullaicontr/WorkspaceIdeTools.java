@@ -14,6 +14,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
 import org.json.JSONObject;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import java.io.StringReader;
+import java.io.StringWriter;
+import org.xml.sax.InputSource;
 
 /** Bounded, local-only project indexing helpers for the coding workbench. */
 public final class WorkspaceIdeTools {
@@ -247,6 +256,49 @@ public final class WorkspaceIdeTools {
             if (i < end - 1) out.append('\n');
         }
         return out.length() == 0 ? "" : out.append('\n').toString();
+    }
+
+    public static String formatFileContent(String path, String source) throws IOException {
+        String lowerPath = path == null ? "" : path.toLowerCase(Locale.ROOT);
+        if (lowerPath.endsWith(".json")) {
+            try { return new JSONObject(source).toString(2) + "\n"; }
+            catch (JSONException objectError) {
+                try { return new org.json.JSONArray(source).toString(2) + "\n"; }
+                catch (JSONException arrayError) {
+                    throw new IOException("Ungültiges JSON: " + arrayError.getMessage(), arrayError);
+                }
+            }
+        }
+        if (lowerPath.endsWith(".xml")) return formatXml(source);
+        return formatWhitespace(source);
+    }
+
+    private static String formatXml(String source) throws IOException {
+        try {
+            DocumentBuilderFactory builderFactory = DocumentBuilderFactory.newInstance();
+            builderFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            builderFactory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            builderFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            builderFactory.setXIncludeAware(false);
+            builderFactory.setExpandEntityReferences(false);
+            builderFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            builderFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            org.w3c.dom.Document document = builderFactory.newDocumentBuilder()
+                    .parse(new InputSource(new StringReader(source)));
+            TransformerFactory transformerFactory = TransformerFactory.newInstance();
+            transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+            javax.xml.transform.Transformer transformer = transformerFactory.newTransformer();
+            transformer.setOutputProperty(OutputKeys.INDENT, "yes");
+            transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+            transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
+            transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
+            StringWriter writer = new StringWriter();
+            transformer.transform(new DOMSource(document), new StreamResult(writer));
+            return writer.toString() + "\n";
+        } catch (Exception e) {
+            throw new IOException("XML-Formatierung fehlgeschlagen: " + e.getMessage(), e);
+        }
     }
 
     public static String template(String id) {
