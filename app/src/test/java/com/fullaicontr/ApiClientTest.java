@@ -158,13 +158,29 @@ public class ApiClientTest {
         assertEquals("anthropic", ApiClient.getBuiltin("Anthropic").type);
         assertEquals("local", ApiClient.getBuiltin("LocalLLM").type);
         assertEquals("uai", ApiClient.getBuiltin("Uncensored.ai").type);
-        assertFalse(ApiClient.getBuiltin("Pollinations").needsKey);
+        assertTrue(ApiClient.getBuiltin("Pollinations").needsKey);
         assertFalse(ApiClient.getBuiltin("LocalLLM").needsKey);
         assertEquals("email:passwort", ApiClient.getBuiltin("Uncensored.ai").keyHint);
     }
 
+    @Test public void pollinationsUsesCurrentAuthenticatedApi() {
+        ProviderInfo pollinations = ApiClient.getBuiltin("Pollinations");
+        assertNotNull(pollinations);
+        assertTrue(pollinations.needsKey);
+        assertEquals("https://gen.pollinations.ai/v1/chat/completions", pollinations.baseUrl);
+        assertEquals("openai/gpt-5.4-nano", pollinations.model);
+        assertEquals("https://enter.pollinations.ai/keys", pollinations.keyUrl);
+
+        ModelCatalog.ModelEntry entry = ModelCatalog.getAll().stream()
+                .filter(e -> "Pollinations".equals(e.provider)).findFirst().orElse(null);
+        assertNotNull(entry);
+        assertTrue(entry.needsKey);
+        assertFalse(entry.free);
+        assertEquals("Filtered", entry.filterType);
+    }
+
     @Test public void freeProvidersAreMarkedFree() {
-        for (String p : new String[]{"Pollinations", "OpenRouter", "Groq", "GitHub Models", "NVIDIA NIM", "HuggingFace",
+        for (String p : new String[]{"OpenRouter", "Groq", "GitHub Models", "NVIDIA NIM", "HuggingFace",
                 "SambaNova", "Z.ai", "DashScope", "ModelScope", "SiliconFlow", "Chutes", "Glama", "Synthetic",
                 "Inference.net", "Venice AI", "Featherless", "ElectronHub", "NagaAI", "Cerebras", "Mistral", "Cohere", "Scaleway"}) {
             ProviderInfo b = ApiClient.getBuiltin(p);

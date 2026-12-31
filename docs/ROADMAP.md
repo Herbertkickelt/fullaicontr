@@ -82,7 +82,7 @@ Roadmap mit priorisierter Sinnhaftigkeitsprüfung. Legende je Punkt: ✅ = vorha
 ## K5 – Modell-/Provider-Abstraktion
 | # | Punkt | FullAiContr | P |
 |---|---|---|---|
-| 1 | 39 Provider, 142 Modelle, 6 Protokolle | ✅ | – |
+| 1 | 40 Provider, 144 Modelle, 6 Protokolle | ✅ | – |
 | 2 | Native Tool-Calls (openai/anthropic/gemini) + Text-Fallback | ✅ | – |
 | 3 | Multi-Route-Failover + ∞-Modus + IP-Rotation | ✅ (Alleinstellungsmerkmal) | – |
 | 4 | Cooldown-Erkennung aus Limit-Text | ✅ | – |

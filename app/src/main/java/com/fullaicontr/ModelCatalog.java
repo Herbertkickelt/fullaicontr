@@ -4,10 +4,12 @@ import java.util.*;
 /**
  * Modell-Katalog.
  *
- * Alle Basis-URLs und - wo ohne Key moeglich - alle Modell-IDs wurden am 2026-12-28 live
+ * Basis-URLs und Modell-IDs wurden zuletzt am 2026-12-28 live
  * verifiziert (OpenRouter, NVIDIA, SambaNova, Venice, Glama, Chutes, Featherless, DeepInfra,
- * ElectronHub, NagaAI, Inference.net, Synthetic, Pollinations; NoFilter/Uncensored.ai per
- * Endpunkt-Check). Automatisiert in CI: scripts/verify_catalog.py.
+ * ElectronHub, NagaAI, Inference.net, Synthetic; NoFilter/Uncensored.ai per Endpunkt-Check).
+ * Die erneute Live-Pruefung am 2026-12-31 war wegen DNS-Ausfalls nicht moeglich. Pollinations
+ * verlangt laut aktueller API-Dokumentation fuer Modellaufrufe einen Key; nur das Modellverzeichnis
+ * ist anonym lesbar. Automatisiert in CI: scripts/verify_catalog.py.
  *
  * Filter-Kategorien (filterType):
  *   "No Filter"  = Modelle ohne / mit schwacher Zensur (Open-Weight, Spezial-Finetunes)
@@ -43,7 +45,7 @@ public class ModelCatalog {
     private static final String GOOGLE  = "https://generativelanguage.googleapis.com/v1beta";
     private static final String GOOGLE_NATIVE = "https://generativelanguage.googleapis.com/v1beta";
     // --- neu: kostenlos bzw. unzensiert ---
-    private static final String POLL    = "https://text.pollinations.ai/openai";
+    private static final String POLL    = "https://gen.pollinations.ai/v1";
     private static final String GH      = "https://models.github.ai/inference";
     private static final String NV      = "https://integrate.api.nvidia.com/v1";
     private static final String HF      = "https://router.huggingface.co/v1";
@@ -118,14 +120,12 @@ public class ModelCatalog {
         String U = "Uncensored", NF_ = "No Filter", F = "Filtered", C = "Chat", R = "Reasoning", CODE = "Coding";
 
         // ===================== SOFORT NUTZBAR (kein Key) =====================
-        // ANONYM + UNZENSIERT: HF-Space auf ZeroGPU, kein Key, keine Registrierung (2026-12-28 live geprueft).
-        // Kontingent 180 s GPU/Tag pro IP (~6-8 Antworten); optionaler HF-Token in den Provider-Einstellungen = mehr.
+        // ANONYM + UNZENSIERT: HF-Space zuletzt am 2026-12-28 live geprueft; aktueller Status nicht bestaetigt.
+        // Das ZeroGPU-Kontingent und die anonyme Verfuegbarkeit koennen sich aendern.
         // FIX: Erster Eintrag der Liste = Standard-Auswahl im Dropdown (ungefiltert + anonym zuerst).
         list.add(new ModelEntry("Gemma 4 31B Unzensiert (HF Space, ANONYM)", "Gemma 4 Unzensiert (HF Space)",
                 "gemma-4-31b-uncensored", U, NF_,
-                "OHNE Key & OHNE Registrierung! Abliteriertes Gemma 4 31B, ~6-8 Antworten/Tag (GPU-Kontingent pro IP)", false, true, HFG));
-        list.add(new ModelEntry("Nemotron 3.5 Lightning (Pollinations, OHNE KEY)", "Pollinations",
-                "openai-fast", C, NF_, "KEIN API-Key noetig! 1 Antwort / 45 s, 30B-A3B, sofort nutzbar", false, true, POLL));
+                "Letzter Live-Check 2026-12-28: anonym und ohne Key; aktuelle Space-Verfuegbarkeit unbestaetigt", false, true, HFG));
 
         // ===================== UNZENSIERT / FILTERLOS =====================
         // Explicit als unzensiert bezeichnete bzw. fuer Rollenspiel/Story ohne Safety-Finetune bekannte Modelle.
@@ -337,6 +337,8 @@ public class ModelCatalog {
         list.add(new ModelEntry("Sonar Pro (Perplexity)", "Perplexity", "sonar-pro", C, NF_, "Mit Websuche, staerker", true, false, PERPLEXITY));
 
         // ===================== GEFILTERT (kommerziell) =====================
+        list.add(new ModelEntry("GPT-5.4 Nano (Pollinations)", "Pollinations", "openai/gpt-5.4-nano", C, F,
+                "API-Key und Pollinations-Konto erforderlich; Preise/Guthaben providerseitig", true, false, POLL));
         list.add(new ModelEntry("GPT-4o", "OpenAI", "gpt-4o", C, F, "OpenAI", true, false, OPENAI));
         list.add(new ModelEntry("GPT-4o mini", "OpenAI", "gpt-4o-mini", C, F, "OpenAI, guenstig", true, false, OPENAI));
         list.add(new ModelEntry("GPT-4o mini (GitHub Models, gratis)", "GitHub Models", "openai/gpt-4o-mini", C, F, "Gratis mit GitHub-Token", true, true, GH));

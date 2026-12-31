@@ -24,6 +24,7 @@ Java, Single-Module `:app`, Package `com.fullaicontr`, minSdk 26, keine neuen Ab
 | `edit_file` | `path`, `oldText`, `newText`, `replaceAll` (bool, default false) | str-replace; Fehler wenn `oldText` nicht eindeutig/nicht gefunden; diff im Result |
 | `delete_file` | `path` | Löscht Datei; diff = entfernter Inhalt-Kennzeichnung |
 | `search_files` | `query`, `path` (default "."), `regex` (bool) | Textsuche über Dateien (Case-insensitive), Treffer als `path:zeile: ausschnitt`, max 50 |
+| `find_files` | `pattern`, `path` (default "."), `maxResults` (default 100, max 200) | Glob-Dateisuche (z. B. `**/*.java`), workspace-relative Treffer; Symlinks werden übersprungen |
 
 Schemata als JSON (OpenAI-`parameters`-Stil, aus denen Anthropic `input_schema` und Gemini-Parameter abgeleitet werden).
 
@@ -103,9 +104,9 @@ Rolle (Coding-Agent), Workspace-Regeln (nur relative Pfade), Arbeitsweise (erst 
 | Klasse | Deckt ab |
 |---|---|
 | `WorkspaceTest` | resolve-Containment (Traversal blockt), listFiles-Sortierung/Cache, tree-Cap |
-| `FileToolsTest` | alle 6 Tools inkl. edit_file-Eindeutigkeitsfehler, Zeilennummern-Read, search mit Regex |
+| `FileToolsTest` | Datei-Tools inkl. edit_file-Eindeutigkeitsfehler, Zeilennummern-Read, search/Glob |
 | `DiffUtilTest` | identisch → leer, insert/delete/replace, Kontextfenster, Cap |
-| `ToolRegistryTest` | parseToolCalls für openai/anthropic/gemini + Text-Fallback, Schemas wohlgeformt |
+| `ToolRegistryTest` | parseToolCalls für openai/anthropic/gemini + Text-Fallback, 15 eingebaute Schemas wohlgeformt |
 | `AgentLoopTest` | Loop mit Fake-Engine: 2 Tool-Calls → Endtext; maxIter-Abbruch; Tool-Fail → Retry; Subagent-Task-Rolle |
 | `SyntaxHighlighterTest` | Kommentar-/String-Span-Abdeckung, unbekannte Sprache = kein Crash |
 | `SubagentManagerTest` | Rollen-Prompts enthalten Workspace-Baum; Rekursionslimit |

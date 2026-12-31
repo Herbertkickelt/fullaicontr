@@ -9,7 +9,7 @@ def vCode = vParts.length > 1 ? vParts[1].trim().toInteger() : 1
 
 android {
     namespace 'com.fullaicontr'
-    compileSdk 34
+    compileSdk 36
     defaultConfig {
         applicationId "com.fullaicontr"
         minSdk 26

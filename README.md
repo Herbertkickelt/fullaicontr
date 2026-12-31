@@ -1,6 +1,6 @@
 # FullAiContr – AI-Coding-Agent für Android
 
-**Chat-Client + Coding-Agent in einer App: 39 Provider (142 Modelle), nativer Tool-Calling-Loop, Datei-Tools auf Workspace, Subagent-System, Unified-Diff-Anzeige, Datei-Explorer mit Syntax-Highlighting.**
+**Chat-Client + Coding-Agent in einer App: 40 Provider (144 Modelle), nativer Tool-Calling-Loop, Datei-Tools auf Workspace, Subagent-System, Unified-Diff-Anzeige, Datei-Explorer mit Syntax-Highlighting.**
 
 [![Android CI](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml/badge.svg)](https://github.com/Herbertkickelt/fullaicontr/actions/workflows/android-ci.yml)
 
@@ -8,13 +8,13 @@
 
 Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt/AiExInMax) (Chat-App) zu einem **AI-Coding-Agent** – der Architektur-Maßstab sind Claude Code, Cursor, Aider, Cline und OpenHands (siehe [docs/competitor-analysis.md](docs/competitor-analysis.md)). Zwei Modi:
 
-- **Chat-Modus** (wie GhostMax): 39 Provider, 20 mit Gratis-Tier, unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
+- **Chat-Modus** (wie GhostMax): 40 Provider, Gratis-Tier- und unzensierte Modelle, Code-Boxen mit Kopier-Button, Persönlichkeiten, Geheim-Modus, Tor-Support, lokaler llama.cpp.
 - **Agent-Modus** (neu): das Modell bekommt Tools und arbeitet selbstständig im Workspace – Dateien lesen/schreiben/bearbeiten, suchen, Diffs erklären, Aufgaben an Subagenten delegieren.
 
 ## Agent-Modus (Stand der Technik)
 
 - 🔁 **Tool-Calling-Loop**: iteriert bis zur Endlösung (max. 12 Iterationen, konfigurierbar) – nativ für **OpenAI** (`tool_calls`), **Anthropic** (`tool_use`) und **Gemini** (`functionCall`); alle anderen Provider via JSON-in-Codefence-Fallback
-- 🗂️ **Datei-Tools** auf App-Workspace: `list_files`, `read_file` (Zeilennummern, Offset/Limit), `write_file`, `edit_file` (str-replace mit Eindeutigkeitsprüfung), `delete_file`, `search_files` (case-insensitive/Regex) – mit Path-Traversal-Schutz
+- 🗂️ **Datei-Tools** auf App-Workspace: `list_files`, `find_files` (Glob), `read_file` (Zeilennummern, Offset/Limit), `write_file`, `edit_file` (str-replace mit Eindeutigkeitsprüfung), `delete_file`, `search_files` (case-insensitive/Regex) – mit Path-Traversal-Schutz
 - 🤖 **Subagenten (Task-Tool)**: Rollen `planner`/`explorer`/`coder`/`reviewer` mit eigenen Kontexten (max. Rekursionstiefe 2), Ergebnis fließt als Tool-Result zurück
 - 📊 **Agent-Timeline-UI**: jeder Tool-Call als kollabierbare Karte (Status ⏳/✅/❌, Args-Zusammenfassung, Output, **Unified Diff** mit +grün/−rot, `+X −Y`-Statistik im Kopf)
 - 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
@@ -24,7 +24,7 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 🧪 **Provider-Test-Suite**: „Alle Provider & Modelle testen“ speichert vorab einen Manifest aller Provider+Modelle, sendet je Provider eine Mini-Anfrage mit dem hinterlegten Key und zeigt **die echte Fehlerursache** (z. B. Z.ai: „token expired or incorrect“) statt stiller Ausweiche; Ergebnisse werden gespeichert, optional filtert „✅ Nur positiv getestete anzeigen“ das Dropdown. Ausweichen (Fallback) ist einstellbar: AUS = Fehler direkt anzeigen
 - ⏹️ **Stop** bricht Loop **und** laufende HTTP-Requests ab (Generation-Guard + OkHttp-Cancel)
 - 🔒 Sicherheit: API-Keys in `EncryptedSharedPreferences` (+ Sicherung überlebt App-Deinstallation), nur relative Pfade innerhalb des App-Workspaces, Approval-Gate für Schreib-Operationen, **Secret-Redaction** (Keys/Token erscheinen nie in Tool-Outputs, Diffs oder Antworten – nur als `•••[secret]`)
-- 🛠 **Tools**: list/read/write/edit/delete/search, run_command (Blocklist+Approval), **run_tests** (führt die Test-Suite des aktiven Projekts aus – Auto-Erkennung Gradle/npm/pytest – und fasst bestanden/fehlgeschlagen + Fehlschläge zusammen), web_fetch (SSRF-Schutz), task (Subagenten), checkpoints, github_push (aktives Projekt als EIN Commit ins verknüpfte Repo – Git-Data-API, Approval-gated), Custom-Tools ohne App-Update (`.fullaicontr/tools.json`)
+- 🛠 **Tools**: list/find-Glob/read/write/edit/delete/search, run_command (Blocklist+Approval), **run_tests** (Android-Gradle `testDebugUnitTest`, sonst Gradle/npm/pytest-Auto-Erkennung), web_fetch (SSRF-Schutz), task (Subagenten), checkpoints (restore mit Approval), github_push (aktives Projekt als EIN Commit ins verknüpfte Repo – Git-Data-API, Approval-gated), Custom-Tools ohne App-Update (`.fullaicontr/tools.json`)
 - 🐙 **GitHub-Integration**: Login per Personal Access Token (verschlüsselt gespeichert, wird gemerkt), Repo-Liste mit Commit-Log (**Commit antippen → Datei-Diff**: ✚/✎/🗑 + Zeilen-Statistik, Patch farbig als unified diff – K12 #8), Repos als Projekt klonen, Repo-Stand ins verknüpfte Projekt **ziehen (Pull/Update)** und das aktive Projekt auf GitHub **pushen** – Diff gegen den Remote-Tree (lokale git-blob-SHAs), Übertragung via Git-Data-API als **EIN Commit pro Push** (Blobs→Tree→Commit→Ref, auch Initial-Commit für leere Repos), Projekt↔Repo-Verknüpfung pro Projekt, **github_push Agent-Tool** (approval-gated) und **Auto-Push** nach Agent-Läufen (Opt-in) + Offline-Status „Dateien seit letztem Push“ + **Branch-Verwaltung** pro Projekt (⑂ Remote-Branches im Dialog wählen, neue Experiment-Branches anlegen – entstehen beim nächsten Push via Git-Data-API; leer = Repo-Standard) + **.gitignore-Bewusstsein** beim Push: ausgeschlossene Dateien/Ordner (build-Artefakte, Logs, .env …) landen nie im Repo – hierarchische .gitignore-Regeln (tiefe Dateien gewinnen, Negation, Globs), die .gitignore selbst und der Push-Status zeigen „N Pfade ausgeschlossen“
 - 🧠 **Projekt-Memory**: `AGENT.md` + `.fullaicontr/skills/*.md` werden automatisch in den Systemprompt geladen
 - ♾️ **Multi-Route + ∞-Modus + IP-Rotation + Cooldown**: dauerhaft kostenlos laufen (siehe docs/UNLIMITED-ROUTES.md), Qualitäts-Tracking (Daumen) beeinflusst die Route-Reihenfolge
@@ -41,13 +41,13 @@ app/src/main/java/com/fullaicontr/
   SubagentManager.java      Task-Tool: 4 Rollen, eigener Loop, DEPTH-Limit
   AgentConfig.java          maxIter, Temperatur, maxTokens
   Workspace.java            Workspace-Root, resolve() mit Containment, tree()
-  tools/                    ToolCall/ToolResult/FileTools/ToolRegistry (8 Tools)
+  tools/                    ToolCall/ToolResult/FileTools/ToolRegistry (15 eingebaute Schemas)
   DiffUtil.java             LCS-Unified-Diff (Kontext 3, Cap 2000)
   SyntaxHighlighter.java    Spannable-Highlighting (HighlightRules = JVM-testbar)
   ApiClient.java            Provider-Engine: callSingleRaw/engineFor + bestehender Chat
   ChatAdapter/MainActivity  Tool-Karten, Agent-Toggle, Timeline
   FileExplorerActivity      Baum, Viewer/Editor
-  ModelCatalog.java         142 Modelle, 39 Provider
+  ModelCatalog.java         144 Modelle, 40 Provider
 docs/DESIGN.md              Vollständige Architektur-Spezifikation
 docs/competitor-analysis.md Top-5-Vergleich (Claude Code, Cursor, Aider, Cline, OpenHands)
 ```
@@ -63,14 +63,14 @@ sh gradlew assembleDebug --console=plain
 ```
 
 ## Tests
-172 JVM-Unit-Tests (JUnit 4 + echte `org.json:json`), in CI **blockierend** vor dem APK-Bau:
+669 JVM-Unit-Tests (JUnit 4 + echte `org.json:json`), in CI **blockierend** vor dem APK-Bau:
 
 | Testklasse | Deckt ab |
 |---|---|
 | `AgentLoopTest` | Loop mit Fake-Engine: Tool-Call→Ausführen→Endtext, maxIter, Fehler |
 | `SubagentManagerTest` | Rollen-Prompts, Rekursionslimit, Protokoll-Serialisierung |
-| `ToolRegistryTest` | parseToolCalls openai/anthropic/gemini/text-Fallback, 8 Schemas |
-| `FileToolsTest` / `WorkspaceTest` | 6 Datei-Tools, Traversal-Schutz, Sortierung/Caps |
+| `ToolRegistryTest` | parseToolCalls openai/anthropic/gemini/text-Fallback, 15 Schemas |
+| `FileToolsTest` / `WorkspaceTest` | Datei-Tools inkl. Glob, Traversal-Schutz, Sortierung/Caps |
 | `DiffUtilTest` | LCS-Diff: insert/delete/replace, Kontext, Cap |
 | `ApiClientAgentBodyTest` | Agent-Request-Bodies (tools-Einbettung, system-Move, functionDeclarations) |
 | `HighlightRulesTest` | Tokenizer: Keywords, Strings, Kommentare, Zahlen (11 Sprachen) |

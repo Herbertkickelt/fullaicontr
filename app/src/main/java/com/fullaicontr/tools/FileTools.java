@@ -6,6 +6,15 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,6 +34,10 @@ public class FileTools {
     /** Zeilen werden vor dem Regex-Match auf diese Länge gecappt (Backtracking-/SOE-Schutz). */
     static final int MAX_SEARCH_LINE_CHARS = 4096;
     static final long MAX_TEXT_FILE_BYTES = 512 * 1024;
+    static final int DEFAULT_FIND_RESULTS = 100;
+    static final int MAX_FIND_RESULTS = 200;
+    static final int MAX_FIND_SCAN = 20_000;
+    static final int MAX_FIND_OUTPUT_CHARS = 20_000;
 
     // =====================================================================================
     // list_files: path (default "."), recursive (default false) – max 200 Einträge
@@ -222,6 +235,90 @@ public class FileTools {
                 }
             }
             return ToolResult.ok(hits == 0 ? "Keine Treffer für '" + query + "'" : sb.toString());
+        } catch (Exception e) {
+            return ToolResult.fail(errMsg(e));
+        }
+    }
+
+    // =====================================================================================
+    // find_files: Glob-Muster relativ zu path – workspace-relative Treffer, begrenzter Scan
+    // =====================================================================================
+    public static ToolResult findFiles(Workspace ws, JSONObject args) {
+        try {
+            if (args == null || !args.has("pattern")) return ToolResult.fail("Parameter 'pattern' fehlt");
+            String pattern = args.optString("pattern", "").trim();
+            if (pattern.isEmpty()) return ToolResult.fail("Parameter 'pattern' darf nicht leer sein");
+            if (pattern.length() > 512 || pattern.startsWith("/") || pattern.indexOf('\0') >= 0)
+                return ToolResult.fail("Ungültiges Glob-Muster (max. 512 Zeichen, relativer Pfad erwartet)");
+            String path = args.optString("path", ".");
+            File start = ws.resolve(path);
+            if (!start.isDirectory()) return ToolResult.fail("Verzeichnis nicht gefunden: " + path);
+            if (Files.isSymbolicLink(start.toPath()))
+                return ToolResult.fail("Symlink-Verzeichnisse werden bei find_files nicht durchsucht");
+
+            PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+            PathMatcher rootMatcher = pattern.startsWith("**/")
+                    ? FileSystems.getDefault().getPathMatcher("glob:" + pattern.substring(3)) : null;
+            int maxResults = args.optInt("maxResults", DEFAULT_FIND_RESULTS);
+            if (maxResults <= 0) maxResults = DEFAULT_FIND_RESULTS;
+            if (maxResults > MAX_FIND_RESULTS) maxResults = MAX_FIND_RESULTS;
+
+            String startRel = ws.relPath(start);
+            Deque<File> pending = new ArrayDeque<>();
+            List<String> matches = new ArrayList<>();
+            pending.add(start);
+            int scanned = 0;
+            boolean scanCapped = false;
+            boolean resultsCapped = false;
+            while (!pending.isEmpty() && !scanCapped && !resultsCapped) {
+                File dir = pending.removeFirst();
+                if (Files.isSymbolicLink(dir.toPath())) continue;
+                try (DirectoryStream<Path> children = Files.newDirectoryStream(dir.toPath())) {
+                    for (Path childPath : children) {
+                        if (scanned >= MAX_FIND_SCAN) {
+                            scanCapped = true;
+                            break;
+                        }
+                        scanned++;
+                        if (Files.isSymbolicLink(childPath)) continue;
+                        File child = childPath.toFile();
+                        String childRel = ws.relPath(child);
+                        ws.resolve(childRel);
+                        if (child.isDirectory()) {
+                            pending.addLast(child);
+                            continue;
+                        }
+                        if (!child.isFile()) continue;
+                        String matchPath = ".".equals(startRel)
+                                ? childRel : childRel.substring(startRel.length() + 1);
+                        Path relativePath = java.nio.file.Paths.get(matchPath);
+                        boolean matchesPattern = matcher.matches(relativePath)
+                                || (rootMatcher != null && relativePath.getNameCount() == 1
+                                && rootMatcher.matches(relativePath));
+                        if (!matchesPattern) continue;
+                        if (matches.size() >= maxResults) {
+                            resultsCapped = true;
+                            break;
+                        }
+                        matches.add(childRel);
+                    }
+                }
+            }
+            Collections.sort(matches, String.CASE_INSENSITIVE_ORDER);
+            StringBuilder out = new StringBuilder();
+            boolean outputCapped = false;
+            for (String match : matches) {
+                if (out.length() + match.length() + 1 > MAX_FIND_OUTPUT_CHARS) {
+                    outputCapped = true;
+                    break;
+                }
+                out.append(match).append('\n');
+            }
+            if (matches.isEmpty()) out.append("Keine Dateien für Glob '").append(pattern).append("'");
+            if (resultsCapped) out.append("… (Trefferlimit ").append(maxResults).append(" erreicht)\n");
+            if (scanCapped) out.append("… (Suchraum nach ").append(MAX_FIND_SCAN).append(" Einträgen gekappt)\n");
+            if (outputCapped) out.append("… (Ergebnis nach ").append(MAX_FIND_OUTPUT_CHARS).append(" Zeichen gekappt)\n");
+            return ToolResult.ok(out.toString());
         } catch (Exception e) {
             return ToolResult.fail(errMsg(e));
         }

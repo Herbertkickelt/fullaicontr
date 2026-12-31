@@ -29,15 +29,35 @@ public class ToolRegistry {
     public static final String TOOL_TREE = "get_workspace_tree";
 
     /**
-     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file) und task
-     * müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
+     * Approval-Gate (Cline-Stil): Schreib-Tools (write_file/edit_file/delete_file), task und
+     * checkpoint_restore müssen vor der Ausführung bestätigt werden, wenn ein Handler registriert ist.
      * null = Auto-Approve (Standard); die UI setzt den Handler je nach prefs.isAgentAutoApprove().
      */
     public static volatile ApprovalHandler APPROVAL;
 
     /** Tools, die den Workspace verändern bzw. gefährlich sind (task indirekt via Subagent) → Approval-Gate. */
     private static final Set<String> GATED_TOOLS =
-            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK, "run_command", "run_tests", "github_push"));
+            new HashSet<>(Arrays.asList("write_file", "edit_file", "delete_file", TOOL_TASK,
+                    "run_command", "run_tests", "checkpoint_restore", "github_push"));
+
+    /** True when a built-in or custom tool requires an approval decision. */
+    public static boolean requiresApproval(String name) {
+        return name != null && (GATED_TOOLS.contains(name) || customTool(name) != null);
+    }
+
+    /** Requests one approval using the same summary and gating rules as normal dispatch. */
+    public static boolean requestApproval(ToolCall call, ApprovalHandler handler) {
+        if (call == null || handler == null || !requiresApproval(call.name)) return true;
+        JSONObject args = new JSONObject();
+        if (call.argsJson != null && !call.argsJson.trim().isEmpty()) {
+            try {
+                args = new JSONObject(call.argsJson);
+            } catch (Exception ignored) {
+                // Execution will reject malformed arguments after any approval decision.
+            }
+        }
+        return handler.approve(call.name, approvalSummary(call.name, args, call.argsJson));
+    }
 
     /**
      * Custom-Tools aus {@code .fullaicontr/tools.json} (geladen via {@link CustomToolLoader},
@@ -63,7 +83,7 @@ public class ToolRegistry {
     }
 
     // =====================================================================================
-    // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree + web_fetch + run_command
+    // Schemata (OpenAI-Format) – Datei-Tools, task, Workspace, Web, Shell, Tests und Checkpoints
     // =====================================================================================
     public static JSONArray schemasJson() {
         try {
@@ -106,6 +126,13 @@ public class ToolRegistry {
                             .put("path", new JSONObject().put("type", "string").put("description", "Startverzeichnis, default '.'"))
                             .put("regex", new JSONObject().put("type", "boolean").put("description", "query als regulären Ausdruck interpretieren, default false")),
                     new String[]{"query"}));
+            tools.put(fn("find_files",
+                    "Findet Dateien mit einem Glob-Muster relativ zum Startpfad (z. B. '**/*.java'); Treffer sind workspace-relative, Symlinks werden übersprungen. Max. 200 Treffer, 20000 geprüfte Einträge und 20000 Ausgabezeichen.",
+                    props()
+                            .put("pattern", new JSONObject().put("type", "string").put("description", "Relatives Glob-Muster, z. B. '**/*.kt' oder 'src/*Test.java'"))
+                            .put("path", new JSONObject().put("type", "string").put("description", "Startverzeichnis, default '.'"))
+                            .put("maxResults", new JSONObject().put("type", "integer").put("description", "Maximale Trefferzahl, default 100, max 200")),
+                    new String[]{"pattern"}));
             tools.put(fn(TOOL_TASK,
                     "Delegiert eine Teilaufgabe an einen Subagenten mit eigenem Kontext (max. 2 Verschachtelungen). Nutzen für Recherche und Review.",
                     props()
@@ -131,7 +158,7 @@ public class ToolRegistry {
                             .put("cwd", new JSONObject().put("type", "string").put("description", "Arbeitsverzeichnis relativ zum Workspace, default '.'")),
                     new String[]{"command"}));
             tools.put(fn("run_tests",
-                    "Führt die Test-Suite des aktiven Projekts aus (Auto-Erkennung: gradlew → ./gradlew test, package.json → npm test, pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
+                    "Führt die Test-Suite des aktiven Projekts aus (Android-Gradle → testDebugUnitTest, sonst gradlew → test; package.json → npm test; pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
                     props()
                             .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 240000, max 300000")),
                     null));
@@ -304,8 +331,7 @@ public class ToolRegistry {
                 }
             }
             // Approval-Gate: schreibende Tools, task UND alle Custom-Tools nur nach Nutzer-Freigabe
-            boolean gated = GATED_TOOLS.contains(call.name) || customTool(call.name) != null;
-            if (APPROVAL != null && gated
+            if (APPROVAL != null && requiresApproval(call.name)
                     && !APPROVAL.approve(call.name, approvalSummary(call.name, args, call.argsJson))) {
                 return ToolResult.fail("Vom Nutzer abgelehnt: " + call.name);
             }
@@ -317,6 +343,7 @@ public class ToolRegistry {
                 case "edit_file": result = FileTools.editFile(ws, args); break;
                 case "delete_file": result = FileTools.deleteFile(ws, args); break;
                 case "search_files": result = FileTools.searchFiles(ws, args); break;
+                case "find_files": result = FileTools.findFiles(ws, args); break;
                 case TOOL_TASK: {
                     String role = args.optString("role", "");
                     String prompt = args.optString("prompt", "");
@@ -370,6 +397,7 @@ public class ToolRegistry {
                 case TOOL_TASK:
                     return "role=" + args.optString("role", "?") + ": " + trunc(args.optString("prompt", ""), 60);
                 case "checkpoint_restore":
+                    return "id=" + args.optString("id", "?");
                 case "run_command": {
                     Object cmd = args.opt("command");
                     String cmdText = cmd instanceof JSONArray ? ((JSONArray) cmd).join(" ") : String.valueOf(cmd);

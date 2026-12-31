@@ -588,7 +588,7 @@ public class MainActivity extends AppCompatActivity {
     private void refreshModels(String filterType) {
         currentModels = new ArrayList<>(ModelCatalog.getByFilterType(filterType));
         for (CustomProvider cp : prefs.getCustomProviders()) {
-            boolean keyless = "local".equals(cp.type) || cp.baseUrl.contains("text.pollinations.ai");
+            boolean keyless = "local".equals(cp.type) || "gradio".equals(cp.type);
             currentModels.add(new ModelCatalog.ModelEntry(cp.name, cp.name, cp.model, "Custom", filterType, "Eigener Provider", !keyless, keyless, cp.baseUrl));
         }
         // Modell-Filter (An/Aus in den Einstellungen, AND-Logik): z. B. Filterlos+Anonym -> nur der
@@ -639,7 +639,7 @@ public class MainActivity extends AppCompatActivity {
         currentProvider = entry.provider;
         currentCategory = entry.category;
         inputText.setHint("Nachricht an " + entry.name + " ...");
-        // FIX: Key-Hinweis nur, wenn der Provider wirklich einen Key braucht (Pollinations/LocalLLM nie).
+        // Key-Hinweis nur, wenn der Provider wirklich einen Key braucht.
         // Kein Persistieren von URL/Modell mehr hier - der Eintrag wird direkt an ApiClient uebergeben.
         if (ApiClient.needsKey(entry.provider, prefs) && ApiClient.keyFor(entry.provider, prefs).isEmpty()) {
             Toast.makeText(this, "ℹ️ " + ApiClient.noKeyHint(entry.provider), Toast.LENGTH_LONG).show();
@@ -695,7 +695,7 @@ public class MainActivity extends AppCompatActivity {
         routeUnlimitedCheck.setChecked(prefs.isRouteUnlimited());
         c1.addView(routeUnlimitedCheck);
         CheckBox startFreeCheck = new CheckBox(this);
-        startFreeCheck.setText("Immer mit getestetem Gratis-Anbieter starten (Pollinations → HF-Space → Free-Tier; Nutzer-Wahl rückt ans Ende)");
+        startFreeCheck.setText("Immer mit getestetem Gratis-Anbieter starten (HF-Space → Free-Tier; Nutzer-Wahl rückt ans Ende)");
         startFreeCheck.setChecked(prefs.isStartFreeTested());
         c1.addView(startFreeCheck);
         CheckBox autoApproveCheck = new CheckBox(this);
@@ -1295,7 +1295,7 @@ public class MainActivity extends AppCompatActivity {
         lay.setPadding(pad, pad, pad, pad);
         TextView log = new TextView(this);
         log.setTextSize(12);
-        log.setText("Speichere Manifest (" + fProviders.size() + " Provider + Modelle) …\nHinweis: echte Mini-Anfragen (keyless brauchen 45 s Abstand).\n");
+        log.setText("Speichere Manifest (" + fProviders.size() + " Provider + Modelle) …\nHinweis: echte Mini-Anfragen können Provider-Limits auslösen.\n");
         ScrollView sc = new ScrollView(this);
         sc.addView(lay);
         lay.addView(log);
@@ -1372,8 +1372,8 @@ public class MainActivity extends AppCompatActivity {
                                 ModelCatalog.ModelEntry selected = orderedEntries.get(which2);
                                 // FIX #14: Katalog-Eintrag nicht mehr als Custom-Provider duplizieren (das hat
                                 // einen zweiten, kaputten Provider angelegt). Stattdessen direkt anwaehlen.
-                                // Ohne Key wird der Eintrag trotzdem gewaehlt: ApiClient antwortet dann anonym
-                                // ueber den HF-Space/Pollinations (siehe callWithFallback) - kein toter Endpunkt mehr.
+                                // Ohne Key wird der Eintrag trotzdem gewaehlt; falls aktiviert, versucht
+                                // callWithFallback eine verfuegbare keyless-Route.
                                 if (selected.needsKey && ApiClient.keyFor(selected.provider, prefs).isEmpty()) {
                                     Toast.makeText(this, "ℹ️ " + ApiClient.noKeyHint(selected.provider), Toast.LENGTH_LONG).show();
                                 }
@@ -1880,7 +1880,7 @@ public class MainActivity extends AppCompatActivity {
                     .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
             if (prefs.isStartFreeTested()) {
                 // Nutzeranforderung: IMMER mit einem getesteten Gratis-Anbieter starten
-                // (Pollinations → HF-Space → positiv getestete Free-Tier → Free-Tier)
+                // (HF-Space → positiv getestete Free-Tier → Free-Tier)
                 cands = AgentRoutes.testedFreeFirst(ModelCatalog.getAll(),
                         p -> !ApiClient.keyFor(p, prefs).isEmpty(), testedOk);
                 if (prefs.isRouteUnlimited()) {
@@ -1912,7 +1912,7 @@ public class MainActivity extends AppCompatActivity {
             Engine winEngine = null;
             ModelCatalog.ModelEntry winner = null;
             int winTools = 0, winIters = 0;
-            boolean cooldownDone = false;   // Cooldown-Route (z.B. Pollinations 45 s) max. 1x pro Lauf
+            boolean cooldownDone = false;   // Von einem Provider gemeldete Cooldown-Route max. 1x pro Lauf
             boolean refusalSeen = false;    // 🚫 Inhalts-Ablehnung trat auf → Runden-Neustart sortiert ungefilterte zuerst
 
             outer:
@@ -1984,8 +1984,8 @@ public class MainActivity extends AppCompatActivity {
                         final String whyQ = "🚦 " + c.provider + " limitiert" + (hasTok ? " (MIT Token — Free-Token hat trotzdem kleines Kontingent; Pro-Token nötig)" : " (OHNE Token — Token hinterlegen!)")
                                 + " → nächste Route" + (d != null ? " · IP: " + d : "");
                         runIfAlive(() -> { if (!stale(gen)) { statusLine.setText(whyQ); if (!prefs.isCleanView()) addSystemMessage(whyQ); } });
-                        // Cooldown-Route: Server nennt Wartezeit (z.B. Pollinations "wait 41 seconds",
-                        // "every 45 seconds") -> kurz pausieren und GLEICHE Route erneut (∞ ohne Wechsel)
+                        // Cooldown-Route: Server nennt eine Wartezeit -> kurz pausieren und
+                        // dieselbe Route erneut versuchen (∞ ohne Wechsel).
                         int waitS = IpRotator.waitSeconds(r);
                         if (!cooldownDone && waitS > 0 && !AgentLoop.CANCELLED) {
                             cooldownDone = true;

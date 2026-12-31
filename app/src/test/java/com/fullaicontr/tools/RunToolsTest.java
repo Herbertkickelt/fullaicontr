@@ -226,6 +226,19 @@ public class RunToolsTest {
     }
 
     @Test
+    public void detectAndroidGradleUnitTestTask() throws Exception {
+        java.io.File dir = tmp.newFolder();
+        assertTrue(new java.io.File(dir, "gradlew").createNewFile());
+        java.io.File app = new java.io.File(dir, "app");
+        assertTrue(app.mkdir());
+        try (java.io.FileWriter writer = new java.io.FileWriter(new java.io.File(app, "build.gradle"))) {
+            writer.write("apply plugin: 'com.android.application'\n");
+        }
+        assertEquals(java.util.Arrays.asList("./gradlew", "testDebugUnitTest", "--console=plain"),
+                RunTools.detectTestCommand(dir));
+    }
+
+    @Test
     public void detectNpmAndPytestAndNothing() throws Exception {
         java.io.File npm = tmp.newFolder();
         new java.io.File(npm, "package.json").createNewFile();

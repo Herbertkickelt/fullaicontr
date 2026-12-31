@@ -19,7 +19,7 @@ public class ModelFilterTest {
 
     private static List<ModelCatalog.ModelEntry> fixtures() {
         return new ArrayList<>(Arrays.asList(
-                m("Pollinations openai-fast", "Chat", "No Filter", false, true, "https://text.pollinations.ai"),
+                m("GPT-5.4 Nano (Pollinations)", "Chat", "Filtered", true, false, "https://gen.pollinations.ai/v1"),
                 m("Cydonia 24B", "Uncensored", "No Filter", true, false, "https://openrouter.ai/api/v1"),
                 m("Dolphin Venice", "Uncensored", "No Filter", true, false, "https://venice.ai"),
                 m("Gemma 4 31B Unzensiert (HF Space, ANONYM)", "Uncensored", "No Filter", false, true, ANON_HOST),

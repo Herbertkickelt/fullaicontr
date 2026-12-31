@@ -10,7 +10,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import static org.junit.Assert.*;
 
-/** Alle 6 Datei-Tools: Happy-Paths, Fehlerfälle (edit eindeutig/nicht gefunden), Zeilennummern, Suche. */
+/** Datei-Tools: Happy-Paths, Fehlerfälle (edit eindeutig/nicht gefunden), Zeilennummern, Suche/Glob. */
 public class FileToolsTest {
 
     @Rule
@@ -302,6 +302,47 @@ public class FileToolsTest {
         assertTrue(r.success);
         assertTrue(r.output, r.output.contains("lang.txt:2"));
         assertFalse(r.output, r.output.contains("lang.txt:1"));   // gecappte Zeile: kein Match mehr
+    }
+
+    // ---------- find_files ----------
+
+    @Test
+    public void findFilesUsesGlobFromWorkspaceRootAndScopedDirectory() throws Exception {
+        ws.writeFile(ws.resolve("Main.java"), "class Main {}");
+        ws.writeFile(ws.resolve("src/Agent.java"), "class Agent {}");
+        ws.writeFile(ws.resolve("src/test/AgentTest.java"), "class AgentTest {}");
+        ws.writeFile(ws.resolve("src/readme.txt"), "not java");
+
+        ToolResult all = FileTools.findFiles(ws, new JSONObject().put("pattern", "**/*.java"));
+        assertTrue(all.output, all.success);
+        assertTrue(all.output, all.output.contains("Main.java"));
+        assertTrue(all.output, all.output.contains("src/Agent.java"));
+        assertTrue(all.output, all.output.contains("src/test/AgentTest.java"));
+        assertFalse(all.output, all.output.contains("readme.txt"));
+
+        ToolResult scoped = FileTools.findFiles(ws,
+                new JSONObject().put("path", "src").put("pattern", "*.java"));
+        assertTrue(scoped.output, scoped.success);
+        assertTrue(scoped.output, scoped.output.contains("src/Agent.java"));
+        assertFalse(scoped.output, scoped.output.contains("AgentTest.java"));
+    }
+
+    @Test
+    public void findFilesRejectsInvalidInputAndWorkspaceEscape() throws Exception {
+        assertFalse(FileTools.findFiles(ws, new JSONObject()).success);
+        assertFalse(FileTools.findFiles(ws, new JSONObject().put("pattern", "[")).success);
+        assertFalse(FileTools.findFiles(ws, new JSONObject().put("pattern", "**").put("path", "../outside")).success);
+    }
+
+    @Test
+    public void findFilesHonorsResultLimit() throws Exception {
+        ws.writeFile(ws.resolve("A.java"), "class A {}");
+        ws.writeFile(ws.resolve("B.java"), "class B {}");
+        ToolResult result = FileTools.findFiles(ws,
+                new JSONObject().put("pattern", "*.java").put("maxResults", 1));
+        assertTrue(result.output, result.success);
+        assertTrue(result.output, result.output.contains("Trefferlimit 1 erreicht"));
+        assertEquals(2, result.output.trim().split("\n").length);
     }
 
     @Test public void listFilesUnknownDirShowsRootEntriesHint() throws Exception {

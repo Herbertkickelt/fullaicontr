@@ -43,7 +43,7 @@ public class ProviderTesterTest {
     @Test public void resultsRoundTripAndOkMap() throws Exception {
         List<ProviderTester.TestEntry> results = Arrays.asList(
                 new ProviderTester.TestEntry("Z.ai", ProviderTester.ERROR, "Fehler 401: token expired or incorrect", 812, "glm-4.5-flash", 1L),
-                new ProviderTester.TestEntry("Pollinations", ProviderTester.OK, "Antwort: hi", 950, "openai-fast", 2L),
+                new ProviderTester.TestEntry("Pollinations", ProviderTester.OK, "Antwort: hi", 950, "openai/gpt-5.4-nano", 2L),
                 new ProviderTester.TestEntry("HF-Space", ProviderTester.LIMIT, "Kontingent", 1200, "gemma", 3L),
                 new ProviderTester.TestEntry("Groq", ProviderTester.NO_KEY, "Kein API-Key für Groq", 0, "llama", 4L));
         String json = ProviderTester.buildResultsJson(results);

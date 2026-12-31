@@ -252,7 +252,7 @@ public class Prefs {
     public boolean isRefusalBypass() { return sp.getBoolean("refusal_bypass", true); }
     public void setRefusalBypass(boolean v) { sp.edit().putBoolean("refusal_bypass", v).apply(); }
 
-    /** Starte immer mit einem getesteten Gratis-Anbieter (Pollinations zuerst) statt Nutzer-Wahl (default true). */
+    /** Starte mit einem getesteten Gratis-Anbieter statt Nutzer-Wahl (default true). */
     public boolean isStartFreeTested() { return sp.getBoolean("start_free_tested", true); }
     public void setStartFreeTested(boolean v) { sp.edit().putBoolean("start_free_tested", v).apply(); }
 

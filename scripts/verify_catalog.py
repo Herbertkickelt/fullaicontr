@@ -59,8 +59,8 @@ def main():
             errors.append(f'{name}: unbekannte Kategorie {cat!r}')
         if ft not in ('No Filter', 'Filtered'):
             errors.append(f'{name}: unbekannter filterType {ft!r}')
-        if needs == 'false' and prov not in ('Pollinations', 'LocalLLM', *gradio_providers):
-            errors.append(f'{name}: needsKey=false nur fuer Pollinations/LocalLLM/Gradio-Spaces erlaubt ({prov})')
+        if needs == 'false' and prov not in ('LocalLLM', *gradio_providers):
+            errors.append(f'{name}: needsKey=false nur fuer LocalLLM/Gradio-Spaces erlaubt ({prov})')
         if prov in gradio_providers and not url.endswith('.hf.space'):
             errors.append(f'{name}: Gradio-Provider sollte auf .hf.space zeigen ({url})')
         if prov == 'Uncensored.ai' and not url.startswith('https://xpasfhcxsldtjymqemey.supabase.co'):

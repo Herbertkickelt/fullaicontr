@@ -33,7 +33,7 @@ public final class AgentRoutes {
             out.add(current);
             seenProviders.add(current.provider);
         }
-        // keyless zuerst (HF-Space, Pollinations): funktionieren ohne jeden Account
+        // keyless zuerst (z. B. anonymer HF-Space): funktionieren ohne jeden Account
         for (ModelCatalog.ModelEntry e : catalog) {
             if (!e.needsKey && !"Image".equalsIgnoreCase(e.category) && seenProviders.add(e.provider)) out.add(e);
         }
@@ -48,10 +48,9 @@ public final class AgentRoutes {
     /**
      * Start-Route = getesteter Gratis-Anbieter (Nutzeranforderung "starte immer mit einem
      * getesteten gratis Anbieter"). Reihenfolge:
-     *   1. Pollinations (live getestet, schnell, keyless)
-     *   2. andere keyless (HF-Space anonym – live getestet)
-     *   3. Free-Tier mit Key + positiv getestet (Provider-Test-Suite)
-     *   4. Free-Tier mit Key (ungetestet)
+     *   1. andere keyless (HF-Space anonym – zuletzt am 2026-12-28 live getestet, aktuell unbestätigt)
+     *   2. Free-Tier mit Key + positiv getestet (Provider-Test-Suite)
+     *   3. Free-Tier mit Key (ungetestet)
      * Paid/Nutzer-Wahl: bewusst NICHT vorn (Schalter "Immer gratis starten").
      * Ohne Dedupe (Modell-Pool-Rotation bleibt erhalten).
      */
@@ -59,15 +58,13 @@ public final class AgentRoutes {
                                                                 HasKey hasKey,
                                                                 java.util.Set<String> testedOk) {
         List<ModelCatalog.ModelEntry> uncensoredAnon = new ArrayList<>();   // ungefiltert + anonym zuerst (keine Refusals)
-        List<ModelCatalog.ModelEntry> pollinations = new ArrayList<>();
         List<ModelCatalog.ModelEntry> otherKeyless = new ArrayList<>();
         List<ModelCatalog.ModelEntry> freeTested = new ArrayList<>();
         List<ModelCatalog.ModelEntry> freeUntested = new ArrayList<>();
         for (ModelCatalog.ModelEntry e : catalog) {
             if ("Image".equalsIgnoreCase(e.category)) continue;
             if (!e.needsKey) {
-                if ("Pollinations".equals(e.provider)) pollinations.add(e);
-                else if ("Uncensored".equalsIgnoreCase(e.category)) uncensoredAnon.add(e);   // z.B. Gemma-Space (ANONYM)
+                if ("Uncensored".equalsIgnoreCase(e.category)) uncensoredAnon.add(e);   // z.B. Gemma-Space (ANONYM)
                 else otherKeyless.add(e);
             } else if (e.free && hasKey.hasKey(e.provider)) {
                 if (testedOk != null && testedOk.contains(e.provider)) freeTested.add(e);
@@ -76,10 +73,9 @@ public final class AgentRoutes {
         }
         List<ModelCatalog.ModelEntry> out = new ArrayList<>();
         out.addAll(uncensoredAnon);      // Route 1: ungefiltert + anonym (keine Inhalts-Ablehnungen)
-        out.addAll(pollinations);        // Route 2: live getestet (docs/UNLIMITED-ROUTES.md)
-        out.addAll(otherKeyless);        // Route 3: weitere keyless
-        out.addAll(freeTested);          // Route 4: positiv getestete Free-Tier
-        out.addAll(freeUntested);        // Route 5: Free-Tier ungetestet
+        out.addAll(otherKeyless);        // Route 2: weitere keyless
+        out.addAll(freeTested);          // Route 3: positiv getestete Free-Tier
+        out.addAll(freeUntested);        // Route 4: Free-Tier ungetestet
         return out;
     }
 
