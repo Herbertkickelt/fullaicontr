@@ -807,6 +807,10 @@ public class MainActivity extends AppCompatActivity {
         ipProxiesInput.setText(prefs.getRotateProxies());
         ipProxiesInput.setHint("leer = nur direkt/Tor");
         c4.addView(ipProxiesInput);
+        Button proxyCatalogBtn = new Button(this);
+        proxyCatalogBtn.setText("100 oeffentliche Proxies laden (UNTRUSTED)");
+        proxyCatalogBtn.setOnClickListener(v -> refreshProxyCatalog(ipProxiesInput, proxyCatalogBtn));
+        c4.addView(proxyCatalogBtn);
         CheckBox streamingCheck = new CheckBox(this);
         streamingCheck.setText("Streaming: Antwort wächst live mit (nur OpenAI-kompatible Provider)");
         streamingCheck.setChecked(prefs.isStreaming());
@@ -2422,6 +2426,29 @@ public class MainActivity extends AppCompatActivity {
                 runIfAlive(() -> Toast.makeText(this, "Katalog-Refresh: " + ex.getMessage(), Toast.LENGTH_LONG).show());
             }
         }, "catalog-refresh").start();
+    }
+
+    private void refreshProxyCatalog(EditText target, Button button) {
+        button.setEnabled(false);
+        Toast.makeText(this, "Lade 100 oeffentliche, nicht vertrauenswürdige Proxies …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                List<String> entries = ProxyCatalog.fetch();
+                if (entries.isEmpty()) throw new IllegalStateException("Keine gültigen Proxy-Einträge gefunden");
+                String csv = ProxyCatalog.toCsv(entries);
+                runIfAlive(() -> {
+                    target.setText(csv);
+                    prefs.setRotateProxies(csv);
+                    button.setEnabled(true);
+                    Toast.makeText(this, entries.size() + " Proxies geladen – vor Nutzung prüfen", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception ex) {
+                runIfAlive(() -> {
+                    button.setEnabled(true);
+                    Toast.makeText(this, "Proxy-Refresh: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "proxy-catalog-refresh").start();
     }
 
     /** ⋮-Menü einer Bot-Nachricht: Kopieren / Teilen / Bewerten / Löschen. */

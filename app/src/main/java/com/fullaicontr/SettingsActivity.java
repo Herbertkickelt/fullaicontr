@@ -66,6 +66,7 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText catalogUrlInput;
     private CheckBox fallbackCheck, ipRotateCheck;
     private EditText ipProxiesInput;
+    private Button proxyCatalogBtn;
     private CheckBox streamingCheck, sendEnterCheck;
     private CheckBox ghAutoPushCheck;   // 🤖 Auto-Push nach Agent-Lauf (Opt-in)
     private TextView tempLabel, tokLabel, histLabel, sizeLabel, delLabel;
@@ -289,6 +290,10 @@ public class SettingsActivity extends AppCompatActivity {
         ipProxiesInput.setText(prefs.getRotateProxies());
         ipProxiesInput.setHint("leer = nur direkt/Tor");
         proxiesRow.addView(ipProxiesInput);
+        proxyCatalogBtn = new Button(this);
+        proxyCatalogBtn.setText("100 oeffentliche Proxies laden (UNTRUSTED)");
+        proxyCatalogBtn.setOnClickListener(v -> refreshProxyCatalog());
+        proxiesRow.addView(proxyCatalogBtn);
         streamingCheck = new CheckBox(this);
         streamingCheck.setText("Streaming: Antwort wächst live mit (OpenAI-kompatible, Anthropic, Gemini, Gradio)");
         streamingCheck.setChecked(prefs.isStreaming());
@@ -542,6 +547,29 @@ public class SettingsActivity extends AppCompatActivity {
                         Toast.makeText(this, "Katalog-Refresh: " + ex.getMessage(), Toast.LENGTH_LONG).show());
             }
         }, "catalog-refresh").start();
+    }
+
+    private void refreshProxyCatalog() {
+        proxyCatalogBtn.setEnabled(false);
+        Toast.makeText(this, "Lade 100 oeffentliche, nicht vertrauenswürdige Proxies …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                List<String> entries = ProxyCatalog.fetch();
+                if (entries.isEmpty()) throw new IllegalStateException("Keine gültigen Proxy-Einträge gefunden");
+                String csv = ProxyCatalog.toCsv(entries);
+                runOnUiThread(() -> {
+                    ipProxiesInput.setText(csv);
+                    prefs.setRotateProxies(csv);
+                    proxyCatalogBtn.setEnabled(true);
+                    Toast.makeText(this, entries.size() + " Proxies geladen – vor Nutzung prüfen", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> {
+                    proxyCatalogBtn.setEnabled(true);
+                    Toast.makeText(this, "Proxy-Refresh: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "proxy-catalog-refresh").start();
     }
 
     /** 📚 Katalog-Browser (wie MainActivity.showModelCatalog); die Modell-Auswahl selbst passiert

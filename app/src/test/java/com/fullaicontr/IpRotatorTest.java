@@ -10,6 +10,20 @@ import static org.junit.Assert.*;
 /** IP-Rotations-Logik: Pfade, zyklischer Wechsel, Quota-Signal-Erkennung. */
 public class IpRotatorTest {
 
+    // ---------- public proxy catalog ----------
+
+    @Test public void proxyCatalogParseIsLimitedDeduplicatedAndTyped() {
+        String text = "192.0.2.1:8080\n192.0.2.1:8080\n192.0.2.2:3128\n"
+                + "bad\n2001:db8::1:1080\n198.51.100.3:0\n198.51.100.4:65536";
+        List<String> result = ProxyCatalog.parse(text, "http", 2);
+        assertEquals(Arrays.asList("192.0.2.1:8080:http", "192.0.2.2:3128:http"), result);
+    }
+
+    @Test public void proxyCatalogRejectsUnsupportedTypeAndEmptyText() {
+        assertTrue(ProxyCatalog.parse("", "http", 100).isEmpty());
+        assertTrue(ProxyCatalog.parse("192.0.2.1:8080", "ftp", 100).isEmpty());
+    }
+
     // ---------- candidatePaths ----------
 
     @Test public void candidatesAlwaysIncludeDirect() {
