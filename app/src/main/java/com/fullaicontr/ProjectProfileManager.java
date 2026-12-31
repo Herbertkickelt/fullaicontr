@@ -40,8 +40,12 @@ public final class ProjectProfileManager {
         for (int i = 0; i < profiles.length(); i++) {
             JSONObject item = profiles.optJSONObject(i);
             if (item != null && normalized.equals(item.optString("name"))) {
-                profiles.put(i, replacement);
-                return profiles.toString();
+                JSONArray replaced = new JSONArray();
+                for (int j = 0; j < profiles.length(); j++) {
+                    if (j == i) replaced.put(replacement);
+                    else replaced.put(profiles.opt(j));
+                }
+                return replaced.toString();
             }
         }
         profiles.put(replacement);
