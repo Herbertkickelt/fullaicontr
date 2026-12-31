@@ -14,7 +14,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
 import org.json.JSONObject;
-import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerFactory;
@@ -281,13 +280,10 @@ public final class WorkspaceIdeTools {
             builderFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             builderFactory.setXIncludeAware(false);
             builderFactory.setExpandEntityReferences(false);
-            builderFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            builderFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             org.w3c.dom.Document document = builderFactory.newDocumentBuilder()
                     .parse(new InputSource(new StringReader(source)));
             TransformerFactory transformerFactory = TransformerFactory.newInstance();
-            transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+            transformerFactory.setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true);
             javax.xml.transform.Transformer transformer = transformerFactory.newTransformer();
             transformer.setOutputProperty(OutputKeys.INDENT, "yes");
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
