@@ -633,6 +633,8 @@ public class ApiClient {
         int currentLen = lens[lastIdx];
         int systemBudget = firstIsSystem
                 ? Math.min(systemLen, Math.max(0, budgetChars - Math.min(currentLen, budgetChars))) : 0;
+        if (firstIsSystem && systemBudget == 0 && systemLen > 0 && currentLen > 0 && budgetChars > 1)
+            systemBudget = 1;
         int currentBudget = Math.min(currentLen, budgetChars - systemBudget);
         int remaining = budgetChars - systemBudget - currentBudget;
         int from = firstIsSystem ? 1 : 0;

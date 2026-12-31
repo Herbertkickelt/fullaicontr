@@ -435,7 +435,7 @@ public class ToolRegistryTest {
         ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("count_lines", "Zählt Zeilen",
                 "wc -l {path}", Collections.singletonMap("path", "string"), true)));
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals("14 eingebaute + 1 Custom", 15, tools.length());
+        assertEquals("15 eingebaute + 1 Custom", 16, tools.length());
         JSONObject fn = tools.getJSONObject(tools.length() - 1).getJSONObject("function");
         assertEquals("count_lines", fn.optString("name"));
         assertTrue(fn.optString("description"), fn.optString("description").contains("Zählt Zeilen"));

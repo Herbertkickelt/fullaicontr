@@ -53,7 +53,7 @@ public final class GitWorkspaceTools {
         if (diff == null) return "Kein Änderungsvergleich verfügbar.";
         if (diff.isEmpty()) return "Keine Änderungen gegenüber dem gespeicherten Push-Snapshot.";
         StringBuilder out = new StringBuilder("Änderungen gegenüber dem letzten Push: ")
-                .append(diff.summary()).append('\n');
+                .append(diff.summary());
         appendPaths(out, "NEU", diff.added);
         appendPaths(out, "GEÄNDERT", diff.changed);
         appendPaths(out, "GELÖSCHT", diff.deleted);
