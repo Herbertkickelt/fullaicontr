@@ -12,6 +12,7 @@ import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.provider.OpenableColumns;
 import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -22,6 +23,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -233,6 +235,7 @@ public class FileExplorerActivity extends AppCompatActivity {
             startActivity(new Intent(this, TerminalActivity.class));
             return true;
         }
+        if (id == R.id.action_palette) { showCommandPalette(); return true; }
         if (id == R.id.action_refresh) { rebuild(); toast("Aktualisiert"); return true; }
         return super.onOptionsItemSelected(item);
     }
@@ -265,6 +268,82 @@ public class FileExplorerActivity extends AppCompatActivity {
                         default: break;
                     }
                 }).show();
+    }
+
+    private static final class PaletteAction {
+        final String label;
+        final Runnable run;
+        PaletteAction(String label, Runnable run) { this.label = label; this.run = run; }
+    }
+
+    private void showCommandPalette() {
+        List<PaletteAction> actions = new ArrayList<>();
+        actions.add(new PaletteAction("Datei öffnen / Multi-Datei-Editor", () ->
+                startActivity(new Intent(this, MultiFileEditorActivity.class))));
+        actions.add(new PaletteAction("Terminal öffnen", () ->
+                startActivity(new Intent(this, TerminalActivity.class))));
+        actions.add(new PaletteAction("Projektweite Suche", () ->
+                promptText("Projektweit suchen", "Suchtext", this::searchProject)));
+        actions.add(new PaletteAction("Projektweit ersetzen", this::promptReplace));
+        actions.add(new PaletteAction("Symbol suchen", () ->
+                promptText("Symbol suchen", "Klassen- oder Funktionsname", this::searchSymbols)));
+        actions.add(new PaletteAction("Tests ausführen", this::runTests));
+        actions.add(new PaletteAction("Run-Konfiguration", this::showRunConfiguration));
+        actions.add(new PaletteAction("Geheimnisse prüfen", this::scanSecrets));
+        actions.add(new PaletteAction("Merge-Konflikte", this::showMergeConflicts));
+        actions.add(new PaletteAction("Lokale Git-Hunks", this::showLocalHunks));
+        actions.add(new PaletteAction("Projekt auswählen", this::showProjectsDialog));
+        actions.add(new PaletteAction("Roadmap öffnen", () ->
+                startActivity(new Intent(this, RoadmapActivity.class))));
+        EditText query = new EditText(this);
+        query.setSingleLine(true);
+        query.setHint("Befehl suchen");
+        ListView results = new ListView(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, new ArrayList<>());
+        results.setAdapter(adapter);
+        List<Integer> indexes = new ArrayList<>();
+        Runnable filter = () -> {
+            String needle = query.getText().toString().trim().toLowerCase(Locale.ROOT);
+            adapter.clear();
+            indexes.clear();
+            for (int i = 0; i < actions.size(); i++) {
+                if (needle.isEmpty() || actions.get(i).label.toLowerCase(Locale.ROOT).contains(needle)) {
+                    indexes.add(i);
+                    adapter.add(actions.get(i).label);
+                }
+            }
+        };
+        query.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter.run(); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        filter.run();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("⌘ Befehlspalette").create();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, 0, pad, 0);
+        content.addView(query);
+        content.addView(results, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (int) (360 * getResources().getDisplayMetrics().density)));
+        dialog.setView(content);
+        results.setOnItemClickListener((parent, view, position, id) -> {
+            int actionIndex = indexes.get(position);
+            dialog.dismiss();
+            actions.get(actionIndex).run.run();
+        });
+        dialog.show();
+    }
+
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event.isCtrlPressed() && event.isShiftPressed()
+                && (keyCode == KeyEvent.KEYCODE_P || keyCode == KeyEvent.KEYCODE_K)) {
+            showCommandPalette();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private interface TextAction { void run(String value); }

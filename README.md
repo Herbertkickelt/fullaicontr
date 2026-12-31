@@ -20,7 +20,9 @@ Vollständiger Neubau von [AiExInMax/GhostMax](https://github.com/Herbertkickelt
 - 📂 **Datei-Explorer**: Workspace-Baum, Viewer mit **Syntax-Highlighting** (11 Sprachen: java, kotlin, python, js/ts, c/cpp, xml, css, sh, sql, json, md), Editor mit Speichern, Erstellen/Löschen/Umbenennen
 - 🛠 **Coding-Workbench**: Multi-Datei-Editor mit Tabs/geteilter Ansicht und Konfliktabfrage beim Speichern, projektweite Suche und Ersetzung mit Vorschau, heuristische Symbolsuche, lokale Befehle/Tests, gespeicherte Run-Konfigurationen, sichere Markdown-/HTML-Vorschau, Vorlagen, einfache Whitespace-Formatierung, Abhängigkeits-/Lizenzdateiübersicht und redigierter Geheimnis-Scan. Der Befehl-Runner bleibt durch dieselben Shell-/Destruktiv-Befehlssperren begrenzt wie das Agent-Tool.
 - 🖥 **Terminal & Debug-/Git-Arbeitsabläufe**: lokales, begrenztes Terminal, persistente Breakpoints pro Projektdatei sowie Datei-Hunks und Staging-Auswahl gegen den letzten Push-Snapshot. Merge-Konfliktmarker werden gefunden und können lokal oder remote aufgelöst werden.
-- 🗺 **Coding-Roadmap**: projektbezogene Übersicht über die 21 IDE-Vorhaben mit Suche, Statuswechsel und Fortschrittsanzeige.
+- 📝 **Offline-Wiederherstellung**: der Multi-Datei-Editor sichert geänderte Puffer lokal und atomar; beim nächsten Öffnen können Entwürfe wiederhergestellt oder verworfen werden. Abweichungen zur gespeicherten Datei bleiben als Konflikt erkennbar.
+- ⌘ **Befehlspalette & Tastatur**: gefilterte IDE-Aktionen per Ctrl+Shift+P/K; im Editor Ctrl+O, Ctrl+S und Ctrl+Shift+S.
+- 🗺 **Coding-Roadmap**: projektbezogene Übersicht über die 21 IDE-Vorhaben mit Suche, Statuswechsel und Fortschrittsanzeige; nur tatsächlich verfügbare Punkte sind standardmäßig erledigt.
 - 🔄 **Automatischer IP-Wechsel** (optional, Einstellungen): bei aufgebrauchten Anfragen pro IP (ZeroGPU-Kontingent des anonymen HF-Space, 429/Rate-Limit) wechselt die App zyklisch den Pfad direkt ↔ Tor/Orbot (127.0.0.1:9050) ↔ eigene Proxys und versucht es erneut (HF-Space: 1 Retry, Fallback-Ketten: Rotation vor dem nächsten Kandidaten) – nur bei keyless-Providern, da Key-Provider Account-Limits haben
 - ♾️ **Multi-Route-Betrieb (Hintergrund)**: bei Limit/Quota automatisch über weitere Modelle/Provider rotieren (Nutzer-Wahl → keyless → Free-Tier mit hinterlegtem Key), inkl. IP-Wechsel; optional **∞-Modus** (Runden mit 15 s Pause bis Erfolg oder Stop). **Clean-Vordergrund**: nur Frage/Antwort/Code/Dateien – Agent-Events/Tool-Karten nur über die Ansicht-Buttons
 - 📁 **Auto-Dateien (modell-/provider-unabhängig)**: Datei-Marker in Antworten (`=== DATEI: pfad ===`, ```lang pfad, `// file: pfad`) werden automatisch im aktiven Projekt angelegt – auch mit Modellen ohne natives Tool-Calling; **vor erster Datei-Erstellung wird bei fehlendem Projekt nach dem Projektnamen gefragt**
@@ -54,6 +56,7 @@ app/src/main/java/com/fullaicontr/
   WorkspaceIdeTools         Begrenzte lokale Suche, Symbole, Ersetzungen, Vorlagen und Geheimnis-Scan
   TerminalActivity          Sicheres lokales Befehls-Terminal
   RoadmapActivity           Projekt-Roadmap mit Status und Fortschritt
+  EditorRecoveryStore       Atomare, app-private Wiederherstellung ungespeicherter Puffer
   ModelCatalog.java         142 Modelle, 39 Provider
 docs/DESIGN.md              Vollständige Architektur-Spezifikation
 docs/competitor-analysis.md Top-5-Vergleich (Claude Code, Cursor, Aider, Cline, OpenHands)

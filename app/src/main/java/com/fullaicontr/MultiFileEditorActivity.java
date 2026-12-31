@@ -2,9 +2,12 @@ package com.fullaicontr;
 
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -17,6 +20,8 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Multi-file workspace editor with session tabs, optional split pane and conflict-aware saves. */
 public class MultiFileEditorActivity extends AppCompatActivity {
@@ -25,7 +30,12 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private LinearLayout tabs;
     private LinearLayout panes;
     private BreakpointManager breakpoints;
+    private EditorRecoveryStore recoveryStore;
+    private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService recoveryExecutor = Executors.newSingleThreadExecutor();
+    private Runnable pendingRecoverySave;
     private boolean split;
+    private boolean recoveryHandled;
     private int activeIndex;
     private int splitIndex = -1;
 
@@ -44,12 +54,11 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         super.onCreate(state);
         workspace = Workspace.forContext(this);
         breakpoints = new BreakpointManager(this);
+        recoveryStore = new EditorRecoveryStore(getFilesDir());
         try { workspace.setActiveProject(new Prefs(this).getActiveProject()); }
         catch (Exception e) { workspace.clearActiveProject(); }
         buildUi();
-        String first = getIntent().getStringExtra("file");
-        if (first != null && !first.isEmpty()) openFile(first);
-        if (buffers.isEmpty()) showFilePicker();
+        offerRecovery();
     }
 
     private void buildUi() {
@@ -186,6 +195,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 buffer.text = s.toString();
                 updateTabLabel(index);
+                scheduleRecoverySave();
             }
             @Override public void afterTextChanged(Editable s) { }
         });
@@ -259,6 +269,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         try {
             workspace.writeFile(buffer.file, buffer.text);
             buffer.original = buffer.text;
+            scheduleRecoverySave();
             render();
             toast("Gespeichert: " + buffer.path);
         } catch (IOException e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
@@ -294,12 +305,133 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 workspace.writeFile(buffer.file, buffer.text);
                 buffer.original = buffer.text;
             }
+            scheduleRecoverySave();
             render();
             toast(dirty.size() + " Dateien gespeichert");
         } catch (IOException e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
     }
 
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (event.isCtrlPressed()) {
+            if (keyCode == KeyEvent.KEYCODE_S && event.isShiftPressed()) {
+                saveAll();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_S) {
+                saveBuffer(activeIndex);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_O) {
+                showFilePicker();
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private String recoveryProject() {
+        String project = workspace.getActiveProject();
+        return project == null ? "" : project;
+    }
+
+    private void offerRecovery() {
+        final List<EditorRecoveryStore.Draft> drafts;
+        try { drafts = recoveryStore.load(recoveryProject()); }
+        catch (IOException e) {
+            toast("Wiederherstellung konnte nicht gelesen werden: " + e.getMessage());
+            recoveryHandled = true;
+            openInitialFileOrPicker();
+            return;
+        }
+        if (drafts.isEmpty()) {
+            recoveryHandled = true;
+            openInitialFileOrPicker();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Ungespeicherte Entwürfe gefunden")
+                .setMessage(drafts.size() + " Dateiänderungen aus einer früheren Sitzung wiederherstellen?")
+                .setCancelable(false)
+                .setNegativeButton("Verwerfen", (d, w) -> {
+                    recoveryHandled = true;
+                    try { recoveryStore.clear(recoveryProject()); }
+                    catch (IOException e) { toast("Entwürfe konnten nicht gelöscht werden: " + e.getMessage()); }
+                    openInitialFileOrPicker();
+                })
+                .setPositiveButton("Wiederherstellen", (d, w) -> {
+                    recoveryHandled = true;
+                    restoreDrafts(drafts);
+                    openInitialFileOrPicker();
+                }).show();
+    }
+
+    private void restoreDrafts(List<EditorRecoveryStore.Draft> drafts) {
+        int restored = 0;
+        for (EditorRecoveryStore.Draft draft : drafts) {
+            try {
+                File file = workspace.resolve(draft.path);
+                if (!file.isFile() || file.length() > 512 * 1024 || !WorkspaceIdeTools.isTextFile(file))
+                    continue;
+                String normalized = workspace.relPath(file);
+                boolean alreadyOpen = false;
+                for (Buffer buffer : buffers) if (buffer.path.equals(normalized)) { alreadyOpen = true; break; }
+                if (!alreadyOpen && !workspace.readFile(file).equals(draft.content)) {
+                    buffers.add(new Buffer(file, normalized, draft.original));
+                    Buffer buffer = buffers.get(buffers.size() - 1);
+                    buffer.text = draft.content;
+                    activeIndex = buffers.size() - 1;
+                    restored++;
+                }
+            } catch (Exception e) {
+                toast("Entwurf übersprungen (" + draft.path + "): " + e.getMessage());
+            }
+        }
+        render();
+        if (restored > 0) toast(restored + " Entwurf/Entwürfe wiederhergestellt");
+        scheduleRecoverySave();
+    }
+
+    private void openInitialFileOrPicker() {
+        String first = getIntent().getStringExtra("file");
+        if (first != null && !first.isEmpty()) openFile(first);
+        if (buffers.isEmpty()) showFilePicker();
+    }
+
+    private void scheduleRecoverySave() {
+        if (pendingRecoverySave != null) recoveryHandler.removeCallbacks(pendingRecoverySave);
+        pendingRecoverySave = this::enqueueRecoverySave;
+        recoveryHandler.postDelayed(pendingRecoverySave, 600);
+    }
+
+    private void enqueueRecoverySave() {
+        List<EditorRecoveryStore.Draft> drafts = new ArrayList<>();
+        for (Buffer buffer : buffers) {
+            if (buffer.dirty())
+                drafts.add(new EditorRecoveryStore.Draft(buffer.path, buffer.original, buffer.text));
+        }
+        String project = recoveryProject();
+        recoveryExecutor.execute(() -> {
+            try { recoveryStore.save(project, drafts); }
+            catch (IOException e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Autosave fehlgeschlagen: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    @Override protected void onStop() {
+        if (pendingRecoverySave != null) recoveryHandler.removeCallbacks(pendingRecoverySave);
+        if (recoveryHandled) enqueueRecoverySave();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        recoveryHandler.removeCallbacksAndMessages(null);
+        recoveryExecutor.shutdown();
+        super.onDestroy();
+    }
 
     @Override public void onBackPressed() {
         for (Buffer buffer : buffers) {

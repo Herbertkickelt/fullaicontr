@@ -86,4 +86,37 @@ public class WorkspaceIdeToolsTest {
         assertEquals(2, conflicts.get(0).startLine);
         assertEquals(1, conflicts.get(0).conflictCount);
     }
+
+    @Test
+    public void editorRecoveryStoreRoundTripsPerProjectAndClearsEmptyDrafts() throws Exception {
+        EditorRecoveryStore store = new EditorRecoveryStore(tmp.getRoot());
+        List<EditorRecoveryStore.Draft> drafts = new java.util.ArrayList<>();
+        drafts.add(new EditorRecoveryStore.Draft("src/Main.java", "original", "unsaved"));
+        store.save("demo", drafts);
+
+        List<EditorRecoveryStore.Draft> restored = store.load("demo");
+        assertEquals(1, restored.size());
+        assertEquals("src/Main.java", restored.get(0).path);
+        assertEquals("original", restored.get(0).original);
+        assertEquals("unsaved", restored.get(0).content);
+        assertTrue(store.load("other-project").isEmpty());
+
+        store.save("demo", new java.util.ArrayList<>());
+        assertTrue(store.load("demo").isEmpty());
+    }
+
+    @Test
+    public void editorRecoveryStoreRejectsOversizedDraft() throws Exception {
+        EditorRecoveryStore store = new EditorRecoveryStore(tmp.getRoot());
+        char[] chars = new char[512 * 1024 + 1];
+        java.util.Arrays.fill(chars, 'x');
+        List<EditorRecoveryStore.Draft> drafts = new java.util.ArrayList<>();
+        drafts.add(new EditorRecoveryStore.Draft("large.txt", "", new String(chars)));
+        try {
+            store.save("demo", drafts);
+            fail("oversized draft must be rejected");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("Größenlimit"));
+        }
+    }
 }

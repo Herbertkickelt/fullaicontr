@@ -1,8 +1,6 @@
 package com.fullaicontr;
 
-import android.graphics.Color;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -12,8 +10,6 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /** Project roadmap with persisted status changes. */
 public class RoadmapActivity extends AppCompatActivity {
@@ -46,9 +42,12 @@ public class RoadmapActivity extends AppCompatActivity {
             "Tastaturkürzel und Befehlspalette"
     };
 
-    private static final String[] DEFAULT_DONE = {
-            "0", "1", "2", "3", "6", "7", "8", "9", "10", "11", "12",
-            "14", "15", "16", "17", "18", "20"
+    private static final int[] DEFAULT_DONE = {
+            0, 1, 2, 5, 6, 15, 16, 19
+    };
+
+    private static final int[] DEFAULT_PLANNED = {
+            4, 7, 11, 14
     };
 
     @Override protected void onCreate(Bundle state) {
@@ -66,6 +65,7 @@ public class RoadmapActivity extends AppCompatActivity {
         root.addView(toolbar);
 
         summary = new TextView(this);
+        summary.setText("Status je aktivem Projekt gespeichert");
         summary.setTextSize(13);
         summary.setPadding(24, 16, 24, 8);
         root.addView(summary);
@@ -92,15 +92,15 @@ public class RoadmapActivity extends AppCompatActivity {
 
     private String statusKey(int index) {
         String project = prefs.getActiveProject();
-        return "roadmap_" + (project == null || project.isEmpty() ? "workspace" : project)
+        return "roadmap_v2_" + (project == null || project.isEmpty() ? "workspace" : project)
                 + "_" + index;
     }
 
     private String status(int index) {
         String status = prefs.getRawPref(statusKey(index));
         if (!status.isEmpty()) return status;
-        for (String done : DEFAULT_DONE) if (Integer.parseInt(done) == index) return "done";
-        if (index == 4 || index == 13 || index == 19) return "planned";
+        for (int done : DEFAULT_DONE) if (done == index) return "done";
+        for (int planned : DEFAULT_PLANNED) if (planned == index) return "planned";
         return "progress";
     }
 
