@@ -15,7 +15,7 @@ Zweck: Vergleichsmaßstab für den Umbau von GhostMax (Chat-App) → **FullAiCon
 ## Gemeinsame Stand-der-Technik-Merkmale (müssen wir haben)
 
 1. **Tool-Calling-Loop**: Modell bekommt Tool-Schemata, antwortet mit strukturierten Calls, App führt aus, Ergebnis zurück in den Kontext, iterieren bis Endantwort (Claude Code / Cline / OpenHands).
-2. **Datei-Operationen als Tools** mit Workspace-Root und Pfad-Sicherheit: `list_files`, `read_file`, `write_file`, `edit_file` (str-replace), `delete_file`, `search_files` (Claude Code).
+2. **Datei-Operationen als Tools** mit Workspace-Root und Pfad-Sicherheit: `list_files`, `find_files` (Glob), `read_file`, `write_file`, `edit_file` (str-replace), `delete_file`, `search_files` (Claude Code).
 3. **Subagenten/Delegation**: Task-Tool startet Sub-Loop mit eigenem (kleinerem) Kontext und Rollen-Prompt (Planung/Exploration/Coding/Review); Ergebnis fließt als Text zurück (Claude Code).
 4. **Transparenz im UI**: jeder Tool-Call als eigene Karte (Name, Argumente-Zusammenfassung, Status ⏳/✅/❌, Ergebnis einklappbar) – keine „Magie" (Cline).
 5. **Diff-Sichtbarkeit**: jede Datei-Änderung wird als Unified Diff angezeigt (Aider/Cursor/Cline).
@@ -28,7 +28,7 @@ Zweck: Vergleichsmaßstab für den Umbau von GhostMax (Chat-App) → **FullAiCon
 | Merkmal | Umsetzung in FullAiContr |
 |---|---|
 | Tool-Loop | `AgentLoop` über bestehende Provider-Engine (openai/anthropic/gemini nativ; Fallback: JSON-in-Text-Parsing) |
-| Datei-Tools | `tools.FileTools` auf App-Workspace (`getExternalFilesDir`), Pfad-Containment erzwungen |
+| Datei-Tools | `tools.FileTools` auf App-Workspace (`getExternalFilesDir`), Pfad-Containment erzwungen; Glob-Suche capped und ohne Symlink-Abstieg |
 | Subagenten | `SubagentManager` mit Rollen `planner`/`explorer`/`coder`/`reviewer` (max. 2 Rekursionsebenen) |
 | Tool-Karten-UI | Neuer ViewType im `ChatAdapter`, kollabierbar, Status-Icons |
 | Diffs | `DiffUtil` (LCS-unified-diff), Anzeige in der Tool-Karte von `write_file`/`edit_file` |
@@ -36,6 +36,6 @@ Zweck: Vergleichsmaßstab für den Umbau von GhostMax (Chat-App) → **FullAiCon
 | Explorer/Viewer | `FileExplorerActivity` (Baum, Viewer mit Syntax-Highlighting, Editor, neu/löschen) |
 | Stop | Generation-Guard + `cancelActiveCall()` bricht Loop **und** HTTP ab |
 
-## bewusste Nicht-Ziele (v1)
-- Shell/Befehls-Ausführung im Workspace (Android-Sandbox macht das ohne Termux wenig nützlich) → Datei-Tools genügen für v1.
-- MCP/External-Tools, Checkpoints/Rollback, Embedding-Retrieval – später.
+## Bewusste Grenzen
+- Interaktive Browser-/DOM-Automation und MCP-Server sind nicht enthalten; `web_fetch` ist absichtlich auf öffentliche Text-Inhalte begrenzt.
+- Semantische Repo-Maps/Embedding-Retrieval bleiben spätere Erweiterungen; Workspace-Baum, Glob- und Textsuche bilden den aktuellen Kontextzugriff.

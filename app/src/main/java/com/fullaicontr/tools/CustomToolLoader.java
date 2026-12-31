@@ -35,9 +35,9 @@ public class CustomToolLoader {
 
     /** Eingebaute Tool-Namen: Custom-Tools mit gleichem Namen werden übersprungen (kein Shadowing). */
     private static final Set<String> RESERVED = Collections.unmodifiableSet(new java.util.HashSet<>(java.util.Arrays.asList(
-            "list_files", "read_file", "write_file", "edit_file", "delete_file", "search_files",
-            "task", "get_workspace_tree", "web_fetch", "run_command",
-            "checkpoint_save", "checkpoint_restore")));
+            "list_files", "read_file", "write_file", "edit_file", "delete_file", "search_files", "find_files",
+            "task", "get_workspace_tree", "web_fetch", "run_command", "run_tests",
+            "checkpoint_save", "checkpoint_restore", "github_push")));
 
     /** Liest tools.json aus dem Arbeits-Root; fehlt/kaputt/leer → leere Liste (wirft nie). */
     public static List<CustomTool> load(Workspace ws) {

@@ -63,7 +63,7 @@ public class ToolRegistry {
     }
 
     // =====================================================================================
-    // Schemata (OpenAI-Format) – 6 Datei-Tools + task + get_workspace_tree + web_fetch + run_command
+    // Schemata (OpenAI-Format) – Datei-Tools, task, Workspace, Web, Shell, Tests und Checkpoints
     // =====================================================================================
     public static JSONArray schemasJson() {
         try {
@@ -106,6 +106,13 @@ public class ToolRegistry {
                             .put("path", new JSONObject().put("type", "string").put("description", "Startverzeichnis, default '.'"))
                             .put("regex", new JSONObject().put("type", "boolean").put("description", "query als regulären Ausdruck interpretieren, default false")),
                     new String[]{"query"}));
+            tools.put(fn("find_files",
+                    "Findet Dateien mit einem Glob-Muster relativ zum Startpfad (z. B. '**/*.java'); Treffer sind workspace-relative, Symlinks werden übersprungen. Max. 200 Treffer, 20000 geprüfte Einträge und 20000 Ausgabezeichen.",
+                    props()
+                            .put("pattern", new JSONObject().put("type", "string").put("description", "Relatives Glob-Muster, z. B. '**/*.kt' oder 'src/*Test.java'"))
+                            .put("path", new JSONObject().put("type", "string").put("description", "Startverzeichnis, default '.'"))
+                            .put("maxResults", new JSONObject().put("type", "integer").put("description", "Maximale Trefferzahl, default 100, max 200")),
+                    new String[]{"pattern"}));
             tools.put(fn(TOOL_TASK,
                     "Delegiert eine Teilaufgabe an einen Subagenten mit eigenem Kontext (max. 2 Verschachtelungen). Nutzen für Recherche und Review.",
                     props()
@@ -317,6 +324,7 @@ public class ToolRegistry {
                 case "edit_file": result = FileTools.editFile(ws, args); break;
                 case "delete_file": result = FileTools.deleteFile(ws, args); break;
                 case "search_files": result = FileTools.searchFiles(ws, args); break;
+                case "find_files": result = FileTools.findFiles(ws, args); break;
                 case TOOL_TASK: {
                     String role = args.optString("role", "");
                     String prompt = args.optString("prompt", "");

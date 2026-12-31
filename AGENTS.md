@@ -36,7 +36,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 |---|---|---|
 | Agent-Loop | `AgentLoop`, `Engine`, `AgentConfig` | Tool-Calling-Schleife (nativ openai/anthropic/gemini + text-Fallback), Listener-API, CANCELLED-Flag |
 | Subagenten | `SubagentManager` | Task-Tool: Rollen planner/explorer/coder/reviewer, eigener Loop, DEPTH-Limit 2 |
-| Datei-Tools | `tools/FileTools`, `tools/ToolRegistry`, `tools/ToolCall`, `tools/ToolResult` | list/read/write/edit/delete/search auf `Workspace`, 9 Schemas + github_push, parseToolCalls |
+| Datei-Tools | `tools/FileTools`, `tools/ToolRegistry`, `tools/ToolCall`, `tools/ToolResult` | list/find(Glob)/read/write/edit/delete/search auf `Workspace`, 15 eingebaute Schemas, parseToolCalls |
 | Workspace | `Workspace` | App-Workspace-Root, `resolve()` mit Path-Traversal-Schutz, `tree()`, Singleton `forContext` |
 | Diffs | `DiffUtil` | LCS-Unified-Diff (Kontext 3, Cap 2000), `isDiff` |
 | Agent-UI | `ChatAdapter` (TYPE_TOOL-Karten), `MainActivity.runAgent()`, Toolbar-Switch „Agent“, Menü 📂 | Timeline mit Status ⏳/✅/❌, Diff-Blöcken (+grün/−rot), Stop bricht Loop+HTTP ab |
@@ -52,7 +52,7 @@ python3 scripts/verify_catalog.py              # Modell-Katalog gegen Live-APIs 
 | Persönlichkeiten | `PersonalityManager` | 10 vordefiniert + eigene (Name, Prompt, Temperatur, Provider) |
 | Einstellungen | `SettingsActivity` | Provider-Liste mit Key-Status, pro Provider ein Dialog |
 
-Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen, Agent-Loop (Fake-Engine, auch parallele task-Batches), Workspace-Containment, edit_file-Eindeutigkeit, Diff-Format, Agent-Body-Bau, Agent-SSE-Parsing (openai-Fragment-Merge + anthropic/gemini-Reader + Chat-Verkettung), GitHub-Parser/Snapshot-Diff/zipball-Flat-Import/Git-Data-Body-Bau/github_push-Preconditions/Auto-Push-Message, Secret-Redaction (Maskierung/Überlappung/ToolResult), HighlightRules-Tokenizing. **621 JVM-Tests, alle blockierend in CI.**
+Invarianten, die Tests absichern: CodeBlockParser/MarkdownFormatter-Rendering, ModelCatalog↔ApiClient-Konsistenz (jeder Katalog-Provider muss im Register sein), URL-Normalisierung aller Protokolle, CustomProvider-/Persönlichkeits-Serialisierung, Auto-Löschen, Agent-Loop (Fake-Engine, auch parallele task-Batches), Workspace-Containment, edit_file-Eindeutigkeit, Glob-Dateisuche, Diff-Format, Agent-Body-Bau, Agent-SSE-Parsing (openai-Fragment-Merge + anthropic/gemini-Reader + Chat-Verkettung), GitHub-Parser/Snapshot-Diff/zipball-Flat-Import/Git-Data-Body-Bau/github_push-Preconditions/Auto-Push-Message, Secret-Redaction (Maskierung/Überlappung/ToolResult), HighlightRules-Tokenizing. **667 JVM-Tests, alle blockierend in CI.**
 
 ## Sub-Agenten
 

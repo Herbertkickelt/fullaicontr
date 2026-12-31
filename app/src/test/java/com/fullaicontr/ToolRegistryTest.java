@@ -18,7 +18,7 @@ import java.util.Collections;
 import java.util.List;
 import static org.junit.Assert.*;
 
-/** parseToolCalls für alle Protokolle, Schemas wohlgeformt (8 Tools), execute-Dispatch. */
+/** parseToolCalls für alle Protokolle, Schemas wohlgeformt (15 Tools), execute-Dispatch. */
 public class ToolRegistryTest {
 
     @Rule
@@ -226,9 +226,9 @@ public class ToolRegistryTest {
     // ---------- schemasJson ----------
 
     @Test
-    public void schemasContainAllFourteenWellFormedTools() throws Exception {
+    public void schemasContainAllFifteenWellFormedTools() throws Exception {
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals(14, tools.length());
+        assertEquals(15, tools.length());
         java.util.Set<String> names = new java.util.HashSet<>();
         for (int i = 0; i < tools.length(); i++) {
             JSONObject t = tools.getJSONObject(i);
@@ -239,13 +239,14 @@ public class ToolRegistryTest {
             assertEquals("object", fn.getJSONObject("parameters").optString("type"));
             assertTrue(fn.optString("name"), fn.getJSONObject("parameters").has("properties"));
         }
-        assertEquals(14, names.size());
+        assertEquals(15, names.size());
         assertTrue(names.contains("list_files"));
         assertTrue(names.contains("read_file"));
         assertTrue(names.contains("write_file"));
         assertTrue(names.contains("edit_file"));
         assertTrue(names.contains("delete_file"));
         assertTrue(names.contains("search_files"));
+        assertTrue(names.contains("find_files"));
         assertTrue(names.contains(ToolRegistry.TOOL_TASK));
         assertTrue(names.contains(ToolRegistry.TOOL_TREE));
         assertTrue(names.contains("web_fetch"));
@@ -280,6 +281,20 @@ public class ToolRegistryTest {
         }
     }
 
+    @Test
+    public void findFilesSchemaRequiresPattern() throws Exception {
+        JSONArray tools = ToolRegistry.schemasJson();
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject fn = tools.getJSONObject(i).getJSONObject("function");
+            if ("find_files".equals(fn.optString("name"))) {
+                assertEquals("pattern", fn.getJSONObject("parameters").getJSONArray("required").getString(0));
+                assertTrue(fn.getJSONObject("parameters").getJSONObject("properties").has("maxResults"));
+                return;
+            }
+        }
+        fail("find_files schema fehlt");
+    }
+
     // ---------- execute ----------
 
     @Test
@@ -292,6 +307,16 @@ public class ToolRegistryTest {
         ToolResult t = ToolRegistry.execute(new ToolCall("c2", "get_workspace_tree", "{}"), ws, null, null, null, null);
         assertTrue(t.success);
         assertTrue(t.output, t.output.contains("x.txt"));
+    }
+
+    @Test
+    public void executeFindFilesUsesGlobSchemaAndDispatch() throws Exception {
+        ws.writeFile(ws.resolve("src/Main.java"), "class Main {}");
+        ToolRegistry.APPROVAL = (toolName, summary) -> false;
+        ToolResult result = ToolRegistry.execute(new ToolCall("c1", "find_files",
+                new JSONObject().put("pattern", "**/*.java").toString()), ws, null, null, null, null);
+        assertTrue(result.output, result.success);
+        assertTrue(result.output, result.output.contains("src/Main.java"));
     }
 
     @Test
@@ -399,7 +424,7 @@ public class ToolRegistryTest {
         ToolRegistry.setCustomTools(Arrays.asList(new CustomTool("count_lines", "Zählt Zeilen",
                 "wc -l {path}", Collections.singletonMap("path", "string"), true)));
         JSONArray tools = ToolRegistry.schemasJson();
-        assertEquals("14 eingebaute + 1 Custom", 15, tools.length());
+        assertEquals("15 eingebaute + 1 Custom", 16, tools.length());
         JSONObject fn = tools.getJSONObject(tools.length() - 1).getJSONObject("function");
         assertEquals("count_lines", fn.optString("name"));
         assertTrue(fn.optString("description"), fn.optString("description").contains("Zählt Zeilen"));
@@ -514,7 +539,7 @@ public class ToolRegistryTest {
                 "{\"tools\":[{\"name\":\"count_lines\",\"description\":\"Zählt Zeilen\","
                         + "\"command\":\"wc -l {path}\",\"params\":{\"path\":\"string\"},\"gated\":true}]}");
         ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));
-        assertEquals(15, ToolRegistry.schemasJson().length());
+        assertEquals(16, ToolRegistry.schemasJson().length());
         ToolRegistry.APPROVAL = (toolName, summary) -> true;
         ws.writeFile(ws.resolve("zahlen.txt"), "eins\nzwei\n");
         ToolResult r = ToolRegistry.execute(new ToolCall("c1", "count_lines",
