@@ -173,11 +173,13 @@ public final class WorkspaceIdeTools {
     /** Bounded, explicitly heuristic symbol map for agent context; this is not an LSP index. */
     public static String repoMap(Workspace ws, int maxSymbols) throws IOException {
         int limit = Math.max(1, Math.min(maxSymbols, 300));
-        List<Match> symbols = findSymbols(ws, "", limit);
+        List<Match> symbols = findSymbols(ws, "", limit + 1);
         StringBuilder out = new StringBuilder("Heuristischer Symbolindex (kein LSP):\n");
         if (symbols.isEmpty()) return out.append("Keine Symbole erkannt.").toString();
         int emitted = 0;
-        for (Match symbol : symbols) {
+        int visible = Math.min(limit, symbols.size());
+        for (int i = 0; i < visible; i++) {
+            Match symbol = symbols.get(i);
             String line = symbol.path + ":" + symbol.line + "  " + symbol.text + "\n";
             if (out.length() + line.length() > 6000) break;
             out.append(line);
