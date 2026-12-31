@@ -246,7 +246,9 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "▶ Tests ausführen", "⌨ Befehl ausführen", "📦 Abhängigkeiten & Lizenzdateien",
                 "🔐 Geheimnisse prüfen", "🧱 Projektvorlage erstellen", "▶ Run-Konfiguration",
                 "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches",
-                "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile"
+                "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile",
+                "🔎 Lokale Diagnostik", "🔁 Symbol umbenennen", "↗ Call-/Referenzsuche",
+                "🧹 Linter-Übersicht"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -266,6 +268,11 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 12: showLocalHunks(); break;
                         case 13: showMergeConflicts(); break;
                         case 14: showProjectProfiles(); break;
+                        case 15: showDiagnostics(); break;
+                        case 16: promptRenameSymbol(); break;
+                        case 17: promptText("Call-/Referenzsuche", "Symbolname",
+                                this::showCallReferences); break;
+                        case 18: showLintSummary(); break;
                         default: break;
                     }
                 }).show();
@@ -295,6 +302,11 @@ public class FileExplorerActivity extends AppCompatActivity {
         actions.add(new PaletteAction("Lokale Git-Hunks", this::showLocalHunks));
         actions.add(new PaletteAction("Projekt auswählen", this::showProjectsDialog));
         actions.add(new PaletteAction("Projektprofile verwalten", this::showProjectProfiles));
+        actions.add(new PaletteAction("Lokale Diagnostik", this::showDiagnostics));
+        actions.add(new PaletteAction("Symbol umbenennen", this::promptRenameSymbol));
+        actions.add(new PaletteAction("Call-/Referenzsuche", () ->
+                promptText("Call-/Referenzsuche", "Symbolname", this::showCallReferences)));
+        actions.add(new PaletteAction("Linter-Übersicht", this::showLintSummary));
         actions.add(new PaletteAction("Roadmap öffnen", () ->
                 startActivity(new Intent(this, RoadmapActivity.class))));
         EditText query = new EditText(this);
@@ -498,6 +510,95 @@ public class FileExplorerActivity extends AppCompatActivity {
             }
             output.append("\n").append(SecretRedactor.redact(run.result.output, secrets));
             return output.toString();
+        });
+    }
+
+    private void showDiagnostics() {
+        runWorkbenchTask("Lokale Diagnostik", () -> {
+            List<WorkspaceIdeTools.Match> findings = WorkspaceIdeTools.diagnostics(ws, 200);
+            if (findings.isEmpty()) return "Keine lokalen Diagnosen gefunden.";
+            StringBuilder out = new StringBuilder(findings.size() + " Diagnosen:");
+            for (WorkspaceIdeTools.Match finding : findings) out.append("\n").append(finding);
+            return out.toString();
+        });
+    }
+
+    private void promptRenameSymbol() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, 0, pad, 0);
+        EditText symbol = new EditText(this);
+        symbol.setHint("Symbolname");
+        EditText replacement = new EditText(this);
+        replacement.setHint("Neuer Name");
+        form.addView(symbol);
+        form.addView(replacement);
+        new AlertDialog.Builder(this).setTitle("Symbol umbenennen")
+                .setMessage("Heuristische projektweite Umbenennung als Vorschau; keine sprachanalytische Bindung.")
+                .setView(form)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Vorschau", (dialog, which) -> {
+                    String oldName = symbol.getText().toString().trim();
+                    String newName = replacement.getText().toString().trim();
+                    if (oldName.isEmpty() || newName.isEmpty()) {
+                        toast("Alter und neuer Symbolname müssen angegeben werden");
+                        return;
+                    }
+                    if (!newName.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+                        toast("Neuer Name ist kein einfacher Bezeichner");
+                        return;
+                    }
+                    runWorkbenchTask("Umbenennungsvorschau", () -> {
+                        List<WorkspaceIdeTools.Replacement> preview =
+                                WorkspaceIdeTools.previewReplace(ws, oldName, newName);
+                        if (preview.isEmpty()) return "Keine Textreferenzen gefunden.";
+                        int occurrences = 0;
+                        StringBuilder summary = new StringBuilder();
+                        for (WorkspaceIdeTools.Replacement change : preview) {
+                            occurrences += change.occurrences;
+                            summary.append("\n").append(ws.relPath(change.file))
+                                    .append(" (").append(change.occurrences).append(")");
+                        }
+                        return preview.size() + " Dateien, " + occurrences
+                                + " Textreferenzen." + summary;
+                    }, summary -> {
+                        if (!summary.contains("Dateien,")) {
+                            showWorkbenchResult("Umbenennung", summary);
+                            return;
+                        }
+                        runWorkbenchTask("Umbenennung", () -> {
+                            List<WorkspaceIdeTools.Replacement> preview =
+                                    WorkspaceIdeTools.previewReplace(ws, oldName, newName);
+                            int changed = WorkspaceIdeTools.applyReplacements(ws, preview);
+                            return "Umbenannt: " + changed + " Textreferenzen in "
+                                    + preview.size() + " Dateien.";
+                        });
+                    });
+                }).show();
+    }
+
+    private void showCallReferences(String symbol) {
+        if (symbol.isEmpty()) { toast("Symbolname darf nicht leer sein"); return; }
+        runWorkbenchTask("Call-/Referenzsuche", () -> {
+            List<WorkspaceIdeTools.Match> refs =
+                    WorkspaceIdeTools.callReferences(ws, symbol, 200);
+            if (refs.isEmpty()) return "Keine Textreferenzen für \"" + symbol + "\" gefunden.";
+            StringBuilder out = new StringBuilder(refs.size() + " Referenzen:");
+            for (WorkspaceIdeTools.Match ref : refs) out.append("\n").append(ref);
+            return out.toString();
+        });
+    }
+
+    private void showLintSummary() {
+        runWorkbenchTask("Linter-Übersicht", () -> {
+            List<String> result = WorkspaceIdeTools.lintSummary(ws);
+            StringBuilder out = new StringBuilder();
+            for (String line : result) {
+                if (out.length() > 0) out.append('\n');
+                out.append(line);
+            }
+            return out.toString();
         });
     }
 

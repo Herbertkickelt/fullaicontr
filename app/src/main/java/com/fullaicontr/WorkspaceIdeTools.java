@@ -272,6 +272,62 @@ public final class WorkspaceIdeTools {
         return formatWhitespace(source);
     }
 
+    public static List<Match> diagnostics(Workspace ws, int maxFindings) throws IOException {
+        List<Match> findings = new ArrayList<>();
+        for (File file : sourceFiles(ws)) {
+            String path = relativePath(ws, file);
+            String lower = path.toLowerCase(Locale.ROOT);
+            String content = ws.readFile(file);
+            String[] lines = content.split("\\n", -1);
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i];
+                if (line.matches(".*[ \\t]+$"))
+                    findings.add(new Match(path, i + 1, "warning: abschließendes Leerzeichen"));
+                if (line.contains("TODO") || line.contains("FIXME"))
+                    findings.add(new Match(path, i + 1, "info: " + line.trim()));
+                if (lower.endsWith(".json") && i == 0) {
+                    try { new JSONObject(content); }
+                    catch (JSONException e) {
+                        findings.add(new Match(path, 1, "error: ungültiges JSON"));
+                    }
+                }
+                if (findings.size() >= maxFindings) return findings;
+            }
+            if (lower.endsWith(".java") || lower.endsWith(".kt")) {
+                int braces = 0;
+                for (char c : content.toCharArray()) {
+                    if (c == '{') braces++;
+                    else if (c == '}') braces--;
+                }
+                if (braces != 0)
+                    findings.add(new Match(path, Math.max(1, lines.length),
+                            "warning: " + (braces > 0 ? "möglicherweise fehlende Klammer" : "möglicherweise zusätzliche Klammer")));
+            }
+            if (findings.size() >= maxFindings) return findings;
+        }
+        return findings;
+    }
+
+    public static List<Match> callReferences(Workspace ws, String symbol, int maxMatches) throws IOException {
+        if (symbol == null || symbol.trim().isEmpty()) return new ArrayList<>();
+        return search(ws, symbol.trim(), maxMatches);
+    }
+
+    public static List<String> lintSummary(Workspace ws) throws IOException {
+        List<String> result = new ArrayList<>();
+        List<Match> findings = diagnostics(ws, 200);
+        int errors = 0, warnings = 0, infos = 0;
+        for (Match finding : findings) {
+            if (finding.text.startsWith("error:")) errors++;
+            else if (finding.text.startsWith("warning:")) warnings++;
+            else infos++;
+        }
+        result.add("Linter-Übersicht: " + errors + " Fehler, " + warnings
+                + " Warnungen, " + infos + " Hinweise");
+        for (Match finding : findings) result.add(finding.toString());
+        return result;
+    }
+
     private static String formatXml(String source) throws IOException {
         try {
             DocumentBuilderFactory builderFactory = DocumentBuilderFactory.newInstance();

@@ -199,4 +199,34 @@ public class WorkspaceIdeToolsTest {
             assertTrue(expected.getMessage().contains("XML-Formatierung fehlgeschlagen"));
         }
     }
+
+    @Test
+    public void diagnosticsLintAndCallReferencesUseLocalFiles() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("src/Main.java"),
+                "class Main {\\n  void run() { }  \\n  void call() { run(); }\\n// TODO: add test\\n");
+        ws.writeFile(ws.resolve("config.json"), "{bad");
+
+        List<WorkspaceIdeTools.Match> diagnostics = WorkspaceIdeTools.diagnostics(ws, 50);
+        assertFalse(diagnostics.isEmpty());
+        assertTrue(diagnostics.stream().anyMatch(m -> m.text.contains("TODO")));
+        assertTrue(diagnostics.stream().anyMatch(m -> m.text.contains("ungültiges JSON")));
+
+        List<WorkspaceIdeTools.Match> references = WorkspaceIdeTools.callReferences(ws, "run", 20);
+        assertTrue(references.size() >= 2);
+
+        List<String> lint = WorkspaceIdeTools.lintSummary(ws);
+        assertTrue(lint.get(0).contains("Linter-Übersicht"));
+    }
+
+    @Test
+    public void exactRenamePreviewUsesReplaceSafety() throws Exception {
+        Workspace ws = new Workspace(tmp.getRoot());
+        ws.writeFile(ws.resolve("Main.java"), "class Main { void run() {} void call(){ run(); }}");
+        List<WorkspaceIdeTools.Replacement> preview =
+                WorkspaceIdeTools.previewReplace(ws, "run", "execute");
+        assertEquals(1, preview.size());
+        assertTrue(preview.get(0).after.contains("execute"));
+        assertEquals(2, preview.get(0).occurrences);
+    }
 }

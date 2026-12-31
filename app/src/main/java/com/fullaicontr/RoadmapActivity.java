@@ -43,16 +43,12 @@ public class RoadmapActivity extends AppCompatActivity {
     };
 
     private static final int[] DEFAULT_DONE = {
-            0, 1, 2, 5, 6, 10, 11, 15, 16, 17, 18, 19
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+            15, 16, 17, 18, 19, 20
     };
 
-    private static final int[] DEFAULT_PLANNED = {
-            4, 7, 13, 14
-    };
-
-    private static final int[] DEFAULT_IN_PROGRESS = {
-            12
-    };
+    private static final int[] DEFAULT_PLANNED = { };
+    private static final int[] DEFAULT_IN_PROGRESS = { };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -124,7 +120,8 @@ public class RoadmapActivity extends AppCompatActivity {
             else planned++;
         }
         summary.setText(done + " erledigt · " + progress + " in Arbeit · " + planned
-                + " geplant · Fortschritt " + (done * 100 / ITEMS.length) + "%");
+                + " geplant · Fortschritt " + (done * 100 / ITEMS.length)
+                + "% · Android-/Heuristikgrenzen separat ausgewiesen");
 
         for (int i = 0; i < ITEMS.length; i++) {
             if (!filter.isEmpty() && !ITEMS[i].toLowerCase().contains(filter)) continue;
