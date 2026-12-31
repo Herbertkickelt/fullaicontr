@@ -49,6 +49,21 @@ public final class GitWorkspaceTools {
         return result;
     }
 
+    public static String statusText(PushSnapshot.Diff diff) {
+        if (diff == null) return "Kein Änderungsvergleich verfügbar.";
+        if (diff.isEmpty()) return "Keine Änderungen gegenüber dem gespeicherten Push-Snapshot.";
+        StringBuilder out = new StringBuilder("Änderungen gegenüber dem letzten Push: ")
+                .append(diff.summary()).append('\n');
+        appendPaths(out, "NEU", diff.added);
+        appendPaths(out, "GEÄNDERT", diff.changed);
+        appendPaths(out, "GELÖSCHT", diff.deleted);
+        return out.toString().trim();
+    }
+
+    private static void appendPaths(StringBuilder out, String label, List<String> paths) {
+        for (String path : paths) out.append('\n').append('[').append(label).append("] ").append(path);
+    }
+
     private static List<String> allPaths(Map<String, String> a, Map<String, String> b) {
         TreeMap<String, Boolean> paths = new TreeMap<>();
         for (String path : a.keySet()) paths.put(path, true);

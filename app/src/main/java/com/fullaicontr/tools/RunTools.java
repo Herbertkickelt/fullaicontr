@@ -95,6 +95,13 @@ public class RunTools {
                 return testRunFailure("Kein Test-Setup erkannt (erwartet: gradlew, package.json "
                         + "mit scripts.test oder pytest-Marker). Mit run_command manuell ausführen "
                         + "und das Ergebnis berichten.", null);
+            String testFilter = args == null ? "" : args.optString("testFilter", "").trim();
+            if (!testFilter.isEmpty()) {
+                cmd = withTestFilter(cmd, testFilter);
+                if (cmd == null)
+                    return testRunFailure("Gezielte Testfilter werden für npm nicht automatisch "
+                            + "unterstützt. Bitte den Framework-Befehl manuell mit run_command ausführen.", null);
+            }
             long timeoutMs = args == null ? TEST_DEFAULT_TIMEOUT_MS : args.optLong("timeoutMs", TEST_DEFAULT_TIMEOUT_MS);
             if (timeoutMs <= 0) timeoutMs = TEST_DEFAULT_TIMEOUT_MS;
             if (timeoutMs > TEST_MAX_TIMEOUT_MS) timeoutMs = TEST_MAX_TIMEOUT_MS;
@@ -128,6 +135,31 @@ public class RunTools {
         if (new File(dir, "package.json").isFile())
             return Arrays.asList("npm", "test", "--silent");
         if (hasPytestMarker(dir)) return Arrays.asList("python", "-m", "pytest", "-q");
+        return null;
+    }
+
+    /** Adds a framework-native test selector without invoking a shell. Null means unsupported. */
+    public static List<String> withTestFilter(List<String> command, String filter) {
+        if (command == null || command.isEmpty()) return null;
+        if (filter == null || filter.trim().isEmpty()) return new ArrayList<>(command);
+        String value = filter.trim();
+        if (value.length() > 160 || value.matches(".*[\\p{Cntrl}].*"))
+            throw new IllegalArgumentException("Testfilter darf höchstens 160 Zeichen ohne Steuerzeichen enthalten");
+        List<String> selected = new ArrayList<>(command);
+        String executable = selected.get(0);
+        boolean gradle = executable.equals("./gradlew") || executable.equals("gradlew.bat");
+        boolean pytest = selected.size() >= 3 && executable.equals("python")
+                && selected.get(1).equals("-m") && selected.get(2).equals("pytest");
+        if (gradle) {
+            selected.add("--tests");
+            selected.add(value);
+            return selected;
+        }
+        if (pytest) {
+            selected.add("-k");
+            selected.add(value);
+            return selected;
+        }
         return null;
     }
 

@@ -248,6 +248,36 @@ public class RunToolsTest {
     }
 
     @Test
+    public void testFilterUsesNativeGradleAndPytestArguments() {
+        assertEquals(java.util.Arrays.asList("./gradlew", "test", "--console=plain",
+                        "--tests", "com.example.LoginTest.login"),
+                RunTools.withTestFilter(java.util.Arrays.asList("./gradlew", "test", "--console=plain"),
+                        "com.example.LoginTest.login"));
+        assertEquals(java.util.Arrays.asList("python", "-m", "pytest", "-q", "-k", "login works"),
+                RunTools.withTestFilter(java.util.Arrays.asList("python", "-m", "pytest", "-q"),
+                        "login works"));
+        assertNull(RunTools.withTestFilter(java.util.Arrays.asList("npm", "test", "--silent"), "login"));
+    }
+
+    @Test
+    public void testFilterRejectsControlCharactersAndExcessiveLength() {
+        try {
+            RunTools.withTestFilter(java.util.Arrays.asList("./gradlew", "test"), "a\nb");
+            fail("Control characters must be rejected");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            RunTools.withTestFilter(java.util.Arrays.asList("./gradlew", "test"), repeat('a', 161));
+            fail("Oversized filters must be rejected");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    private static String repeat(char c, int count) {
+        char[] chars = new char[count];
+        java.util.Arrays.fill(chars, c);
+        return new String(chars);
+    }
+
+    @Test
     public void gradleSummaryFromRealOutput() {
         String out = "> Task :app:testDebugUnitTest\n\n"
                 + "com.fullaicontr.GitHubApiGitDataTest > branchNamesParsed FAILED\n"

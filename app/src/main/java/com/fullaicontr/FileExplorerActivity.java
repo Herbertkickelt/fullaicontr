@@ -248,7 +248,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches",
                 "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile",
                 "🔎 Lokale Diagnostik", "🔁 Symbol umbenennen", "↗ Call-/Referenzsuche",
-                "🧹 Linter-Übersicht"
+                "🧹 Linter-Übersicht", "📊 Git-Dateistatus", "🎯 Test filtern/einzeln ausführen"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -273,6 +273,8 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 17: promptText("Call-/Referenzsuche", "Symbolname",
                                 this::showCallReferences); break;
                         case 18: showLintSummary(); break;
+                        case 19: showGitFileStatus(); break;
+                        case 20: promptTestFilter(); break;
                         default: break;
                     }
                 }).show();
@@ -296,10 +298,12 @@ public class FileExplorerActivity extends AppCompatActivity {
         actions.add(new PaletteAction("Symbol suchen", () ->
                 promptText("Symbol suchen", "Klassen- oder Funktionsname", this::searchSymbols)));
         actions.add(new PaletteAction("Tests ausführen", this::runTests));
+        actions.add(new PaletteAction("Test filtern/einzeln ausführen", this::promptTestFilter));
         actions.add(new PaletteAction("Run-Konfiguration", this::showRunConfiguration));
         actions.add(new PaletteAction("Geheimnisse prüfen", this::scanSecrets));
         actions.add(new PaletteAction("Merge-Konflikte", this::showMergeConflicts));
         actions.add(new PaletteAction("Lokale Git-Hunks", this::showLocalHunks));
+        actions.add(new PaletteAction("Git-Dateistatus", this::showGitFileStatus));
         actions.add(new PaletteAction("Projekt auswählen", this::showProjectsDialog));
         actions.add(new PaletteAction("Projektprofile verwalten", this::showProjectProfiles));
         actions.add(new PaletteAction("Lokale Diagnostik", this::showDiagnostics));
@@ -487,11 +491,25 @@ public class FileExplorerActivity extends AppCompatActivity {
     }
 
     private void runTests() {
+        runTests("");
+    }
+
+    private void promptTestFilter() {
+        promptText("Test filtern / einzeln ausführen",
+                "Gradle: Klassen-/Testmuster · pytest: -k Ausdruck", this::runTests);
+    }
+
+    private void runTests(String testFilter) {
         runWorkbenchTask("Test-Explorer", () -> {
+            JSONObject args = new JSONObject();
+            if (testFilter != null && !testFilter.trim().isEmpty())
+                args.put("testFilter", testFilter.trim());
             com.fullaicontr.tools.RunTools.TestRunResult run =
-                    com.fullaicontr.tools.RunTools.runTestsDetailed(ws, new JSONObject());
+                    com.fullaicontr.tools.RunTools.runTestsDetailed(ws, args);
             List<String> secrets = SecretRedactor.secrets(prefs);
             StringBuilder output = new StringBuilder();
+            if (testFilter != null && !testFilter.trim().isEmpty())
+                output.append("Filter: ").append(SecretRedactor.redact(testFilter.trim(), secrets)).append('\n');
             if (!run.command.isEmpty())
                 output.append("Runner: ").append(SecretRedactor.redact(String.join(" ", run.command), secrets)).append('\n');
             if (run.summary.total > 0) {
@@ -638,6 +656,19 @@ public class FileExplorerActivity extends AppCompatActivity {
                         toast(selected.size() + " Datei-Hunks vorgemerkt");
                         showWorkbenchResult("Lokale Hunks", summary);
                     }).show();
+        });
+    }
+
+    private void showGitFileStatus() {
+        runWorkbenchTask("Git-Dateistatus", () -> {
+            String project = prefs.getActiveProject();
+            if (project == null || project.trim().isEmpty())
+                return "Wähle zuerst ein Projekt aus; der Status vergleicht es mit seinem letzten Push-Snapshot.";
+            Map<String, String> baseline = PushSnapshot.load(ws, project);
+            if (baseline == null)
+                return "Kein gültiger Push-Snapshot für dieses Projekt. Nach einem GitHub-Push ist der Vergleich verfügbar.";
+            Map<String, String> current = PushSnapshot.scanGit(ws, project);
+            return GitWorkspaceTools.statusText(PushSnapshot.diff(baseline, current));
         });
     }
 

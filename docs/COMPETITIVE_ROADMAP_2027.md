@@ -127,6 +127,20 @@ Beibehaltene Stärken:
 
 ## Empfohlene Umsetzung in Wellen
 
+### Umsetzungsstand
+
+- **K1 Zeilennummern und Go-to-Line:** im Multi-Datei-Editor umgesetzt; Go-to-Line prüft
+  den Zeilenbereich und der Zeilengutter folgt dem vertikalen Editor-Scroll.
+- **K17 Geändert/Neu/Gelöscht:** im Workbench und in der Befehlspalette als Dateiliste
+  verfügbar. Der Vergleich nutzt ausdrücklich den letzten gespeicherten GitHub-Push-Snapshot,
+  nicht den lokalen Git-Index.
+- **K44/K45 Einzeltest und Filter:** gezieltes erneutes Ausführen per Gradle `--tests` und
+  pytest `-k`; npm bleibt ohne generische Filterannahme und benötigt dort einen manuellen Befehl.
+- **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
+  starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
+  Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
+  Themen übertragen.
+
 ### Welle 1 – Sicherheit und Agent-Kern
 G16, G19, G21, G7, G10, G11, G17, G30 sowie K42, K47, K43, K48.
 

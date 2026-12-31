@@ -76,8 +76,12 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(actions, "Split", v -> toggleSplit());
         addAction(actions, "Speichern", v -> saveBuffer(activeIndex));
         addAction(actions, "Alle speichern", v -> saveAll());
-        addAction(actions, "Breakpoint", v -> toggleBreakpoint());
         root.addView(actions);
+        LinearLayout navigationActions = new LinearLayout(this);
+        navigationActions.setOrientation(LinearLayout.HORIZONTAL);
+        addAction(navigationActions, "Gehe zu Zeile", v -> showGoToLine());
+        addAction(navigationActions, "Breakpoint", v -> toggleBreakpoint());
+        root.addView(navigationActions);
 
         ScrollView tabScroll = new ScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(true);
@@ -174,14 +178,36 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             panes.addView(empty);
             return;
         }
-        panes.addView(editorFor(activeIndex), new LinearLayout.LayoutParams(0,
+        panes.addView(editorPane(activeIndex), new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, split ? 1 : 1));
         if (split && splitIndex >= 0 && splitIndex < buffers.size() && splitIndex != activeIndex)
-            panes.addView(editorFor(splitIndex), new LinearLayout.LayoutParams(0,
+            panes.addView(editorPane(splitIndex), new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.MATCH_PARENT, 1));
     }
 
-    private EditText editorFor(int index) {
+    private View editorPane(int index) {
+        Buffer buffer = buffers.get(index);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView gutter = new TextView(this);
+        gutter.setText(EditorLineNumbers.gutterText(buffer.text));
+        gutter.setTextSize(13);
+        gutter.setTypeface(android.graphics.Typeface.MONOSPACE);
+        gutter.setGravity(android.view.Gravity.TOP | android.view.Gravity.END);
+        gutter.setBackgroundColor(0x11000000);
+        EditText editor = editorFor(index, gutter);
+        int gutterSidePadding = Math.round(8 * getResources().getDisplayMetrics().density);
+        gutter.setPadding(gutterSidePadding, editor.getCompoundPaddingTop(), gutterSidePadding,
+                editor.getCompoundPaddingBottom());
+        row.addView(gutter, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        row.addView(editor, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        return row;
+    }
+
+    private EditText editorFor(int index, TextView gutter) {
         Buffer buffer = buffers.get(index);
         EditText editor = new EditText(this);
         editor.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
@@ -194,12 +220,66 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 buffer.text = s.toString();
+                gutter.setText(EditorLineNumbers.gutterText(buffer.text));
                 updateTabLabel(index);
                 scheduleRecoverySave();
             }
             @Override public void afterTextChanged(Editable s) { }
         });
+        editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                gutter.scrollTo(0, scrollY));
         return editor;
+    }
+
+    private EditText findEditor(View view, int index) {
+        if (view instanceof EditText && view.getTag() instanceof Integer
+                && ((Integer) view.getTag()) == index) return (EditText) view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                EditText found = findEditor(group.getChildAt(i), index);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void showGoToLine() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        EditText input = new EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setSingleLine(true);
+        input.setHint("Zeile 1–" + EditorLineNumbers.lineCount(editor.getText().toString()));
+        new AlertDialog.Builder(this).setTitle("Gehe zu Zeile")
+                .setView(input)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Gehe", (dialog, which) -> {
+                    String value = input.getText().toString().trim();
+                    int line;
+                    try {
+                        line = Integer.parseInt(value);
+                    } catch (NumberFormatException e) {
+                        toast("Bitte eine gültige Zeilennummer eingeben");
+                        return;
+                    }
+                    int offset = EditorLineNumbers.offsetForLine(editor.getText().toString(), line);
+                    if (offset < 0) {
+                        toast("Zeile muss zwischen 1 und "
+                                + EditorLineNumbers.lineCount(editor.getText().toString()) + " liegen");
+                        return;
+                    }
+                    editor.requestFocus();
+                    editor.setSelection(offset);
+                }).show();
+        input.requestFocus();
     }
 
     private void updateTabLabel(int index) {
@@ -228,14 +308,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
 
     private void toggleBreakpoint() {
         if (activeIndex < 0 || activeIndex >= buffers.size()) return;
-        EditText activeEditor = null;
-        for (int i = 0; i < panes.getChildCount(); i++) {
-            View child = panes.getChildAt(i);
-            if (child instanceof EditText && ((Integer) child.getTag()) == activeIndex) {
-                activeEditor = (EditText) child;
-                break;
-            }
-        }
+        EditText activeEditor = findEditor(panes, activeIndex);
         if (activeEditor == null) { toast("Kein aktiver Editor"); return; }
         String text = activeEditor.getText().toString();
         int offset = Math.max(0, activeEditor.getSelectionStart());

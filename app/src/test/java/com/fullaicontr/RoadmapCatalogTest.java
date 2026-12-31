@@ -1,0 +1,18 @@
+package com.fullaicontr;
+
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class RoadmapCatalogTest {
+    @Test public void stableIdsAreUniqueAndCoverAllEightyRoadmapItems() {
+        assertEquals(80, RoadmapCatalog.size());
+        assertTrue(RoadmapCatalog.hasUniqueIds());
+    }
+
+    @Test public void defaultsDistinguishImplementedPartialAndPlannedWork() {
+        assertEquals("done", RoadmapCatalog.defaultStatus("k01-line-numbers-goto"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
+        assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
+    }
+}

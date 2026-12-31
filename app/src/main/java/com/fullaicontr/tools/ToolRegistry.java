@@ -131,9 +131,10 @@ public class ToolRegistry {
                             .put("cwd", new JSONObject().put("type", "string").put("description", "Arbeitsverzeichnis relativ zum Workspace, default '.'")),
                     new String[]{"command"}));
             tools.put(fn("run_tests",
-                    "Führt die Test-Suite des aktiven Projekts aus (Auto-Erkennung: gradlew → ./gradlew test, package.json → npm test, pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
+                    "Führt die Test-Suite des aktiven Projekts aus (Auto-Erkennung: gradlew → ./gradlew test, package.json → npm test, pytest-Marker → python -m pytest -q) und fasst das Ergebnis zusammen (bestanden/fehlgeschlagen + failing Tests). Optional testFilter für gezielte Gradle-Tests (--tests) oder pytest-Tests (-k); npm-Filter werden nicht automatisch unterstützt. Timeout default 240s, Ausgabe max 30000 Zeichen. Zur Selbstverifikation nach Änderungen – vor Loop-Ende aufrufen. Benötigt Freigabe.",
                     props()
-                            .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 240000, max 300000")),
+                            .put("timeoutMs", new JSONObject().put("type", "integer").put("description", "Timeout in ms, default 240000, max 300000"))
+                            .put("testFilter", new JSONObject().put("type", "string").put("description", "Optional: Klassen-/Testmuster für Gradle oder Ausdruck für pytest -k (max 160 Zeichen)")),
                     null));
             tools.put(fn("checkpoint_save",
                     "Speichert einen Schnappschuss des gesamten aktiven Projekts (Rollback-Punkt). Args: id (kurzer Name, z.B. vor-refactor).",

@@ -101,14 +101,6 @@ public class RoadmapActivity extends AppCompatActivity {
             "[KLEIN] Workspacespeicher-Übersicht",
     };
 
-    private static final int[] DEFAULT_DONE = {
-            4, 10, 11, 16, 18, 20, 21, 22, 26, 28, 29,
-            35, 39, 40, 42, 43, 61, 64, 71, 72, 77
-    };
-
-    private static final int[] DEFAULT_PLANNED = { };
-    private static final int[] DEFAULT_IN_PROGRESS = { };
-
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = new Prefs(this);
@@ -151,17 +143,15 @@ public class RoadmapActivity extends AppCompatActivity {
 
     private String statusKey(int index) {
         String project = prefs.getActiveProject();
-        return "roadmap_v2_" + (project == null || project.isEmpty() ? "workspace" : project)
-                + "_" + index;
+        return "roadmap_v3_" + (project == null || project.isEmpty() ? "workspace" : project)
+                + "_" + RoadmapCatalog.idAt(index);
     }
 
     private String status(int index) {
         String status = prefs.getRawPref(statusKey(index));
-        if (!status.isEmpty()) return status;
-        for (int done : DEFAULT_DONE) if (done == index) return "done";
-        for (int planned : DEFAULT_PLANNED) if (planned == index) return "planned";
-        for (int inProgress : DEFAULT_IN_PROGRESS) if (inProgress == index) return "progress";
-        return "progress";
+        if ("done".equals(status) || "progress".equals(status) || "planned".equals(status))
+            return status;
+        return RoadmapCatalog.defaultStatus(RoadmapCatalog.idAt(index));
     }
 
     private void setStatus(int index, String status) {
