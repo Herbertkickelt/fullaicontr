@@ -101,6 +101,35 @@
         android:orientation="vertical"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
+        <LinearLayout
+            android:id="@+id/requestProgressRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone"
+            android:accessibilityLiveRegion="polite">
+
+            <ProgressBar
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:indeterminate="true"
+                android:contentDescription="Anfrage läuft"/>
+
+            <TextView
+                android:id="@+id/requestProgressText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="Antwort wird erstellt …"
+                android:textColor="@color/bubble_system_text"
+                android:textSize="13sp"/>
+        </LinearLayout>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/chatRecycler"
             android:layout_width="match_parent"
@@ -112,13 +141,19 @@
             android:paddingBottom="8dp"/>
 
     <!-- Vorschlags-Chips im leeren Chat (Gemini-Stil) -->
-    <LinearLayout
-            android:id="@+id/suggestionRow"
+    <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:padding="8dp"
-            android:visibility="gone"/>
+            android:fillViewport="true"
+            android:scrollbars="none">
+        <LinearLayout
+                android:id="@+id/suggestionRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:padding="8dp"
+                android:visibility="gone"/>
+    </HorizontalScrollView>
 
     <!-- Kompakter Status: Projekt · Modell · Route (übersichtlich statt Emoji-Overload) -->
     <TextView
@@ -131,11 +166,14 @@
             android:textColor="#8A93A0"
             android:singleLine="true"
             android:ellipsize="end"
+            android:accessibilityLiveRegion="polite"
             android:text=""/>
     <TextView
             android:id="@+id/diffBadge"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
+            android:minWidth="48dp"
+            android:gravity="center_vertical"
             android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingBottom="4dp"
             android:textSize="12sp"
             android:textColor="#7BD88F"
@@ -243,6 +281,33 @@
                     android:textSize="15sp"
                     android:inputType="textMultiLine|textCapSentences"/>
 
+                <TextView
+                    android:id="@+id/attachmentChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:background="@drawable/chip_bg"
+                    android:text="🖼 Bild angehängt · Entfernen"
+                    android:textColor="@color/bubble_bot_text"
+                    android:textSize="12sp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Angehängtes Bild entfernen"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/composerCounter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:paddingEnd="6dp"
+                    android:text="0 Zeichen"
+                    android:textColor="@color/bubble_system_text"
+                    android:textSize="11sp"
+                    android:accessibilityLiveRegion="polite"/>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -253,8 +318,8 @@
                          Chat-Nachricht mitgesendet. Alpha 0.6 = inaktiv, 1.0 = Bild hängt an. -->
                     <ImageButton
                         android:id="@+id/attachButton"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:alpha="0.6"
                         android:src="@android:drawable/ic_menu_gallery"
                         android:background="?attr/selectableItemBackgroundBorderless"
@@ -304,16 +369,16 @@
 
                     <ImageButton
                         android:id="@+id/copyButton"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:src="@android:drawable/ic_menu_save"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Kopieren"/>
 
                     <ImageButton
                         android:id="@+id/stopButton"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:enabled="false"
                         android:alpha="0.4"
                         android:src="@android:drawable/ic_media_pause"
@@ -322,8 +387,8 @@
 
                     <ImageButton
                         android:id="@+id/sendButton"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:src="@android:drawable/ic_menu_send"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         app:tint="@color/colorPrimary"

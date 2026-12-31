@@ -65,14 +65,46 @@ public class MainActivity extends AppCompatActivity {
     private android.widget.TextView diffBadge;   // 🔍 Badge: Änderungen vs. letzter Checkpoint
     private android.widget.TextView chipModel;  // Composer-Modell-Chip
     private android.widget.LinearLayout suggestionRow;   // Vorschläge im leeren Chat
+    private android.widget.TextView composerCounter;
+    private android.widget.TextView attachmentChip;
+    private View requestProgressRow;
+    private TextView requestProgressText;
     private ChatSessions sessions;              // Multi-Konversationen
     private QualityTracker qualityTracker;      // Daumen-Bewertungen
     private final TaskDashboard dash = new TaskDashboard();   // A6: Schritte während des Laufs pro Provider
+    private android.net.ConnectivityManager connectivityManager;
+    private boolean networkAvailable;
+    private final android.net.ConnectivityManager.NetworkCallback networkCallback =
+            new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network network) {
+                    networkAvailable = hasUsableNetwork();
+                    runIfAlive(MainActivity.this::updateStatusLine);
+                }
+                @Override public void onCapabilitiesChanged(android.net.Network network,
+                        android.net.NetworkCapabilities capabilities) {
+                    networkAvailable = capabilities.hasCapability(
+                            android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+                    runIfAlive(MainActivity.this::updateStatusLine);
+                }
+                @Override public void onLost(android.net.Network network) {
+                    networkAvailable = hasUsableNetwork();
+                    runIfAlive(MainActivity.this::updateStatusLine);
+                }
+            };
 
     /** UI-Callback nur an lebender Activity ausführen (verhindert BadTokenException bei Dialogen). */
     private void runIfAlive(Runnable r) {
         if (isDestroyed() || isFinishing()) return;
         runOnUiThread(r);
+    }
+
+    private boolean hasUsableNetwork() {
+        if (connectivityManager == null) return false;
+        android.net.Network active = connectivityManager.getActiveNetwork();
+        android.net.NetworkCapabilities capabilities = active == null ? null
+                : connectivityManager.getNetworkCapabilities(active);
+        return capabilities != null && capabilities.hasCapability(
+                android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     // Key-Sicherung (SAF): Export-Zieldatei wählen / Import-Quelle wählen; Auto-Sync in onPause
@@ -113,6 +145,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         com.google.android.material.color.DynamicColors.applyIfAvailable(this); // M3: Android 12+ Wallpaper-Farben
         prefs = new Prefs(this);
+        connectivityManager = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        networkAvailable = hasUsableNetwork();
         CrashLog.install(this);
         // FIX: Secret-Modus nach Neustart wiederherstellen (Menütitel + Historie bleibt leer)
         secretMode = prefs.isSecureMode();
@@ -177,14 +211,7 @@ public class MainActivity extends AppCompatActivity {
             inputText.getText().insert(pos, "@");
         });
         android.widget.ImageButton scrollFab = findViewById(R.id.scrollFab);
-        if (scrollFab != null) {
-            scrollFab.setOnClickListener(v -> scrollToBottom());
-            if (chatRecycler != null) chatRecycler.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-                @Override public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView rv, int dx, int dy) {
-                    scrollFab.setVisibility(dy < 0 ? View.VISIBLE : View.GONE);
-                }
-            });
-        }
+        if (scrollFab != null) scrollFab.setOnClickListener(v -> scrollToBottom());
         suggestionRow = findViewById(R.id.suggestionRow);
         if (suggestionRow != null) {
             String[][] tips = {
@@ -196,8 +223,10 @@ public class MainActivity extends AppCompatActivity {
                 chip.setText(tips[ti][0]);
                 chip.setTextSize(13);
                 chip.setPadding(dp(12), dp(8), dp(12), dp(8));
+                chip.setMinHeight(dp(48));
                 chip.setBackgroundResource(R.drawable.chip_bg);
                 chip.setClickable(true);
+                chip.setFocusable(true);
                 int tIdx = ti;
                 chip.setOnClickListener(v -> {
                     inputText.setText(tips[tIdx][0]);
@@ -205,7 +234,8 @@ public class MainActivity extends AppCompatActivity {
                 });
                 suggestionRow.addView(chip);
                 android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
                 lp.setMargins(dp(4), 0, dp(4), 0);
                 chip.setLayoutParams(lp);
             }
@@ -213,8 +243,15 @@ public class MainActivity extends AppCompatActivity {
         filterSpinner = findViewById(R.id.filterSpinner);
         modelSpinner = findViewById(R.id.modelSpinner);
         personalitySpinner = findViewById(R.id.personalitySpinner);
+        filterSpinner.setContentDescription("Modellliste nach Filterkategorie auswählen");
+        modelSpinner.setContentDescription("Modell und Anbieter auswählen");
+        personalitySpinner.setContentDescription("Assistenten-Persönlichkeit auswählen");
         chatRecycler = findViewById(R.id.chatRecycler);
         inputText = findViewById(R.id.inputText);
+        composerCounter = findViewById(R.id.composerCounter);
+        attachmentChip = findViewById(R.id.attachmentChip);
+        requestProgressRow = findViewById(R.id.requestProgressRow);
+        requestProgressText = findViewById(R.id.requestProgressText);
         sendButton = findViewById(R.id.sendButton);
         stopButton = findViewById(R.id.stopButton);
         copyButton = findViewById(R.id.copyButton);
@@ -222,6 +259,25 @@ public class MainActivity extends AppCompatActivity {
         chatAdapter = new ChatAdapter();
         chatAdapter.setFontSize(prefs.getFontSize());   // Einstellung war bisher gespeichert, aber nie angewendet
         chatRecycler.setLayoutManager(new LinearLayoutManager(this));
+        chatRecycler.setItemAnimator(prefs.getAnimations()
+                ? new androidx.recyclerview.widget.DefaultItemAnimator() : null);
+        if (scrollFab != null) {
+            chatRecycler.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                @Override public void onScrolled(@NonNull androidx.recyclerview.widget.RecyclerView rv, int dx, int dy) {
+                    updateScrollFab(scrollFab);
+                }
+            });
+            chatAdapter.registerAdapterDataObserver(new androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
+                @Override public void onChanged() { chatRecycler.post(() -> updateScrollFab(scrollFab)); }
+                @Override public void onItemRangeInserted(int positionStart, int itemCount) {
+                    chatRecycler.post(() -> updateScrollFab(scrollFab));
+                }
+                @Override public void onItemRangeRemoved(int positionStart, int itemCount) {
+                    chatRecycler.post(() -> updateScrollFab(scrollFab));
+                }
+            });
+            updateScrollFab(scrollFab);
+        }
         statusLine = findViewById(R.id.statusLine);
         try { String mirror = prefs.getRawPref("catalog_remote_mirror");
             if (mirror != null && !mirror.isEmpty()) ModelCatalog.applyRemote(CatalogRemote.parse(mirror)); } catch (Exception ignored) { }
@@ -229,6 +285,12 @@ public class MainActivity extends AppCompatActivity {
         updateSuggestions();
         sessions = new ChatSessions(prefs.getChatSessions());
         chatAdapter.setMessageMenuListener(this::showMessageMenu);
+        chatAdapter.setRetryListener(prompt -> new AlertDialog.Builder(this)
+                .setTitle("Anfrage erneut senden?")
+                .setMessage(prompt.length() > 240 ? prompt.substring(0, 240) + "…" : prompt)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Erneut versuchen", (dialog, which) -> submit(prompt))
+                .show());
         } catch (Throwable t) { CrashLog.note(this, "composer/status-init: " + t); }
         // 💥 Crash-Recovery: App wurde während eines Agent-Laufs beendet?
         if (prefs.hasCrashedRun()) {
@@ -347,6 +409,19 @@ public class MainActivity extends AppCompatActivity {
         inputText.setHint(prefs.isSendOnEnter()
                 ? "Nachricht …  (Shift+Enter = neue Zeile)"
                 : "Nachricht …  (Enter = neue Zeile)");
+        inputText.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (composerCounter != null) {
+                    int length = s == null ? 0 : s.length();
+                    composerCounter.setText(length == 1 ? "1 Zeichen" : length + " Zeichen");
+                    composerCounter.setContentDescription(length + " Zeichen eingegeben");
+                }
+                updateComposerState();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
+        updateComposerState();
         // Long-Press auf Senden = Zeilenumbruch einfuegen (fuer Software-Tastaturen ohne Shift)
         sendButton.setOnLongClickListener(v -> {
             inputText.getText().append("\n");
@@ -362,6 +437,11 @@ public class MainActivity extends AppCompatActivity {
                 new androidx.activity.result.contract.ActivityResultContracts.GetContent(),
                 this::handlePickedImage);
         attachButton.setOnClickListener(v -> imagePickerLauncher.launch("image/*"));
+        attachmentChip.setOnClickListener(v -> {
+            pendingImageBase64 = null;
+            attachButton.setAlpha(ATTACH_ALPHA_IDLE);
+            updateAttachmentChip();
+        });
 
         // Chat-Export: SAF "Datei erstellen" mit Markdown-MIME; geschrieben wird in exportChatTo()
         markdownExportLauncher = registerForActivityResult(
@@ -639,6 +719,12 @@ public class MainActivity extends AppCompatActivity {
         currentProvider = entry.provider;
         currentCategory = entry.category;
         inputText.setHint("Nachricht an " + entry.name + " ...");
+        if (chipModel != null) {
+            chipModel.setText((entry.free ? "✓ " : "") + entry.name);
+            chipModel.setContentDescription("Modell " + entry.name + " von " + entry.provider
+                    + (entry.free ? ", kostenlos markiert" : "") + ". Tippen, um ein anderes Modell zu wählen.");
+        }
+        updateStatusLine();
         // FIX: Key-Hinweis nur, wenn der Provider wirklich einen Key braucht (Pollinations/LocalLLM nie).
         // Kein Persistieren von URL/Modell mehr hier - der Eintrag wird direkt an ApiClient uebergeben.
         if (ApiClient.needsKey(entry.provider, prefs) && ApiClient.keyFor(entry.provider, prefs).isEmpty()) {
@@ -1469,7 +1555,8 @@ public class MainActivity extends AppCompatActivity {
                     addMessage(prompt, true, null);
                     addSystemMessage("⏳ Bild wird erzeugt...");
                     isProcessing.set(true);
-                    sendButton.setEnabled(false);
+                    updateComposerState();
+                    setRequestProgress(true, "Bild wird erstellt …");
                     stopButton.setEnabled(true);
                     stopButton.setAlpha(1.0f);
                     final int gen = ++currentRequestGen;
@@ -1479,7 +1566,8 @@ public class MainActivity extends AppCompatActivity {
                             if (gen != currentRequestGen || !isProcessing.get()) return;  // FIX #2
                             removeLastSystemMessage();
                             isProcessing.set(false);
-                            sendButton.setEnabled(true);
+                            updateComposerState();
+                            setRequestProgress(false, "");
                             stopButton.setEnabled(false);
                             stopButton.setAlpha(0.4f);
                             if (res.isImage && res.imageBytes != null) {
@@ -1574,10 +1662,12 @@ public class MainActivity extends AppCompatActivity {
             pendingImageMime = safeMime(uri);
             pendingImageBase64 = android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
             attachButton.setAlpha(1f);   // Highlight bis gesendet
+            updateAttachmentChip();
             Toast.makeText(this, "🖼 Bild angehängt (" + Math.max(1, total / 1024) + " KB) – wird mitgesendet", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             pendingImageBase64 = null;
             attachButton.setAlpha(ATTACH_ALPHA_IDLE);
+                updateAttachmentChip();
             Toast.makeText(this, "❌ Bild konnte nicht geladen werden: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -1640,6 +1730,7 @@ public class MainActivity extends AppCompatActivity {
         if (!agentMode && imageB64 != null) {
             pendingImageBase64 = null;
             attachButton.setAlpha(ATTACH_ALPHA_IDLE);
+            updateAttachmentChip();
         }
         inputText.setText("");
         addMessage(userText, true, null);
@@ -1649,7 +1740,8 @@ public class MainActivity extends AppCompatActivity {
         history.add(userMsg);
         addSystemMessage(prefs.isAgentMode() ? "⏳ Agent arbeitet ..." : "⏳ Antwort wird geladen...");
         isProcessing.set(true);
-        sendButton.setEnabled(false);
+        updateComposerState();
+        setRequestProgress(true, agentMode ? "Agent arbeitet …" : "Antwort wird erstellt …");
         stopButton.setEnabled(true);
         stopButton.setAlpha(1.0f);
         final int gen = ++currentRequestGen;   // FIX #2
@@ -1697,7 +1789,7 @@ public class MainActivity extends AppCompatActivity {
                     if (liveIdx[0] >= 0) chatAdapter.removeAt(liveIdx[0]);   // Live-Message entfernen (VOR removeLastSystemMessage, sonst bleibt ⏳ hängen)
                     removeLastSystemMessage();
                     if (result.isError) {
-                        addMessage("❌ Fehler: " + result.text, false, null);
+                        addErrorMessage("❌ Fehler: " + result.text, imageB64 == null ? userText : null);
                         history.add(new ChatMessage(ChatMessage.TYPE_ASSISTANT, "Fehler: " + result.text, true));
                     } else {
                         String meta = null;
@@ -1711,7 +1803,8 @@ public class MainActivity extends AppCompatActivity {
                         if (prefs.isTts()) tts.speak(safeText);   // 🔊 automatisch vorlesen (QUEUE_FLUSH stoppt vorheriges)
                     }
                     isProcessing.set(false);
-                    sendButton.setEnabled(true);
+                    updateComposerState();
+                    setRequestProgress(false, "");
                     stopButton.setEnabled(false);
                     stopButton.setAlpha(0.4f);
                     saveHistory();
@@ -1723,9 +1816,10 @@ public class MainActivity extends AppCompatActivity {
                     ApiClient.TEXT_CHUNK = null;
                     if (liveIdx[0] >= 0) chatAdapter.removeAt(liveIdx[0]);
                     removeLastSystemMessage();
-                    addMessage("❌ Fehler: " + e.getMessage(), false, null);
+                    addErrorMessage("❌ Fehler: " + e.getMessage(), imageB64 == null ? userText : null);
                     isProcessing.set(false);
-                    sendButton.setEnabled(true);
+                    updateComposerState();
+                    setRequestProgress(false, "");
                     stopButton.setEnabled(false);
                     stopButton.setAlpha(0.4f);
                 });
@@ -1748,13 +1842,15 @@ public class MainActivity extends AppCompatActivity {
         ApiClient.TEXT_CHUNK = null;
         currentRequestGen++;               // FIX #2: laufende Anfrage entwerten
         isProcessing.set(false);
+        updateComposerState();
+        setRequestProgress(false, "");
         AgentLoop.CANCELLED = true;       // Agent-Schleife am nächsten Kopf graceful beenden (DESIGN.md §13)
         ApiClient.cancelActiveCall();     // FIX #11: HTTP-Request wirklich abbrechen (interrupt() wirkt bei OkHttp nicht)
         if (currentThread != null) currentThread.interrupt();
         chatAdapter.finalizeRunningTools();   // FIX (Review): hängende "läuft"-Tool-Karten auf ❌ stellen
         stopButton.setEnabled(false);
         stopButton.setAlpha(0.4f);
-        sendButton.setEnabled(true);
+        updateComposerState();
         removeLastSystemMessage();
         addSystemMessage("⏹ Anfrage abgebrochen.");
     }
@@ -2227,8 +2323,28 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         if (statusLine != null) updateStatusLine();
         chatAdapter.setFontSize(prefs.getFontSize());
+        chatRecycler.setItemAnimator(prefs.getAnimations()
+                ? new androidx.recyclerview.widget.DefaultItemAnimator() : null);
         if (copyButton != null) copyButton.setVisibility(prefs.getCopyButton() ? View.VISIBLE : View.GONE);
         refreshModels(currentFilter());
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (connectivityManager != null) {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+            networkAvailable = hasUsableNetwork();
+            updateStatusLine();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (connectivityManager != null) {
+            connectivityManager.unregisterNetworkCallback(networkCallback);
+        }
+        super.onStop();
     }
 
     @Override
@@ -2344,7 +2460,8 @@ public class MainActivity extends AppCompatActivity {
         int n = DiffDrawer.compareWithCheckpoint(cpDir, ws.getRoot(), 0).size();
         if (n == 0) { diffBadge.setVisibility(android.view.View.GONE); return; }
         diffBadge.setVisibility(android.view.View.VISIBLE);
-        diffBadge.setText("🔍 Änderungen: " + n);
+        diffBadge.setText("🔍 " + n + " geänderte Dateien");
+        diffBadge.setContentDescription(n + " geänderte Dateien anzeigen");
     }
 
     /** 📊 Statistik-Panel: Budget heute + Verlauf-Nutzung (StatsPanel, ROADMAP K10/K15). */
@@ -2518,8 +2635,48 @@ public class MainActivity extends AppCompatActivity {
         if (statusLine == null) return;
         String proj = prefs.getActiveProject();
         String model = currentEntry != null ? currentEntry.modelId : currentProvider;
-        statusLine.setText("📁 " + (proj == null || proj.isEmpty() ? "kein Projekt" : proj)
+        String network = networkAvailable ? "● Online" : "○ Offline";
+        statusLine.setText(network + "  ·  📁 " + (proj == null || proj.isEmpty() ? "kein Projekt" : proj)
                 + "  ·  🤖 " + model);
+        statusLine.setContentDescription((networkAvailable ? "Netzwerk verfügbar" : "Keine Netzwerkverbindung")
+                + ", Projekt " + (proj == null || proj.isEmpty() ? "nicht ausgewählt" : proj)
+                + ", Modell " + model);
+    }
+
+    private void updateComposerState() {
+        if (sendButton == null) return;
+        boolean hasText = inputText != null && inputText.getText() != null
+                && inputText.getText().toString().trim().length() > 0;
+        boolean canSend = hasText && !isProcessing.get();
+        sendButton.setEnabled(canSend);
+        sendButton.setAlpha(canSend ? 1f : 0.45f);
+    }
+
+    private void updateAttachmentChip() {
+        if (attachmentChip == null) return;
+        boolean attached = pendingImageBase64 != null;
+        attachmentChip.setVisibility(attached ? View.VISIBLE : View.GONE);
+        attachmentChip.setContentDescription(attached
+                ? "Bild angehängt. Tippen, um das Bild zu entfernen."
+                : "Kein Bild angehängt");
+    }
+
+    private void setRequestProgress(boolean visible, String label) {
+        if (requestProgressRow == null) return;
+        requestProgressRow.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (requestProgressText != null && label != null) {
+            requestProgressText.setText(label);
+            requestProgressText.setContentDescription(label);
+        }
+    }
+
+    private void updateScrollFab(View fab) {
+        if (fab == null || chatRecycler == null || chatRecycler.getAdapter() == null) return;
+        int range = chatRecycler.computeVerticalScrollRange();
+        int extent = chatRecycler.computeVerticalScrollExtent();
+        int offset = chatRecycler.computeVerticalScrollOffset();
+        boolean awayFromBottom = range > extent && range - (offset + extent) > dp(96);
+        fab.setVisibility(awayFromBottom ? View.VISIBLE : View.GONE);
     }
 
     /** Vorschlags-Chips nur anzeigen, wenn der Chat leer ist. */
@@ -2556,12 +2713,13 @@ public class MainActivity extends AppCompatActivity {
                 System.currentTimeMillis(), AgentRunState.STATUS_DONE,
                 history.size(), prefs.getHistory()));
         chatAdapter.setDashboard("");
-        if (statusLine != null) statusLine.setText("");
+        updateStatusLine();
         updateDiffBadge();
         ApiClient.TEXT_CHUNK = null;
         isProcessing.set(false);
         updateSuggestions();
-        sendButton.setEnabled(true);
+        updateComposerState();
+        setRequestProgress(false, "");
         stopButton.setEnabled(false);
         stopButton.setAlpha(0.4f);
     }
@@ -2595,6 +2753,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void addMessage(String text, boolean isUser, String meta) {
         chatAdapter.add(new ChatAdapter.DisplayMessage(isUser ? ChatAdapter.TYPE_USER : ChatAdapter.TYPE_BOT, text, meta, false));
+        if (prefs.getAutoScroll()) scrollToBottom();
+    }
+
+    private void addErrorMessage(String text, String retryPrompt) {
+        ChatAdapter.DisplayMessage error =
+                new ChatAdapter.DisplayMessage(ChatAdapter.TYPE_BOT, text, null, true);
+        error.retryPrompt = retryPrompt;
+        chatAdapter.add(error);
         if (prefs.getAutoScroll()) scrollToBottom();
     }
 

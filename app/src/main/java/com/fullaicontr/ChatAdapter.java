@@ -3,6 +3,7 @@ package com.fullaicontr;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.text.SpannableString;
@@ -65,6 +66,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         public boolean subagentEvent;
         /** 🖼 Bild-Anhang (nur TYPE_USER, v1): Base64, null = kein Bild. Nur in-memory. */
         public String imageBase64;
+        public String retryPrompt;
 
         public DisplayMessage(int type, String text, String meta, boolean isError) {
             this.type = type; this.text = text; this.meta = meta; this.isError = isError;
@@ -110,8 +112,13 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         void onRate(String provider, boolean good);
     }
 
+    public interface RetryListener {
+        void onRetry(String prompt);
+    }
+
     private QualityCallback qualityCallback;
     private java.util.function.Supplier<String> currentProviderSupplier;
+    private RetryListener retryListener;
 
     /**
      * Daumen-UI aktivieren (ohne Callback bleiben die 👍/👎 unsichtbar).
@@ -122,6 +129,10 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.qualityCallback = cb;
         this.currentProviderSupplier = currentProviderSupplier;
         notifyDataSetChanged();   // bestehende Bot-Views ein-/ausblenden
+    }
+
+    public void setRetryListener(RetryListener listener) {
+        retryListener = listener;
     }
 
     // ---- ⋮ Overflow-Menü an Bot-Nachrichten (Phase A4) ----
@@ -173,7 +184,8 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     public void add(DisplayMessage m) {
         items.add(m);
         rebuildVisible();
-        notifyDataSetChanged();
+        int position = visible.indexOf(items.size() - 1);
+        if (position >= 0) notifyItemInserted(position);
     }
 
     public void removeLast() {
@@ -340,9 +352,12 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
         if (m.type == TYPE_BOT) {
             h.tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+            h.tvText.setTextColor(ContextCompat.getColor(ctx,
+                    m.isError ? android.R.color.holo_red_dark : R.color.bubble_bot_text));
             renderBotMessage(h, m, ctx);
             bindThumbs(h, ctx);   // 👍/👎 Qualitäts-Bewertung (nur sichtbar mit gesetztem Callback)
             bindOverflow(h);      // ⋮ Nachrichten-Menü (nur Bot-Layout, siehe bindOverflow)
+            bindRetry(h, m);
         } else {
             h.tvText.setText(m.text);
             if (m.type == TYPE_USER) {
@@ -497,6 +512,15 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         });
     }
 
+    private void bindRetry(MessageViewHolder h, DisplayMessage message) {
+        View retry = h.itemView.findViewById(R.id.retryErrorButton);
+        if (retry == null) return;
+        boolean canRetry = message.isError && message.retryPrompt != null && !message.retryPrompt.isEmpty();
+        retry.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+        retry.setOnClickListener(canRetry && retryListener != null
+                ? v -> retryListener.onRetry(message.retryPrompt) : null);
+    }
+
     /** Ein Daumen: textSize 14, padding 8dp; Klick → onRate(currentProvider, good) + Toast. */
     private TextView makeThumb(Context ctx, String glyph, String tag, boolean good) {
         TextView tv = new TextView(ctx);
@@ -518,6 +542,8 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         TextView tvLang = v.findViewById(R.id.tvLang);
         TextView tvCode = v.findViewById(R.id.tvCode);
         TextView btnCopy = v.findViewById(R.id.btnCopy);
+        TextView btnExpand = v.findViewById(R.id.btnExpand);
+        TextView btnShare = v.findViewById(R.id.btnShare);
         String lang = s.lang == null || s.lang.isEmpty() ? "code" : s.lang.toLowerCase();
         tvLang.setText(lang);
         tvCode.setText(s.text);
@@ -526,6 +552,37 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         tvLang.setText(lang + (lines > 0 ? "  ·  " + lines + " Zeilen" : ""));
         View.OnClickListener copyClick = (b) -> copy(ctx, s.text, "📋 Code kopiert (" + lang + ")");
         btnCopy.setOnClickListener(copyClick);
+        btnCopy.setContentDescription("Code kopieren, " + lang);
+        btnExpand.setOnClickListener(ignored -> {
+            android.widget.ScrollView scroll = new android.widget.ScrollView(ctx);
+            TextView fullCode = new TextView(ctx);
+            fullCode.setText(s.text);
+            fullCode.setTextIsSelectable(true);
+            fullCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp);
+            fullCode.setTypeface(Typeface.MONOSPACE);
+            int padding = dpPx(ctx, 16);
+            fullCode.setPadding(padding, padding, padding, padding);
+            scroll.addView(fullCode);
+            androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(ctx)
+                    .setTitle(lang + (lines > 0 ? " · " + lines + " Zeilen" : ""))
+                    .setView(scroll)
+                    .setNeutralButton("Kopieren", (d, which) -> copyClick.onClick(btnCopy))
+                    .setPositiveButton("Schließen", null)
+                    .create();
+            dialog.show();
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+        });
+        btnExpand.setContentDescription("Code in Vollbild anzeigen, " + lang);
+        btnShare.setOnClickListener(ignored -> {
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_TEXT, s.text);
+            ctx.startActivity(Intent.createChooser(share, "Code teilen"));
+        });
+        btnShare.setContentDescription("Code teilen, " + lang);
         tvCode.setOnLongClickListener(x -> { copy(ctx, s.text, "📋 Code kopiert (" + lang + ")"); return true; });
         return v;
     }
