@@ -317,5 +317,11 @@ public class RunToolsTest {
         assertFalse(r.success);
         assertTrue(r.output, r.output.contains("Kein Test-Setup erkannt"));
         assertTrue(r.output, r.output.contains("run_command"));
+
+        RunTools.TestRunResult detailed = RunTools.runTestsDetailed(ws, new JSONObject());
+        assertFalse(detailed.completedSuccessfully);
+        assertTrue(detailed.command.isEmpty());
+        assertEquals(0, detailed.summary.total);
+        assertEquals(r.output, detailed.result.output);
     }
 }

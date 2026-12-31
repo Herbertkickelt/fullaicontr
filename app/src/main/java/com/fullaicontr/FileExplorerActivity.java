@@ -473,10 +473,29 @@ public class FileExplorerActivity extends AppCompatActivity {
     }
 
     private void runTests() {
-        runWorkbenchTask("Tests ausführen", () -> {
-            com.fullaicontr.tools.ToolResult result =
-                    com.fullaicontr.tools.RunTools.runTests(ws, new JSONObject());
-            return result.output;
+        runWorkbenchTask("Test-Explorer", () -> {
+            com.fullaicontr.tools.RunTools.TestRunResult run =
+                    com.fullaicontr.tools.RunTools.runTestsDetailed(ws, new JSONObject());
+            List<String> secrets = SecretRedactor.secrets(prefs);
+            StringBuilder output = new StringBuilder();
+            if (!run.command.isEmpty())
+                output.append("Runner: ").append(SecretRedactor.redact(String.join(" ", run.command), secrets)).append('\n');
+            if (run.summary.total > 0) {
+                output.append(run.completedSuccessfully ? "✅ " : "❌ ")
+                        .append(run.summary.total).append(" Tests, ")
+                        .append(run.summary.failed).append(" fehlgeschlagen\n");
+            } else {
+                output.append(run.completedSuccessfully
+                        ? "✅ Lauf abgeschlossen; der Runner hat keine Testanzahl ausgegeben.\n"
+                        : "❌ Lauf fehlgeschlagen oder Test-Setup nicht erkannt.\n");
+            }
+            if (!run.summary.failingNames.isEmpty()) {
+                output.append("\nFehlgeschlagene Tests:\n");
+                for (String name : run.summary.failingNames)
+                    output.append("• ").append(SecretRedactor.redact(name, secrets)).append('\n');
+            }
+            output.append("\n").append(SecretRedactor.redact(run.result.output, secrets));
+            return output.toString();
         });
     }
 

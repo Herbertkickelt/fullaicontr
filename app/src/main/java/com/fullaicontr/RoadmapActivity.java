@@ -47,7 +47,7 @@ public class RoadmapActivity extends AppCompatActivity {
     };
 
     private static final int[] DEFAULT_PLANNED = {
-            4, 7, 11, 14
+            4, 7, 14
     };
 
     @Override protected void onCreate(Bundle state) {

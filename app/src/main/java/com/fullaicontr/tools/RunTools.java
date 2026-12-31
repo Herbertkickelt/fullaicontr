@@ -58,6 +58,20 @@ public class RunTools {
         }
     }
 
+    public static final class TestRunResult {
+        public final ToolResult result;
+        public final TestSummary summary;
+        public final List<String> command;
+        public final boolean completedSuccessfully;
+        TestRunResult(ToolResult result, TestSummary summary, List<String> command,
+                      boolean completedSuccessfully) {
+            this.result = result;
+            this.summary = summary;
+            this.command = command == null ? new ArrayList<>() : new ArrayList<>(command);
+            this.completedSuccessfully = completedSuccessfully;
+        }
+    }
+
     /**
      * run_tests: führt die Test-Suite des AKTIVEN Projekts aus – Befehl wird automatisch aus
      * dem Projekt-Setup erkannt (gradlew → ./gradlew test, package.json → npm test,
@@ -66,32 +80,43 @@ public class RunTools {
      * zusammengefassten Fehlschlägen + Output-Schwanz; exit = 0 → ok mit Zusammenfassung.
      */
     public static ToolResult runTests(Workspace ws, JSONObject args) {
+        return runTestsDetailed(ws, args).result;
+    }
+
+    /** Same safe test runner with machine-readable command, counts and failed test names. */
+    public static TestRunResult runTestsDetailed(Workspace ws, JSONObject args) {
         try {
-            if (ws == null) return ToolResult.fail("run_tests braucht einen Workspace");
+            if (ws == null) return testRunFailure("run_tests braucht einen Workspace", null);
             File root = ws.getRoot();
             if (root == null || !root.isDirectory())
-                return ToolResult.fail("Kein aktives Projekt – run_tests läuft im Projekt-Root");
+                return testRunFailure("Kein aktives Projekt – run_tests läuft im Projekt-Root", null);
             List<String> cmd = detectTestCommand(root);
             if (cmd == null)
-                return ToolResult.fail("Kein Test-Setup erkannt (erwartet: gradlew, package.json "
+                return testRunFailure("Kein Test-Setup erkannt (erwartet: gradlew, package.json "
                         + "mit scripts.test oder pytest-Marker). Mit run_command manuell ausführen "
-                        + "und das Ergebnis berichten.");
+                        + "und das Ergebnis berichten.", null);
             long timeoutMs = args == null ? TEST_DEFAULT_TIMEOUT_MS : args.optLong("timeoutMs", TEST_DEFAULT_TIMEOUT_MS);
             if (timeoutMs <= 0) timeoutMs = TEST_DEFAULT_TIMEOUT_MS;
             if (timeoutMs > TEST_MAX_TIMEOUT_MS) timeoutMs = TEST_MAX_TIMEOUT_MS;
             ToolResult raw = exec(root, cmd, timeoutMs, MAX_TEST_OUTPUT_CHARS);
-            if (raw == null) return ToolResult.fail("run_tests fehlgeschlagen");
+            if (raw == null) return testRunFailure("run_tests fehlgeschlagen", cmd);
             boolean ok = raw.success && raw.output.startsWith("exit=0\n");
             String body = raw.output.startsWith("exit=")
                     ? raw.output.substring(raw.output.indexOf('\n') + 1) : raw.output;
             TestSummary s = summarizeTests(body);
             String head = (ok ? "✅ " : "❌ ") + testSummaryText(s, body, joinCmd(cmd));
-            return ok ? ToolResult.ok(head + "\n" + tail(body, 1500))
-                      : ToolResult.fail(head + "\n" + failingList(s) + tail(body, 2000));
+            ToolResult result = ok ? ToolResult.ok(head + "\n" + tail(body, 1500))
+                    : ToolResult.fail(head + "\n" + failingList(s) + tail(body, 2000));
+            return new TestRunResult(result, s, cmd, ok);
         } catch (Exception e) {
-            return ToolResult.fail("run_tests fehlgeschlagen: "
-                    + (e.getMessage() != null ? e.getMessage() : e.toString()));
+            return testRunFailure("run_tests fehlgeschlagen: "
+                    + (e.getMessage() != null ? e.getMessage() : e.toString()), null);
         }
+    }
+
+    private static TestRunResult testRunFailure(String message, List<String> command) {
+        return new TestRunResult(ToolResult.fail(message),
+                new TestSummary(0, 0, new ArrayList<>()), command, false);
     }
 
     /** Test-Befehl je Projekt-Setup (rein, JVM-testbar): null = nichts erkannt. */
