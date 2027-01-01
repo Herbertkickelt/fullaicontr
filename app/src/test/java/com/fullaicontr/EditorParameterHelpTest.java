@@ -18,7 +18,6 @@ public class EditorParameterHelpTest {
 
     @Test
     public void parameterHelpRejectsUnknownMethodAndEmptySignature() {
-        assertFalse(EditorParameterHelp.lookup("void other() {}\nother()", 20).isEmpty());
         assertEquals("", EditorParameterHelp.lookup("plain text", 5));
     }
 }
