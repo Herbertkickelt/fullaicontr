@@ -272,7 +272,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile",
                 "🔎 Lokale Diagnostik", "🔁 Symbol umbenennen", "↗ Call-/Referenzsuche",
                 "🧹 Linter-Übersicht", "📊 Git-Dateistatus", "🎯 Test filtern/einzeln ausführen",
-                ".* Regex-Suche"
+                ".* Regex-Suche", "↻ Letzten Test erneut ausführen"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -301,6 +301,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 20: promptTestFilter(); break;
                         case 21: promptText("Projektweite Regex-Suche", "Regulärer Ausdruck",
                                 this::searchProjectRegex); break;
+                        case 22: rerunLastTest(); break;
                         default: break;
                     }
                 }).show();
@@ -328,6 +329,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                 promptText("Symbol suchen", "Klassen- oder Funktionsname", this::searchSymbols)));
         actions.add(new PaletteAction("Tests ausführen", this::runTests));
         actions.add(new PaletteAction("Test filtern/einzeln ausführen", this::promptTestFilter));
+        actions.add(new PaletteAction("Letzten Test erneut ausführen", this::rerunLastTest));
         actions.add(new PaletteAction("Run-Konfiguration", this::showRunConfiguration));
         actions.add(new PaletteAction("Geheimnisse prüfen", this::scanSecrets));
         actions.add(new PaletteAction("Merge-Konflikte", this::showMergeConflicts));
@@ -570,6 +572,20 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "Gradle: Klassen-/Testmuster · pytest: -k Ausdruck", this::runTests);
     }
 
+    private void rerunLastTest() {
+        try {
+            TestRunHistory.Entry latest = TestRunHistory.latest(
+                    prefs.getRawPref("ide_test_run_history"));
+            if (latest == null) {
+                toast("Noch kein Testlauf vorhanden");
+                return;
+            }
+            runTests(latest.filter);
+        } catch (Exception e) {
+            toast("Testverlauf konnte nicht gelesen werden");
+        }
+    }
+
     private void runTests(String testFilter) {
         runWorkbenchTask("Test-Explorer", () -> {
             JSONObject args = new JSONObject();
@@ -598,6 +614,15 @@ public class FileExplorerActivity extends AppCompatActivity {
                     output.append("• ").append(SecretRedactor.redact(name, secrets)).append('\n');
             }
             output.append("\n").append(SecretRedactor.redact(run.result.output, secrets));
+            try {
+                String previous = prefs.getRawPref("ide_test_run_history");
+                prefs.setRawPref("ide_test_run_history",
+                        TestRunHistory.record(previous, testFilter == null ? "" : testFilter,
+                                run.completedSuccessfully, System.currentTimeMillis(),
+                                run.summary.total, run.summary.failed));
+            } catch (Exception ignored) {
+                // Testlauf bleibt nutzbar, wenn die reine Verlaufs-Persistenz fehlschlägt.
+            }
             return output.toString();
         });
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/action_askorth_reload" android:title="Neu laden" app:showAsAction="never"/>
+    <item android:id="@+id/action_askorth_discover" android:title="Anbieter entdecken" app:showAsAction="never"/>
+    <item android:id="@+id/action_askorth_providers" android:title="Alle Provider verwalten" app:showAsAction="never"/>
+</menu>

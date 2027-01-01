@@ -75,6 +75,10 @@
             android:name="com.fullaicontr.RoadmapActivity"
             android:exported="false"
             android:parentActivityName="com.fullaicontr.MainActivity"/>
+        <activity
+            android:name="com.fullaicontr.AskOrthActivity"
+            android:exported="false"
+            android:parentActivityName="com.fullaicontr.MainActivity"/>
 
         <!-- ⚙️ Einstellungen (Phase A8): flache Liste mit Suche; speichert direkt in Prefs,
              MainActivity refreshed die Modell-UI in onResume -->

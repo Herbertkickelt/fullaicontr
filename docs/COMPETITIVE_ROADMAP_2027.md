@@ -246,6 +246,13 @@ Beibehaltene Stärken:
   Zeilen, validiert Namen/Werte und übergibt sie direkt an `ProcessBuilder` ohne Shell-Auswertung.
   Sie werden nur für den Start verwendet, nicht gespeichert und bei ausreichender Länge aus der
   Befehlsausgabe redigiert; Umgebungsprofile bleiben offen.
+- **AskOrth-Web-/Provider-Integration:** Das Hauptmenü öffnet eine native AskOrth-Webansicht mit
+  Reload-, Anbieter-Erkennungs- und Provider-Verwaltungsaktionen. Eine DNS-/Netzwerkblockade wird
+  als klare lokale Fehlermeldung angezeigt; erkannte Providerdaten werden ohne Annahme unbekannter
+  API-Schlüssel oder Endpunkte dargestellt.
+- **K44/K45 Testverlauf:** Der Workbench speichert bis zu zehn kurze Testläufe lokal und erlaubt
+  das Wiederholen des letzten Filters. Ausgabe-, Pfad- und Filterdaten werden nicht dauerhaft
+  ausführlich gespeichert.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

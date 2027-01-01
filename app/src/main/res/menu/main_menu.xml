@@ -2,6 +2,7 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item android:id="@+id/action_files" android:title="Dateien" app:showAsAction="always"/>
+    <item android:id="@+id/action_askorth" android:title="AskOrth" app:showAsAction="never"/>
     <item android:id="@+id/action_roadmap" android:title="🗺 Roadmap" app:showAsAction="never"/>
     <item android:id="@+id/action_agent_mode" android:title="Agent"
         app:showAsAction="always" app:actionViewClass="androidx.appcompat.widget.SwitchCompat"/>

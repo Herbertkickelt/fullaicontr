@@ -523,6 +523,7 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.action_files) { startActivity(new Intent(this, FileExplorerActivity.class)); return true; }
+        if (id == R.id.action_askorth) { startActivity(new Intent(this, AskOrthActivity.class)); return true; }
         if (id == R.id.action_roadmap) { startActivity(new Intent(this, RoadmapActivity.class)); return true; }
         if (id == R.id.action_settings) { startActivity(new Intent(this, SettingsActivity.class)); return true; }
                 if (id == R.id.action_add_provider) { startActivity(new Intent(this, ProviderKeysActivity.class)); return true; }

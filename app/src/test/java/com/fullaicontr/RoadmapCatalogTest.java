@@ -12,6 +12,18 @@ public class RoadmapCatalogTest {
 
     @Test public void defaultsDistinguishImplementedPartialAndPlannedWork() {
         assertEquals("done", RoadmapCatalog.defaultStatus("k01-line-numbers-goto"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("g12-test-explorer"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("g14-run-profiles-environment"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k17-git-file-status"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k44-rerun-single-test"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k45-test-filter"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k46-run-environment-variables"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k25-parameter-help"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k26-inlay-hints"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k32-keyboard-shortcuts"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k43-network-reconnect"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k37-action-error-notifications"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k15-git-blame"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k50-workspace-storage-overview"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g06-desktop-editor"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k02-code-folding"));
