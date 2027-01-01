@@ -267,6 +267,10 @@ public class SettingsActivity extends AppCompatActivity {
                 : " – angemeldet: " + prefs.getGitHubLogin()));
         ghBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, GitHubActivity.class)));
         row("github login token repo push klonen verknüpfen commits").addView(ghBtn);
+        Button releasesButton = new Button(this);
+        releasesButton.setText("Release- und Rollback-Hinweise prüfen");
+        releasesButton.setOnClickListener(v -> showReleaseHints(releasesButton));
+        row("release update version rollback apk wiederherstellen").addView(releasesButton);
         ghAutoPushCheck = new CheckBox(this);
         ghAutoPushCheck.setText("🤖 Auto-Push: nach jedem Agent-Lauf automatisch ins verknüpfte GitHub-Repo pushen (1 Commit „Agent: …“ – braucht Token + Projekt↔Repo-Verknüpfung)");
         ghAutoPushCheck.setChecked(prefs.isGitHubAutoPush());
@@ -437,6 +441,88 @@ public class SettingsActivity extends AppCompatActivity {
             dialog.setPositiveButton("Schließen", null).show();
         } catch (RuntimeException e) {
             Toast.makeText(this, "Protokoll konnte nicht gelesen werden: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showReleaseHints(Button button) {
+        button.setEnabled(false);
+        button.setText("Release-Informationen werden geladen …");
+        new Thread(() -> {
+            List<GitHubReleaseChecker.Release> releases = null;
+            String error = null;
+            try {
+                releases = GitHubReleaseChecker.fetch();
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            List<GitHubReleaseChecker.Release> result = releases;
+            String failure = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                button.setEnabled(true);
+                button.setText("Release- und Rollback-Hinweise prüfen");
+                if (failure != null) {
+                    Toast.makeText(this, "Release-Informationen nicht verfügbar: " + failure,
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                displayReleaseHints(result);
+            });
+        }, "release-hints").start();
+    }
+
+    private void displayReleaseHints(List<GitHubReleaseChecker.Release> releases) {
+        String installed = "unbekannt";
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (version != null && !version.isEmpty()) installed = version;
+        } catch (Exception e) {
+            installed = "nicht ermittelbar: " + e.getMessage();
+        }
+        if (releases == null || releases.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Release- und Rollback-Hinweise")
+                    .setMessage("Installierte Version: " + installed
+                            + "\nEs gibt noch keine veröffentlichten stabilen Releases.")
+                    .setPositiveButton("Schließen", null).show();
+            return;
+        }
+        GitHubReleaseChecker.Release latest = releases.get(0);
+        String note = "Installiert: " + installed + "\nNeuester stabiler Release: "
+                + latest.displayName()
+                + "\n\nEs wird nichts automatisch heruntergeladen oder installiert. "
+                + "Für ein Rollback vorher Workspace sichern und eine ältere Version auf der "
+                + "offiziellen Releases-Seite auswählen. Android kann bei abweichender Signatur "
+                + "eine Deinstallation vor dem Downgrade verlangen.";
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Release- und Rollback-Hinweise")
+                .setMessage(note)
+                .setPositiveButton("Release-Seite öffnen", (d, w) -> openReleasePage(latest));
+        if (releases.size() > 1)
+            dialog.setNeutralButton("Ältere Releases", (d, w) -> displayOlderReleases(releases));
+        dialog.setNegativeButton("Schließen", null).show();
+    }
+
+    private void displayOlderReleases(List<GitHubReleaseChecker.Release> releases) {
+        List<GitHubReleaseChecker.Release> older =
+                new ArrayList<>(releases.subList(1, releases.size()));
+        String[] labels = new String[older.size()];
+        for (int i = 0; i < older.size(); i++) labels[i] = older.get(i).displayName();
+        new AlertDialog.Builder(this).setTitle("Ältere Releases (Rollback)")
+                .setItems(labels, (dialog, selected) -> openReleasePage(older.get(selected)))
+                .setNegativeButton("Schließen", null).show();
+    }
+
+    private void openReleasePage(GitHubReleaseChecker.Release release) {
+        if (release == null || release.url.isEmpty()) {
+            Toast.makeText(this, "Für diesen Release gibt es keinen sicheren offiziellen Link",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(release.url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "Release-Seite konnte nicht geöffnet werden: " + e.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }

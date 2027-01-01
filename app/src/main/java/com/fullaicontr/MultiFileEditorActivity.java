@@ -148,6 +148,10 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(utilityActions, "Extern öffnen", v -> openActiveExternally());
         addAction(utilityActions, "Dateiformat", v -> showFileFormatMenu());
         root.addView(utilityActions);
+        LinearLayout multiEditActions = new LinearLayout(this);
+        multiEditActions.setOrientation(LinearLayout.HORIZONTAL);
+        addAction(multiEditActions, "Mehrfach ersetzen", v -> showMultiEdit());
+        root.addView(multiEditActions);
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
@@ -674,6 +678,60 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 .setMessage(info)
                 .setPositiveButton("Schließen", null)
                 .show();
+    }
+
+    private void showMultiEdit() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        if (buffer.folded != null) {
+            toast("Zum Mehrfach-Ersetzen den Codeblock zuerst entfalten");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        int selectionStart = editor.getSelectionStart();
+        int selectionEnd = editor.getSelectionEnd();
+        int start = Math.max(0, Math.min(buffer.text.length(),
+                Math.min(selectionStart, selectionEnd)));
+        int end = Math.max(0, Math.min(buffer.text.length(),
+                Math.max(selectionStart, selectionEnd)));
+        String target = start == end
+                ? EditorQuickInfo.identifierAt(buffer.text, selectionStart)
+                : buffer.text.substring(start, end);
+        if (target.isEmpty()) {
+            toast("Markiere Text oder setze den Cursor in ein Wort");
+            return;
+        }
+        int occurrences = EditorMultiEdit.countOccurrences(buffer.text, target);
+        if (occurrences == 0) {
+            toast("Keine passenden Textstellen gefunden");
+            return;
+        }
+        EditText replacement = new EditText(this);
+        replacement.setSingleLine(true);
+        replacement.setHint("Ersetzung für " + occurrences + " Treffer");
+        new AlertDialog.Builder(this).setTitle("Mehrfach-Ersetzen")
+                .setMessage("Alle " + occurrences + " literalen Vorkommen von „"
+                        + target + "“ im aktiven Dokument ersetzen?")
+                .setView(replacement)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Alle ersetzen", (dialog, selected) -> {
+                    EditorMultiEdit.Result result = EditorMultiEdit.replaceAll(buffer.text,
+                            target, replacement.getText().toString());
+                    if (result.replacements == 0) return;
+                    editor.getText().replace(0, editor.length(), result.text);
+                    editor.setSelection(Math.min(result.cursor, editor.length()));
+                    buffer.cursor = editor.getSelectionStart();
+                    scheduleRecoverySave();
+                    recordActivity(LocalActivityLog.Action.MULTI_EDIT);
+                    toast(result.replacements + " Textstellen ersetzt");
+                }).show();
     }
 
     private void showFileFormatMenu() {

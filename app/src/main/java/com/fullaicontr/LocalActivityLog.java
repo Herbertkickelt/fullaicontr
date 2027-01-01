@@ -21,7 +21,8 @@ final class LocalActivityLog {
         FILE_OPENED("Datei geöffnet"),
         FILE_SAVED("Datei gespeichert"),
         EXTERNAL_RELOAD("Externe Änderung neu geladen"),
-        TAB_REORDERED("Editor-Tabs neu geordnet");
+        TAB_REORDERED("Editor-Tabs neu geordnet"),
+        MULTI_EDIT("Gleichlautende Textstellen gemeinsam bearbeitet");
 
         final String label;
         Action(String label) { this.label = label; }

@@ -209,6 +209,12 @@ Beibehaltene Stärken:
 - **K48 Aktivitätsprotokoll:** Ein app-privates, auf 200 Einträge begrenztes Protokoll erfasst
   ausgewählte Editoraktionen ohne Dateipfade oder Inhalte und kann in den Einstellungen angezeigt
   oder gelöscht werden.
+- **K30 Mehrfachbearbeitung:** Eine ausgewählte Textstelle kann nach Bestätigung im ganzen aktiven
+  Dokument durch einen Ersatztext ausgetauscht werden. Das beschleunigt gleichlautende Änderungen,
+  bietet aber noch keine unabhängig beweglichen Carets.
+- **K49 Release-/Rollback-Hinweise:** Die Einstellungen zeigen stabile GitHub-Releases und öffnen
+  nur geprüfte offizielle Release-Links. Die App installiert nichts automatisch und weist auf
+  Workspace-Backup sowie Android-Signaturbedingungen bei Downgrades hin.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
