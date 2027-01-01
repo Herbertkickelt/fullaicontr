@@ -81,6 +81,40 @@ public class WorkspaceIdeToolsTest {
     }
 
     @Test
+    public void starterTemplatesProvideSafeMultiFileProjectLayouts() {
+        assertEquals(4, WorkspaceIdeTools.starterTemplateIds().size());
+        java.util.Map<String, String> javaFiles = WorkspaceIdeTools.starterTemplateFiles("java-gradle");
+        assertTrue(javaFiles.get("src/main/java/Main.java").contains("class Main"));
+        assertTrue(javaFiles.get("build.gradle").contains("application"));
+
+        java.util.Map<String, String> pythonFiles = WorkspaceIdeTools.starterTemplateFiles("python-package");
+        assertTrue(pythonFiles.containsKey("tests/test_smoke.py"));
+        assertTrue(pythonFiles.get("pyproject.toml").contains("starter-python"));
+
+        java.util.Map<String, String> webFiles = WorkspaceIdeTools.starterTemplateFiles("web-app");
+        assertTrue(webFiles.containsKey("index.html"));
+        assertTrue(webFiles.containsKey("styles.css"));
+        assertTrue(webFiles.containsKey("app.js"));
+
+        java.util.Map<String, String> nodeFiles = WorkspaceIdeTools.starterTemplateFiles("node-cli");
+        assertTrue(nodeFiles.get("package.json").contains("\"start\""));
+        assertTrue(nodeFiles.containsKey("src/index.js"));
+
+        for (String id : WorkspaceIdeTools.starterTemplateIds()) {
+            for (String path : WorkspaceIdeTools.starterTemplateFiles(id).keySet()) {
+                assertFalse(path.startsWith("/"));
+                assertFalse(path.contains(".."));
+            }
+        }
+        try {
+            WorkspaceIdeTools.starterTemplateFiles("unknown");
+            fail("unknown template IDs must be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("Unbekannte"));
+        }
+    }
+
+    @Test
     public void mergeConflictResolverKeepsLocalOrIncomingChanges() throws Exception {
         String conflict = "<<<<<<< HEAD\nlocal line\n=======\nincoming line\n>>>>>>> branch\nlast\n";
         assertEquals("local line\nlast\n", GitWorkspaceTools.resolveConflict(conflict, true));

@@ -790,9 +790,22 @@ public class FileExplorerActivity extends AppCompatActivity {
     }
 
     private void chooseTemplate() {
-        String[] labels = {"Java (Main.java)", "Python (main.py)", "Web (index.html)"};
-        String[] ids = {"java", "python", "web"};
+        String[] labels = {"Java (Main.java)", "Python (main.py)", "Web (index.html)",
+                "Java + Gradle project", "Python package + smoke test", "Web app (HTML/CSS/JS)",
+                "Node.js CLI"};
+        String[] ids = {"java", "python", "web", "java-gradle", "python-package", "web-app", "node-cli"};
         new AlertDialog.Builder(this).setTitle("Projektvorlage").setItems(labels, (d, which) -> {
+            if (which >= 3) {
+                EditText folder = new EditText(this);
+                folder.setSingleLine(true);
+                folder.setHint("Projektordner, z. B. demo");
+                new AlertDialog.Builder(this).setTitle("Projektordner").setView(folder)
+                        .setNegativeButton("Abbrechen", null)
+                        .setPositiveButton("Erstellen", (dialog, button) ->
+                                createStarterTemplate(ids[which], folder.getText().toString().trim()))
+                        .show();
+                return;
+            }
             EditText path = new EditText(this);
             path.setSingleLine(true);
             path.setText(which == 0 ? "Main.java" : which == 1 ? "main.py" : "index.html");
@@ -808,6 +821,33 @@ public class FileExplorerActivity extends AppCompatActivity {
                         });
                     }).show();
         }).show();
+    }
+
+    private void createStarterTemplate(String templateId, String folder) {
+        runWorkbenchTask("Projektvorlage erstellen", () -> {
+            if (folder.isEmpty() || !folder.matches("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+                    || folder.equals(".") || folder.equals("..")
+                    || folder.contains("/../") || folder.startsWith("../") || folder.endsWith("/..")) {
+                throw new IOException("Bitte einen relativen, sicheren Projektordner angeben.");
+            }
+            File root = ws.resolve(folder);
+            if (root.exists()) throw new IOException("Zielordner existiert bereits: " + folder);
+            Map<String, String> files = WorkspaceIdeTools.starterTemplateFiles(templateId);
+            for (String relativePath : files.keySet()) {
+                File target = ws.resolve(folder + "/" + relativePath);
+                if (target.exists()) throw new IOException("Zieldatei existiert bereits: " + relativePath);
+            }
+            if (!root.mkdirs()) throw new IOException("Projektordner konnte nicht erstellt werden.");
+            for (Map.Entry<String, String> entry : files.entrySet()) {
+                File target = ws.resolve(folder + "/" + entry.getKey());
+                File parent = target.getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                    throw new IOException("Unterordner konnte nicht erstellt werden: " + entry.getKey());
+                }
+                ws.writeFile(target, entry.getValue());
+            }
+            return "Projekt erstellt: " + folder + " (" + files.size() + " Dateien)";
+        });
     }
 
     private void showRunConfiguration() {

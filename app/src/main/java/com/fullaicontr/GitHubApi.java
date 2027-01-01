@@ -10,6 +10,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -308,13 +310,45 @@ public class GitHubApi {
                                                     String branch, int limit) {
         int per = Math.max(1, Math.min(100, limit));
         String url = API_BASE + "/repos/" + owner + "/" + repo
-                + "/commits?per_page=" + per + (branch == null || branch.isEmpty() ? "" : "&sha=" + branch);
+                + "/commits?per_page=" + per + (branch == null || branch.isEmpty() ? "" : "&sha=" + encodeQuery(branch));
         try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseCommits(body));
         } catch (IOException e) {
             return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** GET commits filtered to an exact repository path; all query values are URL-encoded. */
+    public static GH<List<CommitEntry>> listFileCommits(String token, String owner, String repo,
+                                                        String branch, String path, int limit) {
+        if (path == null || path.trim().isEmpty()) return GH.fail("Dateipfad fehlt");
+        String normalizedPath = path.trim();
+        if (normalizedPath.length() > 4096) return GH.fail("Dateipfad ist zu lang");
+        int per = Math.max(1, Math.min(100, limit));
+        String url = fileCommitsUrl(owner, repo, branch, normalizedPath, per);
+        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            return GH.ok(parseCommits(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    static String fileCommitsUrl(String owner, String repo, String branch, String path, int limit) {
+        int per = Math.max(1, Math.min(100, limit));
+        return API_BASE + "/repos/" + owner + "/" + repo + "/commits?per_page=" + per
+                + (branch == null || branch.isEmpty() ? "" : "&sha=" + encodeQuery(branch))
+                + "&path=" + encodeQuery(path == null ? "" : path);
+    }
+
+    private static String encodeQuery(String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException("UTF-8 ist nicht verfügbar", e);
         }
     }
 

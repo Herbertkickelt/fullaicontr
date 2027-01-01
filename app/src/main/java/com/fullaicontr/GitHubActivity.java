@@ -460,6 +460,11 @@ public class GitHubActivity extends AppCompatActivity {
         cloneBtn.setOnClickListener(v -> askCloneName(selectedRepo));
         repoPanel.addView(cloneBtn);
 
+        Button fileHistoryBtn = new Button(this);
+        fileHistoryBtn.setText("🕘 Dateiverlauf anzeigen");
+        fileHistoryBtn.setOnClickListener(v -> promptFileHistoryPath(selectedRepo));
+        repoPanel.addView(fileHistoryBtn);
+
         // Commit-Log
         TextView logTitle = new TextView(this);
         logTitle.setText("📜 Commit-Log (letzte 20) – tippen für Diff");
@@ -473,6 +478,62 @@ public class GitHubActivity extends AppCompatActivity {
         commitsBox.setTag("commits");
         commitsBox.addView(note("wird geladen …"));
         repoPanel.addView(commitsBox);
+    }
+
+    private void promptFileHistoryPath(GitHubApi.RepoInfo repo) {
+        EditText path = new EditText(this);
+        path.setSingleLine(true);
+        path.setHint("Relativer Repo-Pfad, z. B. app/src/Main.java");
+        new AlertDialog.Builder(this).setTitle("Dateiverlauf")
+                .setMessage("Zeigt Commits, die diese Datei im ausgewählten Branch geändert haben.")
+                .setView(path).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Laden", (dialog, which) -> {
+                    String filePath = path.getText().toString().trim();
+                    if (filePath.isEmpty()) {
+                        Toast.makeText(this, "Dateipfad fehlt", Toast.LENGTH_SHORT).show();
+                    } else {
+                        loadFileHistory(repo, filePath);
+                    }
+                }).show();
+    }
+
+    private void loadFileHistory(GitHubApi.RepoInfo repoInfo, String path) {
+        if (busy) return;
+        String[] ownerRepo = GitHubApi.splitOwnerRepo(repoInfo.fullName);
+        if (ownerRepo == null) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String owner = ownerRepo[0], repo = ownerRepo[1];
+        uiStatus("⏳ Dateiverlauf wird geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<List<GitHubApi.CommitEntry>> res =
+                    GitHubApi.listFileCommits(token, owner, repo, repoInfo.defaultBranch, path, 30);
+            ui(() -> {
+                uiStatus("");
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (res.data.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Dateiverlauf")
+                            .setMessage("Keine Commits für „" + path + "“ gefunden.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                String[] items = new String[res.data.size()];
+                for (int i = 0; i < res.data.size(); i++) {
+                    GitHubApi.CommitEntry commit = res.data.get(i);
+                    items[i] = commit.sha8() + "  " + commit.firstLine()
+                            + (commit.author.isEmpty() ? "" : "\n" + commit.author
+                            + (commit.date.isEmpty() ? "" : " · " + fmtDate(commit.date)));
+                }
+                new AlertDialog.Builder(this).setTitle("Dateiverlauf · " + path)
+                        .setItems(items, (dialog, which) ->
+                                showCommitDiff(owner, repo, res.data.get(which).sha))
+                        .setPositiveButton("Schließen", null).show();
+            });
+        });
     }
 
     private void loadCommits(GitHubApi.RepoInfo r) {

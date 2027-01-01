@@ -190,6 +190,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private void addAction(LinearLayout parent, String label, View.OnClickListener listener) {
         Button button = new Button(this);
         button.setText(label);
+        button.setContentDescription(label);
         parent.addView(button, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         button.setOnClickListener(listener);

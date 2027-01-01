@@ -215,6 +215,14 @@ Beibehaltene Stärken:
 - **K49 Release-/Rollback-Hinweise:** Die Einstellungen zeigen stabile GitHub-Releases und öffnen
   nur geprüfte offizielle Release-Links. Die App installiert nichts automatisch und weist auf
   Workspace-Backup sowie Android-Signaturbedingungen bei Downgrades hin.
+- **G24 Projektvorlagen:** Neben Einzeldateien gibt es Mehrdatei-Starter für Java/Gradle,
+  Python mit Smoke-Test, Web (HTML/CSS/JS) und Node.js. Die Anlage verlangt einen neuen,
+  relativen Projektordner; ein geführtes Setup für Abhängigkeiten und Build-Tools bleibt offen.
+- **K15 Git-Dateiverlauf:** Die GitHub-Ansicht kann Commits zu einem eingegebenen Dateipfad im
+  ausgewählten Branch laden und deren vorhandene Diffs öffnen. Zeilenweise Git-Blame und lokale
+  Offline-Herkunft sind damit noch nicht abgedeckt.
+- **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
+  vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

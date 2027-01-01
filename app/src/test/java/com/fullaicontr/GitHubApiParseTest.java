@@ -98,6 +98,24 @@ public class GitHubApiParseTest {
         assertTrue(GitHubApi.parseCommits("kaputt").isEmpty());
     }
 
+    @Test
+    public void fileCommitUrlEncodesPathAndBranchAndClampsLimit() {
+        String url = GitHubApi.fileCommitsUrl("owner", "repo", "feature/fix",
+                "src/Main file.java", 500);
+        assertTrue(url.contains("/commits?per_page=100"));
+        assertTrue(url.contains("sha=feature%2Ffix"));
+        assertTrue(url.contains("path=src%2FMain+file.java"));
+    }
+
+    @Test
+    public void fileCommitRequestRejectsMissingOrOversizedPathsBeforeNetworking() {
+        assertEquals("Dateipfad fehlt",
+                GitHubApi.listFileCommits(null, "owner", "repo", "main", " ", 20).error);
+        String tooLong = new String(new char[4097]).replace('\0', 'x');
+        assertEquals("Dateipfad ist zu lang",
+                GitHubApi.listFileCommits(null, "owner", "repo", "main", tooLong, 20).error);
+    }
+
     // =====================================================================================
     // /repos/{owner}/{repo}/commits/{sha} (Commit-Diff K12 #8)
     // =====================================================================================

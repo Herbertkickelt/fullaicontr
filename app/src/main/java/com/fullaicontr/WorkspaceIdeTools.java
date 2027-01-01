@@ -7,9 +7,11 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
@@ -382,5 +384,43 @@ public final class WorkspaceIdeTools {
 
     public static List<String> templateIds() {
         return Collections.unmodifiableList(Arrays.asList("java", "python", "web"));
+    }
+
+    public static Map<String, String> starterTemplateFiles(String id) {
+        Map<String, String> files = new LinkedHashMap<>();
+        if ("java-gradle".equals(id)) {
+            files.put("settings.gradle", "rootProject.name = 'starter-java'\n");
+            files.put("build.gradle", "plugins {\n    id 'application'\n}\n\n"
+                    + "application { mainClass = 'Main' }\n");
+            files.put("src/main/java/Main.java", template("java"));
+            files.put("README.md", "# Java starter\n\nRun with `gradle run`.\n");
+        } else if ("python-package".equals(id)) {
+            files.put("pyproject.toml", "[project]\nname = \"starter-python\"\n"
+                    + "version = \"0.1.0\"\nrequires-python = \">=3.9\"\n\n"
+                    + "[project.scripts]\nstarter-python = \"starter:main\"\n");
+            files.put("starter.py", template("python"));
+            files.put("tests/test_smoke.py", "from starter import main\n\n"
+                    + "def test_main_runs():\n    main()\n");
+            files.put("README.md", "# Python starter\n\nRun `python starter.py`.\n");
+        } else if ("web-app".equals(id)) {
+            files.put("index.html", template("web"));
+            files.put("styles.css", "body { font: 1rem system-ui; margin: 2rem; }\n");
+            files.put("app.js", "document.querySelector('h1').textContent = 'Hello, world!';\n");
+            files.put("README.md", "# Web starter\n\nOpen `index.html` in a browser.\n");
+        } else if ("node-cli".equals(id)) {
+            files.put("package.json", "{\n  \"name\": \"starter-cli\",\n"
+                    + "  \"private\": true,\n  \"type\": \"module\",\n"
+                    + "  \"scripts\": { \"start\": \"node src/index.js\" }\n}\n");
+            files.put("src/index.js", "console.log('Hello, world!');\n");
+            files.put("README.md", "# Node CLI starter\n\nRun `npm start`.\n");
+        } else {
+            throw new IllegalArgumentException("Unbekannte Projektvorlage: " + id);
+        }
+        return Collections.unmodifiableMap(files);
+    }
+
+    public static List<String> starterTemplateIds() {
+        return Collections.unmodifiableList(Arrays.asList(
+                "java-gradle", "python-package", "web-app", "node-cli"));
     }
 }
