@@ -53,13 +53,15 @@ final class RoadmapCatalog {
             "g16-approval-sandbox-audit", "g17-run-checkpoints-replay",
             "g03-repo-map-symbol-index", "g19-background-agent-resume", "g22-model-router",
             "g23-skills-prompt-packs", "g27-mobile-workbench", "g30-release-update-telemetry",
+            "g24-onboarding-templates", "g28-accessibility",
             "k17-git-file-status", "k44-rerun-single-test", "k45-test-filter",
             "k46-run-environment-variables",
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap",
             "k04-completion", "k05-snippets-tab-stops",
             "k07-quick-fixes", "k08-file-symbol-outline",
             "k24-hover-documentation", "k25-parameter-help", "k33-configurable-keymaps",
-            "k30-multicursor", "k49-update-rollback-hints");
+            "k30-multicursor", "k49-update-rollback-hints", "k15-git-blame",
+            "k37-action-error-notifications");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }

@@ -45,6 +45,10 @@ public class RoadmapCatalogTest {
         assertEquals("progress", RoadmapCatalog.defaultStatus("k30-multicursor"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k49-update-rollback-hints"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("g24-onboarding-templates"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("g28-accessibility"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k15-git-blame"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k37-action-error-notifications"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }
 }

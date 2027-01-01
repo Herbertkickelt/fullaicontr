@@ -62,7 +62,7 @@ Beibehaltene Stärken:
 | G21 | Kontext-Budget | P0 | Modell-Limits müssen vorher berechnet und sichtbar bleiben. | Kontextkompression/Token-Näherung. | Claude/Cursor/Aider/Continue bieten moderne Kontextranking-/Compaction-Muster. |
 | G22 | Intelligenter Modell-Router | P1 | Auswahl, Kosten und Fähigkeiten müssen zusammenpassen. | Multi-Route/∞/Qualität vorhanden. | Cursor/VS Copilot/Copilot-Clients nutzen Aufgaben-/Modell-Routing. |
 | G23 | Skills-/Prompt-Packs | P2 | Wiederholbare Teamstandards müssen teilbar sein. | Skills, Persönlichkeiten, Custom-Tools. | Claude Skills/Hooks, Continue Rules/Prompts, Cursor Rules sind stärker verteilt. |
-| G24 | Onboarding/Projektvorlagen | P1 | Neue Projekte müssen in wenigen Schritten startklar sein. | Einzeldateivorlagen. | Cursor/VS Code/JetBrains bieten umfassende Templates, Wizards und Guided Setup. |
+| G24 | Onboarding/Projektvorlagen | P1 | Neue Projekte müssen in wenigen Schritten startklar sein. | Einzeldatei- und Mehrdatei-Starter. | Cursor/VS Code/JetBrains bieten umfassende Templates, Wizards und Guided Setup. |
 | G25 | Team-/Review-Zusammenarbeit | P2 | Review, Kommentare und gemeinsamer Zustand gehören in den Agent-Lauf. | GitHub-Review-/Commit-Verknüpfung. | GitHub Copilot/Cursor/VS Code/Zed haben native Collaboration. |
 | G26 | Lokale Offline-Modelle | P2 | Privater Betrieb muss ohne Netz funktionieren. | llama.cpp lokal vorhanden. | Continue/Cursor/VS Code/JetBrains können lokale Modelle oder Remote-Backends integrieren. |
 | G27 | Mobile-first Workbench | P1 | Touch, Tablet, Tastatur und kleinere Screens brauchen eigene Interaktionen. | Android-Native UI. | Mobil ist bei allen Desktop-Produkten schwächer; FullAiContr hat hier Differenzierungspotenzial. |
@@ -223,6 +223,10 @@ Beibehaltene Stärken:
   Offline-Herkunft sind damit noch nicht abgedeckt.
 - **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
   vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
+- **K37 Hintergrund-Aktionsmeldungen:** Workbench-Aktionen informieren bei Abschluss oder Fehler
+  per Android-Benachrichtigung, wenn der Datei-Explorer nicht im Vordergrund ist. Inhalte und
+  Fehlerdetails werden nicht in der Benachrichtigung ausgegeben; Runtime-Permission und
+  Benachrichtigungskanal werden beachtet.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

@@ -1,9 +1,15 @@
 package com.fullaicontr;
 
+import android.Manifest;
 import android.app.AlertDialog;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.ProgressDialog;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,6 +38,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.app.NotificationCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.annotation.NonNull;
@@ -64,6 +71,7 @@ import org.json.JSONObject;
  * sind eingebettete Tabs statt verstreuter Menüpunkte/Dialoge.
  */
 public class FileExplorerActivity extends AppCompatActivity {
+    private static final String WORKBENCH_NOTIFICATION_CHANNEL = "workbench_tasks";
 
     private Prefs prefs;
     private Workspace ws;
@@ -85,6 +93,7 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     /** ANR-Fix A1: Guard gegen doppelte/gleichzeitige ZIP-Operationen (Export/Import). */
     private boolean zipBusy;
+    private volatile boolean activityResumed;
 
     // A7 Explorer-Tabs: Container der 3 Bereiche + eingebettete Versions-/Diff-Ansichten
     private LinearLayout tabFiles, tabVersions, tabDiffs;
@@ -207,6 +216,18 @@ public class FileExplorerActivity extends AppCompatActivity {
             getSupportActionBar().setSubtitle(proj == null
                     ? "Workspace (kein Projekt)"
                     : "📁 Projekt: " + proj + "  (Arbeits-Ordner)");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     @Override
@@ -407,9 +428,41 @@ public class FileExplorerActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 progress.dismiss();
                 if (isFinishing()) return;
+                if (!activityResumed) {
+                    notifyWorkbenchResult(title, output);
+                    return;
+                }
                 completion.run(output);
             });
         }, "coding-workbench").start();
+    }
+
+    private void notifyWorkbenchResult(String title, String result) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(WORKBENCH_NOTIFICATION_CHANNEL,
+                    "Workbench-Aktionen", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("Meldet den Abschluss von Workbench-Aktionen im Hintergrund");
+            manager.createNotificationChannel(channel);
+        }
+        int notificationId = (int) (System.currentTimeMillis() & 0x7fffffff);
+        Intent openExplorer = new Intent(this, FileExplorerActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, notificationId, openExplorer,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        boolean failed = result != null && result.startsWith("Fehler:");
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(
+                this, WORKBENCH_NOTIFICATION_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_manage)
+                .setContentTitle(title)
+                .setContentText(failed ? "Workbench-Aktion fehlgeschlagen" : "Workbench-Aktion abgeschlossen")
+                .setContentIntent(contentIntent)
+                .setAutoCancel(true);
+        manager.notify(notificationId, notification.build());
     }
 
     private void showWorkbenchResult(String title, String text) {
