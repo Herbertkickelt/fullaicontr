@@ -6,7 +6,7 @@ import static org.junit.Assert.assertEquals;
 
 public class EditorFavoritesTest {
     @Test public void togglesFavoritesAndKeepsBoundedUniqueEntries() {
-        assertEquals(Arrays.asList("b", "c"),
+        assertEquals(Arrays.asList("b"),
                 EditorFavorites.toggle(Arrays.asList("a", "b", "b", null), "a", 3));
         assertEquals(Arrays.asList("c", "a"),
                 EditorFavorites.toggle(Arrays.asList("a", "b"), "c", 2));
