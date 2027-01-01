@@ -20,6 +20,7 @@ public class RoadmapCatalogTest {
         assertEquals("progress", RoadmapCatalog.defaultStatus("k04-completion"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k05-snippets-tab-stops"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k06-json-xml-whitespace-formatting"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k07-quick-fixes"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }

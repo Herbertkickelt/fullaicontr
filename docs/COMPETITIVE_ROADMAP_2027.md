@@ -169,6 +169,8 @@ Beibehaltene Stärken:
 - **K6 JSON/XML/Whitespace-Formatierung:** Der Editor formatiert JSON und XML lokal und bereinigt
   nachgestellte Whitespace-Zeichen. Ungültige strukturierte Eingaben werden nicht ersetzt;
   XML-Formatierung blockiert DTDs und externe Entitäten.
+- **K7 Quick-Fixes:** Ein bestätigungspflichtiger Quick-Fix entfernt nachgestellte Leerzeichen
+  ausschließlich in der aktuellen Zeile.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

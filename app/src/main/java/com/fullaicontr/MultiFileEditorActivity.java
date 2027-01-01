@@ -100,6 +100,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
         addAction(foldActions, "Formatieren", v -> showFormatOptions());
+        addAction(foldActions, "Quick-Fix", v -> showQuickFix());
         root.addView(foldActions);
 
         ScrollView tabScroll = new ScrollView(this);
@@ -419,6 +420,38 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         new AlertDialog.Builder(this).setTitle("Formatierung")
                 .setItems(formats, (dialog, selected) -> formatEditor(editor, selected))
                 .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void showQuickFix() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        if (buffers.get(activeIndex).folded != null) {
+            toast("Entfalte den Codeblock vor dem Quick-Fix");
+            return;
+        }
+        int cursor = editor.getSelectionStart();
+        EditorQuickFixes.Fix fix = EditorQuickFixes.removeTrailingWhitespace(
+                editor.getText().toString(), cursor);
+        if (fix == null) {
+            toast("Keine Quick-Fixes an dieser Zeile");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Quick-Fix")
+                .setMessage("Nachgestellte Leerzeichen dieser Zeile entfernen?")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Anwenden", (dialog, selected) -> {
+                    editor.getText().replace(0, editor.length(), fix.text);
+                    editor.setSelection(fix.cursor);
+                    editor.requestFocus();
+                })
                 .show();
     }
 
