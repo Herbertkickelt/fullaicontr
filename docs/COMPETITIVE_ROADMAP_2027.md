@@ -232,6 +232,12 @@ Beibehaltene Stärken:
 - **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
   Tabs, Schließen-Aktionen, Pfadsegmente und Commit-Einträge ergänzen zugängliche Beschriftungen.
   Vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
+- **K25/K26 Parameterhilfe und Inlay-Hints:** Der Editor bietet eine lokale Signatur-/Parameter-
+  Anzeige am Aufrufcursor sowie begrenzte Java-heurstische Hints für Deklarationen und Aufrufe.
+  Das ersetzt kein LSP und bleibt auf sichtbare, lokale Java-/ähnliche Textmuster beschränkt.
+- **K32 Hardware-Tastatur:** Zusätzliche Primärmodifier-Kürzel öffnen Parameterhilfe, Go-to-Line
+  und lokale Vorschläge; F2 zeigt Quick-Info. Bestehende Ctrl-/Meta-Keymap-Einstellungen gelten
+  weiter.
 - **K37 Hintergrund-Aktionsmeldungen:** Workbench-Aktionen informieren bei Abschluss oder Fehler
   per Android-Benachrichtigung, wenn der Datei-Explorer nicht im Vordergrund ist. Inhalte und
   Fehlerdetails werden nicht in der Benachrichtigung ausgegeben; Runtime-Permission und

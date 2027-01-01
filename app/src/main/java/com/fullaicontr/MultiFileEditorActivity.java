@@ -157,6 +157,8 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
         addAction(foldActions, "Formatieren", v -> showFormatOptions());
         addAction(foldActions, "Quick-Fix", v -> showQuickFix());
+        addAction(foldActions, "Parameter", v -> showParameterHelp());
+        addAction(foldActions, "Inlay-Hints", v -> showInlayHints());
         root.addView(foldActions);
 
         ScrollView tabScroll = new ScrollView(this);
@@ -682,6 +684,46 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 .setMessage(info)
                 .setPositiveButton("Schließen", null)
                 .show();
+    }
+
+    private void showParameterHelp() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        String hint = EditorParameterHelp.lookup(editor.getText().toString(),
+                editor.getSelectionStart());
+        if (hint.isEmpty()) {
+            toast("Kein Aufruf am Cursor");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Lokale Parameterhilfe")
+                .setMessage(hint).setPositiveButton("Schließen", null).show();
+    }
+
+    private void showInlayHints() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        List<EditorInlayHints.Hint> hints = EditorInlayHints.hints(buffer.text);
+        if (hints.isEmpty()) {
+            toast("Keine lokalen Inlay-Hints gefunden");
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        for (EditorInlayHints.Hint hint : hints) {
+            if (text.length() > 0) text.append('\n');
+            text.append("Zeile ").append(hint.line).append(hint.text);
+        }
+        new AlertDialog.Builder(this).setTitle("Lokale Inlay-Hints")
+                .setMessage(text.toString()).setPositiveButton("Schließen", null).show();
     }
 
     private void showMultiEdit() {
@@ -1559,6 +1601,22 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 showFilePicker();
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_G) {
+                showGoToLine();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_P) {
+                showParameterHelp();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_F) {
+                showCompletions();
+                return true;
+            }
+        }
+        if (keyCode == KeyEvent.KEYCODE_F2) {
+            showQuickInfo();
+            return true;
         }
         return super.onKeyDown(keyCode, event);
     }
