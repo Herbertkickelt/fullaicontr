@@ -529,9 +529,11 @@ public class GitHubActivity extends AppCompatActivity {
                     GitHubApi.CommitEntry commit = res.data.get(i);
                     items[i] = commit.sha8() + "  " + commit.firstLine()
                             + (commit.author.isEmpty() ? "" : "\n" + commit.author
-                            + (commit.date.isEmpty() ? "" : " · " + fmtDate(commit.date)));
+                            + (commit.date.isEmpty() ? "" : " · " + fmtDate(commit.date)))
+                            + (commit.parents.size() > 1 ? "\nMerge commit · parent count: "
+                            + commit.parents.size() : "");
                 }
-                new AlertDialog.Builder(this).setTitle("Dateiverlauf · " + path)
+                new AlertDialog.Builder(this).setTitle("🕘 Dateiverlauf · " + path)
                         .setItems(items, (dialog, which) ->
                                 showCommitDiff(owner, repo, res.data.get(which).sha))
                         .setPositiveButton("Schließen", null).show();
@@ -574,10 +576,15 @@ public class GitHubActivity extends AppCompatActivity {
                         final GitHubApi.CommitEntry fc = c;
                         TextView t = new TextView(this);
                         t.setText("• " + c.sha8() + "  " + c.firstLine()
-                                + (c.author.isEmpty() ? "" : "\n  ↳ " + c.author + (c.date.isEmpty() ? "" : ", " + fmtDate(c.date))));
+                                + (c.author.isEmpty() ? "" : "\n  ↳ " + c.author + (c.date.isEmpty() ? "" : ", " + fmtDate(c.date)))
+                                + (c.parents.size() > 1 ? "\n  ⇉ Merge · " + c.parents.size() + " Eltern" : ""));
                         t.setTextSize(12);
                         t.setBackgroundResource(ripple.resourceId);
                         t.setClickable(true);
+                        t.setFocusable(true);
+                        t.setContentDescription("Commit " + c.sha8() + ": " + c.firstLine()
+                                + (c.parents.size() > 1 ? ", Merge-Commit mit "
+                                + c.parents.size() + " Eltern" : ""));
                         t.setPadding(0, dp(4), 0, dp(4));
                         // 🔍 K12 #8: Commit antippen → Diff (Dateien +/-, Patch pro Datei)
                         t.setOnClickListener(v -> showCommitDiff(owner, repo, fc.sha));

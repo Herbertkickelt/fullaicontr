@@ -90,8 +90,13 @@ public class GitHubApi {
         public final String message;
         public final String author;
         public final String date;            // ISO 8601 oder ""
+        public final List<String> parents;
         public CommitEntry(String sha, String message, String author, String date) {
+            this(sha, message, author, date, new ArrayList<>());
+        }
+        public CommitEntry(String sha, String message, String author, String date, List<String> parents) {
             this.sha = sha; this.message = message; this.author = author; this.date = date;
+            this.parents = parents == null ? new ArrayList<>() : new ArrayList<>(parents);
         }
         /** Kurze SHA-Anzeige (GitHub-Stil: 7–8 Zeichen). */
         public String sha8() { return sha == null ? "" : sha.substring(0, Math.min(8, sha.length())); }
@@ -150,10 +155,19 @@ public class GitHubApi {
                 JSONObject commit = o.optJSONObject("commit");
                 if (commit == null) continue;
                 JSONObject author = commit.optJSONObject("author");
+                List<String> parents = new ArrayList<>();
+                JSONArray parentArray = o.optJSONArray("parents");
+                if (parentArray != null) {
+                    for (int p = 0; p < parentArray.length(); p++) {
+                        JSONObject parent = parentArray.optJSONObject(p);
+                        String parentSha = parent == null ? "" : parent.optString("sha", "");
+                        if (!parentSha.isEmpty()) parents.add(parentSha);
+                    }
+                }
                 out.add(new CommitEntry(o.optString("sha", ""),
                         commit.optString("message", ""),
                         author == null ? "" : author.optString("name", ""),
-                        author == null ? "" : author.optString("date", "")));
+                        author == null ? "" : author.optString("date", ""), parents));
             }
         } catch (JSONException ignored) { }
         return out;

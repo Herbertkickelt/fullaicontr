@@ -76,6 +76,7 @@ public class GitHubApiParseTest {
                 "{\"sha\":\"bf9b4ac1234567890abcdef\",\"commit\":{" +
                  "\"message\":\"Gradio-Live-Streaming (Chat+Agent)\\n\\nDetails…\",\"author\":{" +
                  "\"name\":\"Herbertkickelt\",\"date\":\"2026-12-29T18:42:20Z\"}}," +
+                 "\"parents\":[{\"sha\":\"parent1\"},{\"sha\":\"parent2\"}],"+
                  "\"author\":{\"login\":\"Herbertkickelt\"}}," +
                 "{\"sha\":\"6570d44\",\"commit\":{\"message\":\"Refusal-Bypass\"," +
                  "\"author\":{\"name\":\"Herbert\",\"date\":\"2026-12-29T17:49:15Z\"}}," +
@@ -86,8 +87,10 @@ public class GitHubApiParseTest {
         assertEquals("bf9b4ac1", c.sha8());
         assertEquals("Gradio-Live-Streaming (Chat+Agent)", c.firstLine());
         assertEquals("Herbertkickelt", c.author);   // commit.author.name
+        assertEquals(java.util.Arrays.asList("parent1", "parent2"), c.parents);
         GitHubApi.CommitEntry c2 = cs.get(1);
         assertEquals("Herbert", c2.author);
+        assertTrue(c2.parents.isEmpty());
         assertEquals("Refusal-Bypass", c2.firstLine());
     }
 

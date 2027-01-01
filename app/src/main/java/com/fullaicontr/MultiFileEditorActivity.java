@@ -447,6 +447,8 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             Buffer buffer = buffers.get(index);
             tab.setText((buffer.pinned ? "📌 " : "")
                     + (buffer.dirty() ? "● " : "") + new File(buffer.path).getName());
+            tab.setContentDescription((buffer.pinned ? "Angehefteter Tab: " : "Datei-Tab: ")
+                    + buffer.path + (buffer.dirty() ? ", ungespeicherte Änderungen" : ""));
             tab.setTag(buffer.path);
             tab.setOnClickListener(v -> select(selectedIndex));
             tab.setOnLongClickListener(v -> {
@@ -554,6 +556,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private void addBreadcrumb(String label, Runnable action) {
         Button crumb = new Button(this);
         crumb.setText(label);
+        crumb.setContentDescription("Pfadsegment öffnen: " + label);
         crumb.setOnClickListener(v -> action.run());
         breadcrumbs.addView(crumb, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));

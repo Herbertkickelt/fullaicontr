@@ -219,8 +219,8 @@ Beibehaltene Stärken:
   Python mit Smoke-Test, Web (HTML/CSS/JS) und Node.js. Die Anlage verlangt einen neuen,
   relativen Projektordner; ein geführtes Setup für Abhängigkeiten und Build-Tools bleibt offen.
 - **K15 Git-Dateiverlauf:** Die GitHub-Ansicht kann Commits zu einem eingegebenen Dateipfad im
-  ausgewählten Branch laden und deren vorhandene Diffs öffnen. Zeilenweise Git-Blame und lokale
-  Offline-Herkunft sind damit noch nicht abgedeckt.
+  ausgewählten Branch laden und deren vorhandene Diffs öffnen. Merge-Commits werden durch ihre
+  Elternzahl kenntlich gemacht; zeilenweises Git-Blame und lokale Offline-Herkunft fehlen weiterhin.
 - **K16 Workspace-Stash:** Der Versions-Tab kann einen vollständigen Projekt-Snapshot als Stash
   sichern; das Sichern verändert den Arbeitsstand nicht. Vor jeder Wiederherstellung wird der
   aktuelle Zustand ebenfalls vollständig gesichert. Das ist kein Git-Index-Stash und leert den
@@ -229,7 +229,8 @@ Beibehaltene Stärken:
   sowie ausgewählten transienten 5xx-Antworten einmal mit kurzer Pause. Schreibende Requests und
   429-Rate-Limit-Antworten werden nicht automatisch wiederholt.
 - **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
-  vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
+  Tabs, Schließen-Aktionen, Pfadsegmente und Commit-Einträge ergänzen zugängliche Beschriftungen.
+  Vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
 - **K37 Hintergrund-Aktionsmeldungen:** Workbench-Aktionen informieren bei Abschluss oder Fehler
   per Android-Benachrichtigung, wenn der Datei-Explorer nicht im Vordergrund ist. Inhalte und
   Fehlerdetails werden nicht in der Benachrichtigung ausgegeben; Runtime-Permission und
