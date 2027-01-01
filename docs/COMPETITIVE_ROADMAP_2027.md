@@ -52,7 +52,7 @@ Beibehaltene Stärken:
 | G11 | Streaming-PTY-Terminal | P1 | Live-Prozesse, Pipes, Tests und Server benötigen echtes Terminalverhalten. | Begrenzter nicht-interaktiver Befehlslauf. | Claude Code/Cline/VS Code/JetBrains bieten echte interaktive Terminals. |
 | G12 | Test-Explorer | P1 | Testlisten, Einzeltests, Filter und Fehlernavigation beschleunigen QA. | Gradle/npm/pytest-Summary. | VS Code/JetBrains/Cursor-AI haben strukturierte Test-Explorer und Debug-Jump. |
 | G13 | CI/CD-Ausführung | P2 | Lokaler Build allein reicht nicht für PR-/Release-Schutz. | GitHub-Status/Actions vorhanden, keine App-Ausführung. | Copilot/GitHub/VS Code/Cursor integrieren PR-/CI-Status direkt. |
-| G14 | Run-Profile/Environment | P1 | Startbefehle müssen Argumente, Variablen und Profile trennen. | Gespeicherter einfacher Befehl. | JetBrains/VS Code/Cursor/Claude besitzen umfangreiche Run-Konfigurationen. |
+| G14 | Run-Profile/Environment | P1 | Startbefehle müssen Argumente, Variablen und Profile trennen. | Gespeicherter Befehl; Umgebungsvariablen pro Start. | JetBrains/VS Code/Cursor/Claude besitzen umfangreiche Run-Konfigurationen. |
 | G15 | Schwachstellen-/Lizenzscan | P1 | Supply-Chain-Risiken müssen vor Push sichtbar sein. | Secret-/Lizenzdatei-Scan. | Copilot/GitHub/VS Code bieten Code-, Secret- und Dependency-Scanning. |
 | G16 | Approval-/Sandbox-/Audit | P0 | Freigaben müssen nachvollziehbar und riskobezogen sein. | Tool-/Auto-Approve existiert, kein vollständiges Audit-Sandboxing. | Cline/Cursor/Claude Code/Copilot bieten Risk-/Approval-Modelle. |
 | G17 | Lauf-Checkpoints/Replay | P1 | Jeder Agent-Lauf braucht Snapshot, Wiederholung und Zielzustand. | AgentRunState/Checkpoints teilweise. | Cursor/Cline/Claude Code bieten Checkpoints oder Sitzungs-Replay. |
@@ -227,6 +227,10 @@ Beibehaltene Stärken:
   per Android-Benachrichtigung, wenn der Datei-Explorer nicht im Vordergrund ist. Inhalte und
   Fehlerdetails werden nicht in der Benachrichtigung ausgegeben; Runtime-Permission und
   Benachrichtigungskanal werden beachtet.
+- **G14/K46 Run-Umgebung:** Die lokale Run-Konfiguration akzeptiert optionale `NAME=Wert`-
+  Zeilen, validiert Namen/Werte und übergibt sie direkt an `ProcessBuilder` ohne Shell-Auswertung.
+  Sie werden nur für den Start verwendet, nicht gespeichert und bei ausreichender Länge aus der
+  Befehlsausgabe redigiert; Umgebungsprofile bleiben offen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

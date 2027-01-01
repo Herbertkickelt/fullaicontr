@@ -800,12 +800,24 @@ public class FileExplorerActivity extends AppCompatActivity {
     }
 
     private void runCommand(String command) {
+        runCommand(command, RunEnvironment.parseLines(""));
+    }
+
+    private void runCommand(String command, Map<String, String> environment) {
         if (command.isEmpty()) { toast("Befehl darf nicht leer sein"); return; }
         runWorkbenchTask("Befehl", () -> {
             JSONObject args = new JSONObject();
             args.put("command", command);
+            JSONObject env = new JSONObject();
+            for (Map.Entry<String, String> entry : environment.entrySet())
+                env.put(entry.getKey(), entry.getValue());
+            args.put("env", env);
             com.fullaicontr.tools.ToolResult result = com.fullaicontr.tools.RunTools.run(ws, args);
-            return (result.success ? "Erfolgreich\n\n" : "Fehlgeschlagen oder blockiert\n\n") + result.output;
+            List<String> secrets = SecretRedactor.secrets(prefs);
+            for (String value : environment.values())
+                if (value.length() >= SecretRedactor.MIN_SECRET_LEN) secrets.add(value);
+            return (result.success ? "Erfolgreich\n\n" : "Fehlgeschlagen oder blockiert\n\n")
+                    + SecretRedactor.redact(result.output, secrets);
         });
     }
 
@@ -905,23 +917,45 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     private void showRunConfiguration() {
         String saved = prefs.getRawPref("ide_run_config_command");
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, 0, pad, 0);
         EditText command = new EditText(this);
         command.setSingleLine(true);
         command.setHint("Programm und Argumente, z. B. python main.py");
         command.setText(saved);
-        new AlertDialog.Builder(this).setTitle("Run-Konfiguration · Projekt-Root")
-                .setMessage("Wird lokal und ohne Shell ausgeführt. Änderungen bleiben auf diesem Gerät.")
-                .setView(command).setNegativeButton("Schließen", null)
+        EditText environment = new EditText(this);
+        environment.setSingleLine(false);
+        environment.setMinLines(2);
+        environment.setMaxLines(5);
+        environment.setHint("Optionale Umgebungsvariablen: NAME=Wert pro Zeile");
+        form.addView(command);
+        form.addView(environment);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Run-Konfiguration · Projekt-Root")
+                .setMessage("Lokal, ohne Shell. Umgebungsvariablen gelten nur für diesen Start und werden nicht gespeichert.")
+                .setView(form).setNegativeButton("Schließen", null)
                 .setNeutralButton("Speichern", (d, w) -> {
                     String value = command.getText().toString().trim();
                     if (value.isEmpty()) toast("Befehl darf nicht leer sein");
                     else { prefs.setRawPref("ide_run_config_command", value); toast("Run-Konfiguration gespeichert"); }
-                }).setPositiveButton("Speichern & starten", (d, w) -> {
+                }).setPositiveButton("Speichern & starten", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
                     String value = command.getText().toString().trim();
                     if (value.isEmpty()) { toast("Befehl darf nicht leer sein"); return; }
+                    final Map<String, String> env;
+                    try {
+                        env = RunEnvironment.parseLines(environment.getText().toString());
+                    } catch (IllegalArgumentException e) {
+                        environment.setError(e.getMessage());
+                        return;
+                    }
                     prefs.setRawPref("ide_run_config_command", value);
-                    runCommand(value);
-                }).show();
+                    dialog.dismiss();
+                    runCommand(value, env);
+                }));
+        dialog.show();
     }
 
     private void showProjectProfiles() {
