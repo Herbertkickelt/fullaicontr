@@ -1878,8 +1878,13 @@ public class MainActivity extends AppCompatActivity {
         try { ws.setActiveProject(prefs.getActiveProject()); }
         catch (Exception e) { ws.clearActiveProject(); prefs.setActiveProject(""); }
         AgentForegroundService.start(this, userText);
-        // 🛡 Approval-Gate: nur aktiv, wenn Auto-Approve AUS (Cline-Stil: jede Schreib-Op bestätigen)
-        ToolRegistry.APPROVAL = prefs.isAgentAutoApprove() ? null : buildApprovalHandler();   // Foreground-Service + WakeLock: Lauf überlebt Hintergrund
+        // 🛡 Approval-Gate: Auto-Approve gilt nie für das eigene Spiegelprojekt.
+        String activeProject = ws.getActiveProject();
+        String mirrorProject = prefs.getRawPref("self_improvement_project");
+        boolean selfMirror = activeProject != null && !activeProject.isEmpty()
+                && activeProject.equals(mirrorProject);
+        ToolRegistry.APPROVAL = (!prefs.isAgentAutoApprove() || selfMirror)
+                ? buildApprovalHandler() : null;
                 ToolRegistry.setCustomTools(com.fullaicontr.tools.CustomToolLoader.load(ws));   // Custom-Tools aus .fullaicontr/tools.json
         String mem = ContextInjector.combined(ws);   // AGENT.md + Skills (Projekt-Konventionen)
         boolean trivial = isTrivialInput(userText);   // "hi" & Co: keine Tools, direkte Antwort

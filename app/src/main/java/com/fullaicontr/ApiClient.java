@@ -37,7 +37,31 @@ public class ApiClient {
     public static void disableProxy() { currentProxy = null; rebuildClient(); }
 
     /** Läuft der lokale llama.cpp-Server? (für Route-Skip im Runner) */
-    public static boolean isLocalLlmUp() { return isPortOpen("127.0.0.1", 8080, 400); }
+    public static boolean isLocalLlmUp() {
+        return isPortOpen("127.0.0.1", 8080, 400)
+                || isPortOpen("127.0.0.1", 11434, 400)
+                || isPortOpen("127.0.0.1", 1234, 400);
+    }
+
+    public static boolean isLocalRuntimeUp(String provider, Prefs prefs) {
+        if (provider == null) return false;
+        String url = prefs == null ? "" : prefs.getProviderUrl(provider);
+        if (url == null || url.isEmpty()) {
+            ProviderInfo builtin = BUILTIN.get(provider);
+            url = builtin == null ? "" : builtin.baseUrl;
+        }
+        if (url == null || url.isEmpty()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            String host = uri.getHost();
+            if (host == null) return false;
+            int port = uri.getPort();
+            if (port < 0) port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+            return isPortOpen(host, port, 400);
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     // ===================== Automatischer IP-Wechsel (IpRotator) =====================
     // Sinnvoll bei keyless/IP-limitierten Providern: anonymes HF-Space (ZeroGPU-Kontingent pro IP),
@@ -169,6 +193,10 @@ public class ApiClient {
     static {
         // ---------- lokal / ohne Key ----------
         reg("LocalLLM", "http://127.0.0.1:8080/completion", "", "local", false, "", "", "Lokal auf dem Geraet (llama.cpp), gratis");
+        reg("Ollama", "http://127.0.0.1:11434/v1/chat/completions", "", "openai", false,
+                "", "", "Lokale Ollama-Runtime auf dem Geraet oder via LAN-Client, gratis");
+        reg("LM Studio", "http://127.0.0.1:1234/v1/chat/completions", "", "openai", false,
+                "", "", "Lokale LM-Studio-Runtime, OpenAI-kompatibel, gratis");
         reg("Pollinations", "https://text.pollinations.ai/openai/chat/completions", "openai-fast", "openai", false,
                 "", "", "Gratis OHNE Key: 1 Antwort / 45 s (Nemotron 3.5 Lightning)");
 
@@ -404,10 +432,15 @@ public class ApiClient {
         List<String> list = new ArrayList<>();
         for (String p : ALL_PROVIDERS) {
             if (p.equals(exclude)) continue;
-            if ("LocalLLM".equals(p)) { list.add(p); continue; }
+            if (isLocalRuntimeName(p)) { list.add(p); continue; }
             if (!needsKey(p, prefs) || !prefs.getApiKey(p).isEmpty()) list.add(p);
         }
         return list;
+    }
+
+    private static boolean isLocalRuntimeName(String provider) {
+        return "LocalLLM".equals(provider) || "Ollama".equals(provider)
+                || "LM Studio".equals(provider);
     }
 
     /**
@@ -419,7 +452,7 @@ public class ApiClient {
         final boolean uncensored = "Uncensored".equalsIgnoreCase(category);
         Collections.sort(out, new Comparator<String>() {
             int score(String p) {
-                if ("LocalLLM".equals(p)) return 3;
+                if (isLocalRuntimeName(p)) return 3;
                 ProviderInfo b = BUILTIN.get(p);
                 boolean keyless = b != null && !b.needsKey;
                 boolean unz = b != null && b.freeInfo != null && b.freeInfo.toLowerCase(Locale.GERMAN).contains("unzensiert");
@@ -474,7 +507,7 @@ public class ApiClient {
             Result last = null;
             String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
             for (String cand : cands) {
-                if ("LocalLLM".equals(cand) && !isPortOpen("127.0.0.1", 8080, 400)) continue;
+                if (isLocalRuntimeName(cand) && !isLocalRuntimeUp(cand, prefs)) continue;
                 long fbs = System.currentTimeMillis();
                 Result alt = callSingle(getProviderInfo(cand, prefs), prefs, history, userText, sysPrompt);
                 alt.latency = System.currentTimeMillis() - fbs;
@@ -506,7 +539,7 @@ public class ApiClient {
         List<String> tried = new ArrayList<>();
         String rotatedInfo = null;   // 🌐 IP-Wechsel bei Quota/429 (max. 1x pro Kette)
         for (String cand : orderedCandidates(getFallbackCandidates(prefs, prefProvider), category)) {
-            if ("LocalLLM".equals(cand) && !isPortOpen("127.0.0.1", 8080, 400)) continue;
+            if (isLocalRuntimeName(cand) && !isLocalRuntimeUp(cand, prefs)) continue;
             long fbs = System.currentTimeMillis();
             Result alt = callSingle(getProviderInfo(cand, prefs), prefs, history, userText, sysPrompt);
             alt.latency = System.currentTimeMillis()-fbs;

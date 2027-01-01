@@ -124,6 +124,16 @@ public class Workspace {
         return out;
     }
 
+    public boolean projectExists(String name) {
+        try {
+            String normalized = normalizeProjectName(name);
+            if (!isValidProjectName(normalized)) return false;
+            return new File(projectsDir(), normalized).isDirectory();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Aktiviert ein Projekt als ARBEITS-ORDNER (alle Tools arbeiten danach nur noch darin).
      *  IllegalArgumentException bei ungültigem Namen, IllegalStateException wenn nicht vorhanden. */
     public void setActiveProject(String name) {

@@ -212,6 +212,9 @@ public class WorkspaceTest {
     @Test public void createAndListProjects() {
         ws.createProject("Projekt A");
         ws.createProject("proj-b");
+        assertTrue(ws.projectExists("Projekt A"));
+        assertTrue(ws.projectExists("  proj-b  "));
+        assertFalse(ws.projectExists("missing"));
         // CASE_INSENSITIVE_ORDER: "proj-b" kommt vor "Projekt A" ('-' < 'e' im Vergleich)
         assertEquals(Arrays.asList("proj-b", "Projekt A"), ws.listProjects());
         assertTrue(Workspace.isValidProjectName("Mein App (v2)"));

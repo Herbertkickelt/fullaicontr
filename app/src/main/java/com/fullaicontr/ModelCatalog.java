@@ -214,6 +214,12 @@ public class ModelCatalog {
         // --- lokal ---
         list.add(new ModelEntry("Llama-3-8B Lexi Uncensored (lokal)", "LocalLLM",
                 "", U, NF_, "Eigener llama.cpp-Server auf dem Geraet", false, true, "http://127.0.0.1:8080/completion"));
+        list.add(new ModelEntry("Ollama (lokales Modell wählen)", "Ollama",
+                "", U, NF_, "Ollama auf 127.0.0.1:11434; Modell-ID wird per lokalen Laufzeiten erkannt",
+                false, true, "http://127.0.0.1:11434/v1"));
+        list.add(new ModelEntry("LM Studio (lokales Modell wählen)", "LM Studio",
+                "", U, NF_, "LM Studio auf 127.0.0.1:1234; Modell-ID wird per lokalen Laufzeiten erkannt",
+                false, true, "http://127.0.0.1:1234/v1"));
 
         // ===================== KOSTENLOS: OpenRouter :free (verifiziert) =====================
         list.add(new ModelEntry("Gemma 4 31B (free)", "OpenRouter", "google/gemma-4-31b-it:free", C, NF_, "Google Open-Weight, 262k, multimodal", true, true, OR));

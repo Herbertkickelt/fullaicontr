@@ -7,6 +7,7 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -43,6 +44,12 @@ public class ProviderKeysActivity extends AppCompatActivity {
         java.util.Collections.sort(providers, String.CASE_INSENSITIVE_ORDER);
 
         rows.addView(note("API-Key eintragen — wird automatisch gespeichert. Reihenfolge beim Agent: getestete Gratis-Anbieter zuerst (unger filterbar in den Einstellungen)."));
+
+        Button localDiscovery = new Button(this);
+        localDiscovery.setText("🖥 Lokale Modelle erkennen (Ollama / LM Studio / llama.cpp)");
+        localDiscovery.setContentDescription("Lokale Ollama-, LM-Studio- und llama.cpp-Modelle erkennen");
+        localDiscovery.setOnClickListener(v -> discoverLocalModels());
+        rows.addView(localDiscovery);
 
         for (String prov : providers) {
             ProviderInfo info = ApiClient.getProviderInfo(prov, prefs);
@@ -102,6 +109,62 @@ public class ProviderKeysActivity extends AppCompatActivity {
         }
 
         if (providers.isEmpty()) rows.addView(note("Keine Provider gefunden."));
+    }
+
+    private void discoverLocalModels() {
+        Toast.makeText(this, "Lokale Laufzeiten werden geprüft …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            java.util.List<LocalModelDiscovery.Result> runtimes =
+                    LocalModelDiscovery.discoverLocal();
+            java.util.List<String> choices = new java.util.ArrayList<>();
+            java.util.List<LocalModelDiscovery.Result> choiceRuntime =
+                    new java.util.ArrayList<>();
+            java.util.List<String> choiceModels = new java.util.ArrayList<>();
+            for (LocalModelDiscovery.Result runtime : runtimes) {
+                if (!runtime.reachable) continue;
+                if (runtime.models.isEmpty()) {
+                    choices.add(runtime.runtime + " · erreichbar, keine Modelle erkannt");
+                    choiceRuntime.add(runtime);
+                    choiceModels.add("");
+                } else {
+                    for (String model : runtime.models) {
+                        choices.add(runtime.runtime + " · " + model);
+                        choiceRuntime.add(runtime);
+                        choiceModels.add(model);
+                    }
+                }
+            }
+            runOnUiThread(() -> {
+                if (choices.isEmpty()) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("Keine lokalen Laufzeiten gefunden")
+                            .setMessage("Ollama (11434), LM Studio (1234) oder llama.cpp (8080) "
+                                    + "müssen auf dem Gerät oder in einem erlaubten HTTP-/HTTPS-Zugriff erreichbar sein.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Lokales Modell auswählen")
+                        .setItems(choices.toArray(new String[0]), (dialog, which) -> {
+                            LocalModelDiscovery.Result runtime = choiceRuntime.get(which);
+                            String model = choiceModels.get(which);
+                            if (runtime.runtime.equals("Ollama")) {
+                                prefs.setProviderUrl("Ollama",
+                                        LocalModelDiscovery.openAiBase("Ollama", runtime.baseUrl));
+                                if (!model.isEmpty()) prefs.setProviderModel("Ollama", model);
+                            } else if (runtime.runtime.equals("LM Studio")) {
+                                prefs.setProviderUrl("LM Studio",
+                                        LocalModelDiscovery.openAiBase("LM Studio", runtime.baseUrl));
+                                if (!model.isEmpty()) prefs.setProviderModel("LM Studio", model);
+                            } else {
+                                prefs.setProviderUrl("LocalLLM", runtime.baseUrl);
+                            }
+                            Toast.makeText(this, "Lokales Modell gewählt: "
+                                    + (model.isEmpty() ? runtime.runtime : model),
+                                    Toast.LENGTH_LONG).show();
+                        }).setNegativeButton("Abbrechen", null).show();
+            });
+        }, "local-model-discovery").start();
     }
 
     private TextView note(String text) {

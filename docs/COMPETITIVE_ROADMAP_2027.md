@@ -263,6 +263,12 @@ Beibehaltene Stärken:
   anzeigen, ersetzen und löschen. Skills werden weiterhin begrenzt und alphabetisch injiziert.
 - **G25 Pull-Request-Zusammenarbeit:** Das GitHub-Repo-Panel listet offene Pull Requests mit
   Nummer, Titel, Branchpaar und Autor; die GitHub-Seite lässt sich gezielt öffnen.
+- **G26 Lokale Modelle:** Ollama, LM Studio und llama.cpp werden als keylose Laufzeiten geführt.
+  Die Providerverwaltung erkennt verfügbare Modelle über Ollama `/api/tags` bzw. OpenAI-
+  kompatible `/v1/models` und setzt das gewählte Modell direkt für den Provider.
+- **Eigene-App-Self-Mirror:** Das Datei-Explorer-Projektmenü kann `Herbertkickelt/fullaicontr`
+  als isoliertes Projekt spiegeln. Schreib-, Lauf-, Restore- und Push-Werkzeuge benötigen dort
+  trotz globaler Auto-Approve-Einstellung eine einzelne Nutzerfreigabe.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

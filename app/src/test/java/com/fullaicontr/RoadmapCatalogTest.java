@@ -20,6 +20,7 @@ public class RoadmapCatalogTest {
         assertEquals("done", RoadmapCatalog.defaultStatus("g23-skills-prompt-packs"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g24-onboarding-templates"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g25-team-review"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("g26-offline-models"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g27-mobile-workbench"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g29-plugin-sdk"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g30-release-update-telemetry"));

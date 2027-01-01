@@ -1356,7 +1356,65 @@ public class FileExplorerActivity extends AppCompatActivity {
         importBtn.setOnClickListener(v -> { dlg.dismiss(); startZipImport(); });
         lay.addView(importBtn);
 
+        Button selfMirrorBtn = new Button(this);
+        selfMirrorBtn.setText("🪞 Eigene App als Spiegelprojekt");
+        selfMirrorBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            showSelfMirrorDialog();
+        });
+        lay.addView(selfMirrorBtn);
+
         dlg.show();
+    }
+
+    private void showSelfMirrorDialog() {
+        EditText nameInput = new EditText(this);
+        nameInput.setText("FullAiContr-Self");
+        nameInput.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("🪞 FullAiContr spiegeln")
+                .setMessage("Lädt den aktuellen GitHub-Stand von "
+                        + "Herbertkickelt/fullaicontr als isoliertes Projekt herunter. "
+                        + "Im Spiegelprojekt müssen Schreibaktionen einzeln bestätigt werden.")
+                .setView(nameInput)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Spiegelprojekt erstellen", (dialog, which) -> {
+                    String name = Workspace.normalizeProjectName(nameInput.getText().toString());
+                    if (!Workspace.isValidProjectName(name)) {
+                        toast("Ungültiger Projektname");
+                        return;
+                    }
+                    mirrorOwnRepository(name);
+                }).show();
+    }
+
+    private void mirrorOwnRepository(String projectName) {
+        runWorkbenchTask("Eigene App spiegeln", () -> {
+            if (ws.projectExists(projectName))
+                throw new IOException("Projekt existiert bereits: " + projectName);
+            try (InputStream zip = GitHubApi.openZipStream(
+                    prefs.getGitHubToken(), "Herbertkickelt", "fullaicontr", "main")) {
+                ProjectArchive.Stats stats = ProjectArchive.importZipFlat(ws, zip, projectName);
+                prefs.setRawPref("self_improvement_project", projectName);
+                prefs.setGitHubRepo(projectName, "Herbertkickelt/fullaicontr");
+                prefs.setGitHubBranch(projectName, "main");
+                prefs.setActiveProject(projectName);
+                try {
+                    new CheckpointManager(ws.getWorkspaceRoot()).snapshot(
+                            projectName, "self-mirror-" + System.currentTimeMillis(), ws.getRoot());
+                } catch (Exception ignored) { }
+                return "Spiegelprojekt erstellt: " + projectName + "\n"
+                        + stats.summary()
+                        + "\nSchreibaktionen im Agent benötigen weiterhin einzelne Freigaben.";
+            }
+        }, result -> {
+            if (!result.startsWith("Fehler:")) {
+                ws.setActiveProject(projectName);
+                updateSubtitle();
+                rebuild();
+            }
+            showWorkbenchResult("Eigene App spiegeln", result);
+        });
     }
 
     private void showNewProjectDialog() {
