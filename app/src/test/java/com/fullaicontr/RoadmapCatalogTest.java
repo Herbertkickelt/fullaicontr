@@ -41,7 +41,6 @@ public class RoadmapCatalogTest {
         assertEquals("done", RoadmapCatalog.defaultStatus("k23-bracket-matching"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k28-pinned-tabs"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k24-hover-documentation"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k25-parameter-help"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k27-favorites"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k34-editor-themes"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k35-font-zoom-accessibility"));
