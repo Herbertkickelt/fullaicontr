@@ -19,7 +19,9 @@ final class EditorFavorites {
         }
         if (path == null || path.trim().isEmpty()) return result;
         if (result.remove(path)) return result;
-        if (result.size() < boundedLimit) result.add(0, path);
+        if (boundedLimit == 0) return result;
+        result.add(0, path);
+        while (result.size() > boundedLimit) result.remove(result.size() - 1);
         return result;
     }
 }

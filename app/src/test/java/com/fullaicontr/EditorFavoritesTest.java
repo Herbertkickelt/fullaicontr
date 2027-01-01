@@ -13,9 +13,9 @@ public class EditorFavoritesTest {
     }
 
     @Test public void doesNotExceedFavoriteLimit() {
-        assertEquals(Arrays.asList("a"),
+        assertEquals(Arrays.asList("b"),
                 EditorFavorites.toggle(Arrays.asList("a"), "b", 1));
-        assertEquals(Arrays.asList("a", "b"),
+        assertEquals(Arrays.asList("d", "a"),
                 EditorFavorites.toggle(Arrays.asList("a", "b", "c"), "d", 2));
     }
 }
