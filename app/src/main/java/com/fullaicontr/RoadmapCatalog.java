@@ -51,7 +51,7 @@ final class RoadmapCatalog {
             "k46-run-environment-variables",
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap",
             "k04-completion", "k05-snippets-tab-stops",
-            "k07-quick-fixes", "k08-file-symbol-outline");
+            "k07-quick-fixes", "k08-file-symbol-outline", "k09-breadcrumb-navigation");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }

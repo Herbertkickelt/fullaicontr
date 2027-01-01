@@ -29,6 +29,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private final List<Buffer> buffers = new ArrayList<>();
     private LinearLayout tabs;
     private LinearLayout panes;
+    private LinearLayout breadcrumbs;
     private BreakpointManager breakpoints;
     private EditorRecoveryStore recoveryStore;
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
@@ -112,6 +113,14 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         tabScroll.addView(tabs);
         root.addView(tabScroll);
 
+        ScrollView breadcrumbScroll = new ScrollView(this);
+        breadcrumbScroll.setHorizontalScrollBarEnabled(true);
+        breadcrumbScroll.setFillViewport(false);
+        breadcrumbs = new LinearLayout(this);
+        breadcrumbs.setOrientation(LinearLayout.HORIZONTAL);
+        breadcrumbScroll.addView(breadcrumbs);
+        root.addView(breadcrumbScroll);
+
         panes = new LinearLayout(this);
         panes.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(panes, new LinearLayout.LayoutParams(
@@ -145,6 +154,58 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         for (int i = 0; i < selectable.size(); i++) names[i] = workspace.relPath(selectable.get(i));
         new AlertDialog.Builder(this).setTitle("Datei öffnen").setItems(names, (d, which) ->
                 openFile(workspace.relPath(selectable.get(which)))).setNegativeButton("Schließen", null).show();
+    }
+
+    private void showDirectoryPicker(String path) {
+        final File directory;
+        final List<File> entries;
+        try {
+            directory = workspace.resolve(path);
+            if (!directory.isDirectory()) {
+                toast("Ordner nicht gefunden");
+                return;
+            }
+            entries = workspace.listFiles(directory, false, 500);
+        } catch (Exception e) {
+            toast("Ordner konnte nicht geöffnet werden: " + e.getMessage());
+            return;
+        }
+        List<File> selectable = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        try {
+            for (File entry : entries) {
+                String relative = workspace.relPath(entry);
+                try {
+                    workspace.resolve(relative);
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                if (entry.isDirectory()) {
+                    selectable.add(entry);
+                    labels.add(entry.getName() + "/");
+                } else if (entry.length() <= 512 * 1024 && WorkspaceIdeTools.isTextFile(entry)) {
+                    selectable.add(entry);
+                    labels.add(entry.getName());
+                }
+            }
+        } catch (IOException e) {
+            toast("Ordnerinhalt konnte nicht geprüft werden: " + e.getMessage());
+            return;
+        }
+        if (selectable.isEmpty()) {
+            toast("Keine Unterordner oder Textdateien in diesem Ordner");
+            return;
+        }
+        String title = ".".equals(path) ? "Workspace"
+                : (workspace.getActiveProject() == null ? "" : workspace.getActiveProject() + "/") + path;
+        new AlertDialog.Builder(this).setTitle(title)
+                .setItems(labels.toArray(new String[0]), (dialog, selected) -> {
+                    File entry = selectable.get(selected);
+                    if (entry.isDirectory()) showDirectoryPicker(workspace.relPath(entry));
+                    else openFile(workspace.relPath(entry));
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
     }
 
     private void openFile(String path) {
@@ -192,6 +253,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             });
             tabs.addView(tab);
         }
+        renderBreadcrumbs();
         panes.removeAllViews();
         if (buffers.isEmpty()) {
             TextView empty = new TextView(this);
@@ -204,6 +266,37 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         if (split && splitIndex >= 0 && splitIndex < buffers.size() && splitIndex != activeIndex)
             panes.addView(editorPane(splitIndex), new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.MATCH_PARENT, 1));
+    }
+
+    private void renderBreadcrumbs() {
+        breadcrumbs.removeAllViews();
+        if (buffers.isEmpty() || activeIndex < 0 || activeIndex >= buffers.size()) return;
+        String project = workspace.getActiveProject();
+        addBreadcrumb(project == null ? "Workspace" : project, () -> showDirectoryPicker("."));
+        String[] parts = buffers.get(activeIndex).path.split("/");
+        String directory = "";
+        for (int i = 0; i < parts.length; i++) {
+            TextView separator = new TextView(this);
+            separator.setText(" › ");
+            separator.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            breadcrumbs.addView(separator);
+            String part = parts[i];
+            directory = directory.isEmpty() ? part : directory + "/" + part;
+            final String path = directory;
+            final boolean isFile = i == parts.length - 1;
+            addBreadcrumb(part, () -> {
+                if (isFile) select(activeIndex);
+                else showDirectoryPicker(path);
+            });
+        }
+    }
+
+    private void addBreadcrumb(String label, Runnable action) {
+        Button crumb = new Button(this);
+        crumb.setText(label);
+        crumb.setOnClickListener(v -> action.run());
+        breadcrumbs.addView(crumb, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     private View editorPane(int index) {

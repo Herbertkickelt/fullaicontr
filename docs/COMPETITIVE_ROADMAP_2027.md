@@ -173,6 +173,8 @@ Beibehaltene Stärken:
   ausschließlich in der aktuellen Zeile.
 - **K8 Dateisymbolübersicht:** Eine lokale zeilenbasierte Java-Heuristik listet Typen und Methoden
   mit Körper und springt im aktiven Tab zur Deklaration; sie ist kein vollständiger Parser.
+- **K9 Breadcrumb-Navigation:** Der aktive Dateipfad erscheint als horizontal scrollbare
+  Breadcrumb-Leiste; Ordnersegmente öffnen den jeweiligen Ordnerpicker für direkte Navigation.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
