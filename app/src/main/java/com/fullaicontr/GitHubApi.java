@@ -197,6 +197,29 @@ public class GitHubApi {
         return out;
     }
 
+    public static List<WorkflowRun> parseWorkflowRuns(String json) {
+        List<WorkflowRun> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray runs = root.optJSONArray("workflow_runs");
+            if (runs == null) return out;
+            for (int i = 0; i < runs.length(); i++) {
+                JSONObject run = runs.optJSONObject(i);
+                if (run == null) continue;
+                out.add(new WorkflowRun(run.optLong("id", 0),
+                        run.optString("name", ""),
+                        run.optString("status", ""),
+                        run.optString("conclusion", ""),
+                        run.optString("head_branch", ""),
+                        run.optString("head_sha", ""),
+                        run.optString("html_url", ""),
+                        run.optString("created_at", "")));
+            }
+        } catch (JSONException ignored) { }
+        return out;
+    }
+
     public static BlameResult parseBlame(String json) {
         if (json == null || json.trim().isEmpty()) return null;
         try {
@@ -423,6 +446,20 @@ public class GitHubApi {
         }
     }
 
+    public static GH<List<WorkflowRun>> listWorkflowRuns(String token, String owner, String repo,
+                                                         int limit) {
+        int per = Math.max(1, Math.min(100, limit));
+        String url = API_BASE + "/repos/" + owner + "/" + repo
+                + "/actions/runs?per_page=" + per;
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            return GH.ok(parseWorkflowRuns(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
     /** GET commits filtered to an exact repository path; all query values are URL-encoded. */
     public static GH<List<CommitEntry>> listFileCommits(String token, String owner, String repo,
                                                         String branch, String path, int limit) {
@@ -528,6 +565,22 @@ public class GitHubApi {
             if (message == null) return "";
             int nl = message.indexOf('\n');
             return (nl < 0 ? message : message.substring(0, nl)).trim();
+        }
+    }
+
+    public static class WorkflowRun {
+        public final long id;
+        public final String name, status, conclusion, branch, sha, url, createdAt;
+        WorkflowRun(long id, String name, String status, String conclusion,
+                    String branch, String sha, String url, String createdAt) {
+            this.id = id;
+            this.name = name == null ? "" : name;
+            this.status = status == null ? "" : status;
+            this.conclusion = conclusion == null ? "" : conclusion;
+            this.branch = branch == null ? "" : branch;
+            this.sha = sha == null ? "" : sha;
+            this.url = url == null ? "" : url;
+            this.createdAt = createdAt == null ? "" : createdAt;
         }
     }
 

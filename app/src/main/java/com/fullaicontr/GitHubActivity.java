@@ -2,7 +2,9 @@ package com.fullaicontr;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -465,6 +467,11 @@ public class GitHubActivity extends AppCompatActivity {
         fileHistoryBtn.setOnClickListener(v -> promptFileHistoryPath(selectedRepo));
         repoPanel.addView(fileHistoryBtn);
 
+        Button ciBtn = new Button(this);
+        ciBtn.setText("🧪 GitHub Actions / CI-Status");
+        ciBtn.setOnClickListener(v -> showWorkflowRuns(selectedRepo));
+        repoPanel.addView(ciBtn);
+
         // Commit-Log
         TextView logTitle = new TextView(this);
         logTitle.setText("📜 Commit-Log (letzte 20) – tippen für Diff");
@@ -601,6 +608,59 @@ public class GitHubActivity extends AppCompatActivity {
             if (override != null && !override.isEmpty()) return override;
         }
         return repoInfo.defaultBranch == null ? "" : repoInfo.defaultBranch;
+    }
+
+    private void showWorkflowRuns(GitHubApi.RepoInfo repoInfo) {
+        if (busy) return;
+        String[] ownerRepo = GitHubApi.splitOwnerRepo(repoInfo.fullName);
+        if (ownerRepo == null) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String owner = ownerRepo[0], repo = ownerRepo[1];
+        uiStatus("⏳ CI-Läufe werden geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<List<GitHubApi.WorkflowRun>> res =
+                    GitHubApi.listWorkflowRuns(token, owner, repo, 15);
+            ui(() -> {
+                uiStatus("");
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (res.data.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("GitHub Actions")
+                            .setMessage("Keine Workflow-Läufe gefunden.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                String[] items = new String[res.data.size()];
+                for (int i = 0; i < res.data.size(); i++) {
+                    GitHubApi.WorkflowRun run = res.data.get(i);
+                    String result = run.conclusion.isEmpty() ? run.status : run.conclusion;
+                    items[i] = "• " + run.name + " · " + result
+                            + (run.branch.isEmpty() ? "" : "\n  ⑂ " + run.branch)
+                            + (run.sha.isEmpty() ? "" : " · " + run.sha.substring(0, Math.min(8, run.sha.length())))
+                            + (run.createdAt.isEmpty() ? "" : "\n  " + fmtDate(run.createdAt));
+                }
+                new AlertDialog.Builder(this).setTitle("GitHub Actions / letzte 15 Läufe")
+                        .setItems(items, (dialog, which) -> openExternalUrl(
+                                res.data.get(which).url))
+                        .setPositiveButton("Schließen", null).show();
+            });
+        });
+    }
+
+    private void openExternalUrl(String url) {
+        if (url == null || !url.startsWith("https://github.com/")) {
+            Toast.makeText(this, "Ungültige GitHub-URL", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "URL konnte nicht geöffnet werden", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void loadCommits(GitHubApi.RepoInfo r) {

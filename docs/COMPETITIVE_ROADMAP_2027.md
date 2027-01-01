@@ -253,6 +253,9 @@ Beibehaltene Stärken:
 - **K44/K45 Testverlauf:** Der Workbench speichert bis zu zehn kurze Testläufe lokal und erlaubt
   das Wiederholen des letzten Filters. Ausgabe-, Pfad- und Filterdaten werden nicht dauerhaft
   ausführlich gespeichert.
+- **G13 GitHub-CI-Status:** Das Repo-Panel lädt die letzten GitHub-Actions-Läufe und zeigt
+  Workflowname, Status, Branch, Commit-SHA und Erstellungszeit. Ein Lauf lässt sich direkt auf
+  GitHub öffnen; lokale Workflow-Ausführung und PR-Check-Steuerung bleiben offen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

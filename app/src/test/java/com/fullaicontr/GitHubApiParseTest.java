@@ -120,6 +120,24 @@ public class GitHubApiParseTest {
     }
 
     @Test
+    public void workflowRunsParseStatusBranchAndConclusion() {
+        List<GitHubApi.WorkflowRun> runs = GitHubApi.parseWorkflowRuns("{\"workflow_runs\":["
+                + "{\"id\":123,\"name\":\"Android CI\",\"status\":\"completed\","
+                + "\"conclusion\":\"success\",\"head_branch\":\"main\","
+                + "\"head_sha\":\"abcdef123456\",\"html_url\":\"https://github.com/o/r/actions/runs/123\","
+                + "\"created_at\":\"2027-01-01T12:00:00Z\"}]}");
+        assertEquals(1, runs.size());
+        GitHubApi.WorkflowRun run = runs.get(0);
+        assertEquals(123, run.id);
+        assertEquals("Android CI", run.name);
+        assertEquals("completed", run.status);
+        assertEquals("success", run.conclusion);
+        assertEquals("main", run.branch);
+        assertTrue(run.url.startsWith("https://github.com/"));
+        assertTrue(run.sha.startsWith("abcdef"));
+    }
+
+    @Test
     public void reconnectRetriesOnlyTransientReadFailures() {
         assertTrue(GitHubApi.isRetryableReadStatus(500));
         assertTrue(GitHubApi.isRetryableReadStatus(502));

@@ -13,6 +13,7 @@ public class RoadmapCatalogTest {
     @Test public void defaultsDistinguishImplementedPartialAndPlannedWork() {
         assertEquals("done", RoadmapCatalog.defaultStatus("k01-line-numbers-goto"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g12-test-explorer"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("g13-ci-cd"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g14-run-profiles-environment"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k17-git-file-status"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k44-rerun-single-test"));

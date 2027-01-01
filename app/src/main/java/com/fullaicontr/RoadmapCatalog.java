@@ -46,6 +46,7 @@ final class RoadmapCatalog {
             "k39-open-in-external-app", "k40-filesystem-watcher", "k29-drag-drop-tabs",
             "k20-encoding-selection", "k21-line-ending-selection",
             "k48-local-activity-logs", "g12-test-explorer",
+            "g13-ci-cd",
             "g14-run-profiles-environment", "k17-git-file-status",
             "k44-rerun-single-test", "k45-test-filter", "k46-run-environment-variables",
             "k25-parameter-help", "k26-inlay-hints", "k32-keyboard-shortcuts",
