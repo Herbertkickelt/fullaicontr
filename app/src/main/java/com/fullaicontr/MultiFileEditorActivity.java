@@ -90,6 +90,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         historyActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(historyActions, "Undo", v -> undoBuffer());
         addAction(historyActions, "Redo", v -> redoBuffer());
+        addAction(historyActions, "Vorschläge", v -> showCompletions());
         root.addView(historyActions);
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -333,6 +334,40 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         buffer.cursor = Math.min(buffer.cursor, buffer.text.length());
         render();
         scheduleRecoverySave();
+    }
+
+    private void showCompletions() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        int cursor = editor.getSelectionStart();
+        List<String> sources = new ArrayList<>();
+        for (Buffer buffer : buffers) sources.add(buffer.text);
+        List<String> suggestions = EditorCompletion.suggestions(sources,
+                editor.getText().toString(), cursor, 40);
+        if (suggestions.isEmpty()) {
+            toast("Keine lokalen Wortvorschläge für diesen Präfix");
+            return;
+        }
+        String[] choices = suggestions.toArray(new String[0]);
+        int completionCursor = cursor;
+        new AlertDialog.Builder(this)
+                .setTitle("Lokale Wortvorschläge")
+                .setItems(choices, (dialog, selected) -> {
+                    EditorCompletion.Result completion = EditorCompletion.complete(
+                            editor.getText().toString(), completionCursor, choices[selected]);
+                    editor.getText().replace(0, editor.length(), completion.text);
+                    editor.setSelection(completion.cursor);
+                    editor.requestFocus();
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
     }
 
     private void toggleFold() {

@@ -162,6 +162,8 @@ Beibehaltene Stärken:
   markiert den sichtbaren Bereich und navigiert per Tippen zur passenden Quellzeile.
 - **K22 Einrückungs-/Tab-Einstellungen:** Die Einstellungen bieten 2-, 4- und 8-Leerzeichen
   sowie echte Tab-Zeichen. Der Editor verwendet die gespeicherte Einstellung für Tab-Einrückung.
+- **K4 Auto-Vervollständigung:** Manuelle, bounded Wortvorschläge matchen Bezeichner aus den
+  geöffneten Editor-Tabs. Die Funktion ist rein lokal und heuristisch; sie ersetzt kein LSP.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
