@@ -484,8 +484,10 @@ public class GitHubActivity extends AppCompatActivity {
         EditText path = new EditText(this);
         path.setSingleLine(true);
         path.setHint("Relativer Repo-Pfad, z. B. app/src/Main.java");
+        String branch = selectedBranch(repo);
         new AlertDialog.Builder(this).setTitle("Dateiverlauf")
-                .setMessage("Zeigt Commits, die diese Datei im ausgewählten Branch geändert haben.")
+                .setMessage("Branch: " + (branch.isEmpty() ? "Repo-Standard" : branch)
+                        + "\nZeigt Commits, die diese Datei geändert haben.")
                 .setView(path).setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Laden", (dialog, which) -> {
                     String filePath = path.getText().toString().trim();
@@ -504,10 +506,11 @@ public class GitHubActivity extends AppCompatActivity {
         busy = true;
         final String token = prefs.getGitHubToken();
         final String owner = ownerRepo[0], repo = ownerRepo[1];
+        final String branch = selectedBranch(repoInfo);
         uiStatus("⏳ Dateiverlauf wird geladen …");
         net.execute(() -> {
             GitHubApi.GH<List<GitHubApi.CommitEntry>> res =
-                    GitHubApi.listFileCommits(token, owner, repo, repoInfo.defaultBranch, path, 30);
+                    GitHubApi.listFileCommits(token, owner, repo, branch, path, 30);
             ui(() -> {
                 uiStatus("");
                 busy = false;
@@ -536,6 +539,16 @@ public class GitHubActivity extends AppCompatActivity {
         });
     }
 
+    private String selectedBranch(GitHubApi.RepoInfo repoInfo) {
+        String project = prefs.getActiveProject();
+        if (project != null && !project.isEmpty()
+                && repoInfo.fullName.equals(prefs.getGitHubRepo(project))) {
+            String override = prefs.getGitHubBranch(project);
+            if (override != null && !override.isEmpty()) return override;
+        }
+        return repoInfo.defaultBranch == null ? "" : repoInfo.defaultBranch;
+    }
+
     private void loadCommits(GitHubApi.RepoInfo r) {
         if (busy) return;
         busy = true;
@@ -543,7 +556,7 @@ public class GitHubActivity extends AppCompatActivity {
         String[] or = GitHubApi.splitOwnerRepo(r.fullName);
         if (or == null) { busy = false; return; }
         final String owner = or[0], repo = or[1];
-        final String branch = r.defaultBranch;
+        final String branch = selectedBranch(r);
         net.execute(() -> {
             GitHubApi.GH<List<GitHubApi.CommitEntry>> res = GitHubApi.listCommits(token, owner, repo, branch, 20);
             ui(() -> {

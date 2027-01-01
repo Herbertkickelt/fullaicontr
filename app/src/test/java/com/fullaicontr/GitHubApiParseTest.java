@@ -116,6 +116,18 @@ public class GitHubApiParseTest {
                 GitHubApi.listFileCommits(null, "owner", "repo", "main", tooLong, 20).error);
     }
 
+    @Test
+    public void reconnectRetriesOnlyTransientReadFailures() {
+        assertTrue(GitHubApi.isRetryableReadStatus(500));
+        assertTrue(GitHubApi.isRetryableReadStatus(502));
+        assertTrue(GitHubApi.isRetryableReadStatus(503));
+        assertTrue(GitHubApi.isRetryableReadStatus(504));
+        assertFalse(GitHubApi.isRetryableReadStatus(200));
+        assertFalse(GitHubApi.isRetryableReadStatus(401));
+        assertFalse(GitHubApi.isRetryableReadStatus(404));
+        assertFalse(GitHubApi.isRetryableReadStatus(429));
+    }
+
     // =====================================================================================
     // /repos/{owner}/{repo}/commits/{sha} (Commit-Diff K12 #8)
     // =====================================================================================

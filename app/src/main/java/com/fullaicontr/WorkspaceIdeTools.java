@@ -403,7 +403,11 @@ public final class WorkspaceIdeTools {
                     + "def test_main_runs():\n    main()\n");
             files.put("README.md", "# Python starter\n\nRun `python starter.py`.\n");
         } else if ("web-app".equals(id)) {
-            files.put("index.html", template("web"));
+            files.put("index.html", "<!doctype html>\n<html lang=\"en\">\n<head>\n"
+                    + "<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                    + "<title>Web starter</title>\n<link rel=\"stylesheet\" href=\"styles.css\">\n"
+                    + "</head>\n<body>\n<main><h1>Hello, world!</h1></main>\n"
+                    + "<script src=\"app.js\"></script>\n</body>\n</html>\n");
             files.put("styles.css", "body { font: 1rem system-ui; margin: 2rem; }\n");
             files.put("app.js", "document.querySelector('h1').textContent = 'Hello, world!';\n");
             files.put("README.md", "# Web starter\n\nOpen `index.html` in a browser.\n");

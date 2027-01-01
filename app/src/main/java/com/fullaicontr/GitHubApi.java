@@ -40,6 +40,7 @@ public class GitHubApi {
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)   // PUT/zipball können länger dauern
+            .retryOnConnectionFailure(true)
             .build();
 
     // =====================================================================================
@@ -268,9 +269,42 @@ public class GitHubApi {
         return r.body() == null ? "" : r.body().string();
     }
 
+    private static Response executeGetWithReconnect(Request request) throws IOException {
+        if (!"GET".equals(request.method()))
+            throw new IllegalArgumentException("Reconnect-Wiederholung ist nur für GET erlaubt");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Response response = CLIENT.newCall(request).execute();
+                if (attempt == 0 && isRetryableReadStatus(response.code())) {
+                    response.close();
+                    waitBeforeReadRetry();
+                    continue;
+                }
+                return response;
+            } catch (IOException e) {
+                if (attempt != 0 || Thread.currentThread().isInterrupted()) throw e;
+                waitBeforeReadRetry();
+            }
+        }
+        throw new IOException("GET-Wiederholung ausgeschöpft");
+    }
+
+    static boolean isRetryableReadStatus(int statusCode) {
+        return statusCode == 500 || statusCode == 502 || statusCode == 503 || statusCode == 504;
+    }
+
+    private static void waitBeforeReadRetry() throws IOException {
+        try {
+            Thread.sleep(350);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException("Wiederholung durch Abbruch unterbrochen");
+        }
+    }
+
     /** GET /user – Token verifizieren und Login liefern. */
     public static GH<RepoUser> verifyToken(String token) {
-        try (Response r = CLIENT.newCall(request(API_BASE + "/user", token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(API_BASE + "/user", token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             RepoUser u = parseUser(body);
@@ -282,8 +316,8 @@ public class GitHubApi {
 
     /** GET /user/repos – eigene Repos, nach letztem Push sortiert, max. 100. */
     public static GH<List<RepoInfo>> listRepos(String token) {
-        try (Response r = CLIENT.newCall(request(API_BASE + "/user/repos?sort=pushed&per_page=100", token)
-                .build()).execute()) {
+        try (Response r = executeGetWithReconnect(
+                request(API_BASE + "/user/repos?sort=pushed&per_page=100", token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseRepos(body));
@@ -294,8 +328,8 @@ public class GitHubApi {
 
     /** GET /repos/{owner}/{repo} – Repo-Info (Default-Branch, Beschreibung …). */
     public static GH<RepoInfo> repoInfo(String token, String owner, String repo) {
-        try (Response r = CLIENT.newCall(request(API_BASE + "/repos/" + owner + "/" + repo, token)
-                .build()).execute()) {
+        try (Response r = executeGetWithReconnect(
+                request(API_BASE + "/repos/" + owner + "/" + repo, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             List<RepoInfo> one = parseRepos("[" + body + "]");
@@ -311,7 +345,7 @@ public class GitHubApi {
         int per = Math.max(1, Math.min(100, limit));
         String url = API_BASE + "/repos/" + owner + "/" + repo
                 + "/commits?per_page=" + per + (branch == null || branch.isEmpty() ? "" : "&sha=" + encodeQuery(branch));
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseCommits(body));
@@ -328,7 +362,7 @@ public class GitHubApi {
         if (normalizedPath.length() > 4096) return GH.fail("Dateipfad ist zu lang");
         int per = Math.max(1, Math.min(100, limit));
         String url = fileCommitsUrl(owner, repo, branch, normalizedPath, per);
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseCommits(body));
@@ -399,7 +433,7 @@ public class GitHubApi {
      */
     public static GH<CommitDetail> commitDetail(String token, String owner, String repo, String sha) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/commits/" + sha;
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             CommitDetail d = parseCommitDetail(body);
@@ -418,7 +452,7 @@ public class GitHubApi {
             throws IOException {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/zipball"
                 + (branch == null || branch.isEmpty() ? "" : "?ref=" + branch);
-        Response r = CLIENT.newCall(request(url, token).build()).execute();
+        Response r = executeGetWithReconnect(request(url, token).build());
         if (!r.isSuccessful()) {
             String body = "";
             try { body = readBody(r); } catch (IOException ignored) { }
@@ -443,7 +477,7 @@ public class GitHubApi {
     public static GH<String> getFileSha(String token, String owner, String repo, String branch, String path) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/contents/" + encodePath(path)
                 + "?ref=" + (branch == null ? "" : branch);
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (r.code() == 404) return GH.ok(null);   // nicht vorhanden → neu anlegen
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
@@ -508,7 +542,7 @@ public class GitHubApi {
     /** GET /repos/{o}/{r}/git/ref/heads/{branch} → HEAD-Commit-sha. */
     public static GH<String> getHeadSha(String token, String owner, String repo, String branch) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/ref/heads/" + branch;
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             String sha = parseRefSha(body);
@@ -525,7 +559,7 @@ public class GitHubApi {
     /** GET /repos/{o}/{r}/branches – Branch-Namen für den Wechsel-Dialog (max. 100). */
     public static GH<List<String>> listBranches(String token, String owner, String repo) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/branches?per_page=100";
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseBranchNames(body));
@@ -553,7 +587,7 @@ public class GitHubApi {
     /** GET /repos/{o}/{r}/git/commits/{sha} → tree-sha dieses Commits. */
     public static GH<String> getTreeShaOfCommit(String token, String owner, String repo, String commitSha) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/commits/" + commitSha;
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             String sha = parseCommitTreeSha(body);
@@ -567,7 +601,7 @@ public class GitHubApi {
      *  fail bei truncated (zu großer Tree). */
     public static GH<Map<String, String>> getTree(String token, String owner, String repo, String treeSha) {
         String url = API_BASE + "/repos/" + owner + "/" + repo + "/git/trees/" + treeSha + "?recursive=1";
-        try (Response r = CLIENT.newCall(request(url, token).build()).execute()) {
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             if (isTreeTruncated(body))

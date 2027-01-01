@@ -225,6 +225,9 @@ Beibehaltene Stärken:
   sichern; das Sichern verändert den Arbeitsstand nicht. Vor jeder Wiederherstellung wird der
   aktuelle Zustand ebenfalls vollständig gesichert. Das ist kein Git-Index-Stash und leert den
   Arbeitsbaum nicht automatisch.
+- **K43 Netzwerk-Reconnect:** GitHub-GETs wiederholen bei Verbindungsfehlern vor der Antwort
+  sowie ausgewählten transienten 5xx-Antworten einmal mit kurzer Pause. Schreibende Requests und
+  429-Rate-Limit-Antworten werden nicht automatisch wiederholt.
 - **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
   vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
 - **K37 Hintergrund-Aktionsmeldungen:** Workbench-Aktionen informieren bei Abschluss oder Fehler

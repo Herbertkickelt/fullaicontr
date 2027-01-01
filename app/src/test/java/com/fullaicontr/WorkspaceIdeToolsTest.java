@@ -92,7 +92,8 @@ public class WorkspaceIdeToolsTest {
         assertTrue(pythonFiles.get("pyproject.toml").contains("starter-python"));
 
         java.util.Map<String, String> webFiles = WorkspaceIdeTools.starterTemplateFiles("web-app");
-        assertTrue(webFiles.containsKey("index.html"));
+        assertTrue(webFiles.get("index.html").contains("href=\"styles.css\""));
+        assertTrue(webFiles.get("index.html").contains("src=\"app.js\""));
         assertTrue(webFiles.containsKey("styles.css"));
         assertTrue(webFiles.containsKey("app.js"));
 

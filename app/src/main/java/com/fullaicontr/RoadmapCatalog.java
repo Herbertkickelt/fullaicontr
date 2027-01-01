@@ -61,7 +61,7 @@ final class RoadmapCatalog {
             "k07-quick-fixes", "k08-file-symbol-outline",
             "k24-hover-documentation", "k25-parameter-help", "k33-configurable-keymaps",
             "k30-multicursor", "k49-update-rollback-hints", "k15-git-blame",
-            "k16-git-stash", "k37-action-error-notifications");
+            "k16-git-stash", "k37-action-error-notifications", "k43-network-reconnect");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }
