@@ -256,6 +256,13 @@ Beibehaltene Stärken:
 - **G13 GitHub-CI-Status:** Das Repo-Panel lädt die letzten GitHub-Actions-Läufe und zeigt
   Workflowname, Status, Branch, Commit-SHA und Erstellungszeit. Ein Lauf lässt sich direkt auf
   GitHub öffnen; lokale Workflow-Ausführung und PR-Check-Steuerung bleiben offen.
+- **G17 Lauf-Recovery:** Unterbrochene Agent-Läufe werden beim App-Start aus einem laufenden
+  Zustand in einen abgestürzten Zustand überführt und können mit einem Klick zurück ins
+  Eingabefeld gesetzt werden.
+- **G23 Projekt-Skills:** Der Coding-Workbench verwaltet `.fullaicontr/skills/*.md` mit erstellen,
+  anzeigen, ersetzen und löschen. Skills werden weiterhin begrenzt und alphabetisch injiziert.
+- **G25 Pull-Request-Zusammenarbeit:** Das GitHub-Repo-Panel listet offene Pull Requests mit
+  Nummer, Titel, Branchpaar und Autor; die GitHub-Seite lässt sich gezielt öffnen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

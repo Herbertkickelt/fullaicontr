@@ -1,6 +1,7 @@
 package com.fullaicontr;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -31,6 +32,46 @@ public final class ContextInjector {
     static final String SEPARATOR = "---- Skills ----";
 
     private ContextInjector() { }
+
+    public static List<String> skillNames(Workspace ws) {
+        if (ws == null) return Collections.emptyList();
+        try {
+            File dir = ws.resolve(".fullaicontr/skills");
+            File[] files = dir.listFiles();
+            if (files == null) return Collections.emptyList();
+            List<String> names = new ArrayList<>();
+            for (File file : files)
+                if (file.isFile() && file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".md"))
+                    names.add(file.getName());
+            Collections.sort(names);
+            return Collections.unmodifiableList(names);
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    public static void writeSkill(Workspace ws, String name, String content) throws IOException {
+        if (ws == null) throw new IOException("Workspace fehlt");
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,64}\\.md"))
+            throw new IOException("Ungültiger Skillname (nur Buchstaben, Zahlen, _ und -, mit .md)");
+        if (content == null) content = "";
+        if (content.length() > SKILL_CAP)
+            throw new IOException("Skill überschreitet das Größenlimit von " + SKILL_CAP + " Zeichen");
+        File dir = ws.resolve(".fullaicontr/skills");
+        if (!dir.isDirectory() && !dir.mkdirs())
+            throw new IOException("Skill-Ordner konnte nicht angelegt werden");
+        ws.writeFile(new File(dir, name), content);
+    }
+
+    public static boolean deleteSkill(Workspace ws, String name) throws IOException {
+        if (ws == null) throw new IOException("Workspace fehlt");
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,64}\\.md"))
+            throw new IOException("Ungültiger Skillname");
+        File file = ws.resolve(".fullaicontr/skills/" + name);
+        if (!file.isFile()) return false;
+        if (!file.delete()) throw new IOException("Skill konnte nicht gelöscht werden");
+        return true;
+    }
 
     /** Liest {@code <Arbeits-Root>/AGENT.md} (cap 8000); nicht vorhanden/Fehler → "". */
     public static String projectMemory(Workspace ws) {

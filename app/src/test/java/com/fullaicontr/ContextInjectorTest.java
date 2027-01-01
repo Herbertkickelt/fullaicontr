@@ -85,6 +85,25 @@ public class ContextInjectorTest {
     }
 
     @Test
+    public void skillCrudCreatesListsUpdatesAndDeletesSafely() throws Exception {
+        ContextInjector.writeSkill(ws, "review.md", "Prüfe Fehler und Secrets.");
+        assertEquals(java.util.Arrays.asList("review.md"), ContextInjector.skillNames(ws));
+        assertTrue(ContextInjector.skills(ws).contains("Prüfe Fehler"));
+
+        ContextInjector.writeSkill(ws, "review.md", "Aktualisierte Regeln.");
+        assertTrue(ContextInjector.skills(ws).contains("Aktualisierte Regeln"));
+        assertTrue(ContextInjector.deleteSkill(ws, "review.md"));
+        assertTrue(ContextInjector.skillNames(ws).isEmpty());
+
+        try {
+            ContextInjector.writeSkill(ws, "../escape.md", "not allowed");
+            fail("invalid skill names must be rejected");
+        } catch (java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("Ungültiger Skillname"));
+        }
+    }
+
+    @Test
     public void skillsIgnoreNonMarkdownFiles() throws Exception {
         File dir = skillsDir();
         ws.writeFile(new File(dir, "notes.txt"), "kein Skill");

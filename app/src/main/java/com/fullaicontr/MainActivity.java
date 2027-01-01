@@ -295,12 +295,18 @@ public class MainActivity extends AppCompatActivity {
         // 💥 Crash-Recovery: App wurde während eines Agent-Laufs beendet?
         if (prefs.hasCrashedRun()) {
             final AgentRunState st = AgentRunState.parse(prefs.getAgentRunState());
-            if (st != null && st.isCrashed() && !st.task.isEmpty()) {
+            if (st != null && st.isRunning()) {
+                prefs.setAgentRunState(AgentRunState.toJson(st.task, st.provider,
+                        st.startedAt, AgentRunState.STATUS_CRASHED,
+                        st.historySize, st.historyJson));
+            }
+            final AgentRunState crashed = AgentRunState.parse(prefs.getAgentRunState());
+            if (crashed != null && crashed.isCrashed() && !crashed.task.isEmpty()) {
                 new AlertDialog.Builder(this)
                         .setTitle("Lauf abgebrochen")
                         .setMessage("Die Aufgabe wurde unterbrochen (App beendet?):\n\n\""
-                                + (st.task.length() > 200 ? st.task.substring(0, 200) + "…" : st.task) + "\"\n\nAufgabe wieder ins Eingabefeld legen?")
-                        .setPositiveButton("Ja, fortsetzen", (d2, w2) -> inputText.setText(st.task))
+                                + (crashed.task.length() > 200 ? crashed.task.substring(0, 200) + "…" : crashed.task) + "\"\n\nAufgabe wieder ins Eingabefeld legen?")
+                        .setPositiveButton("Ja, fortsetzen", (d2, w2) -> inputText.setText(crashed.task))
                         .setNegativeButton("Verwerfen", null)
                         .show();
             }

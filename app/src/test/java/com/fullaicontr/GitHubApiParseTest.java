@@ -138,6 +138,23 @@ public class GitHubApiParseTest {
     }
 
     @Test
+    public void pullRequestsParseHeadBaseAndAuthor() {
+        List<GitHubApi.PullRequestEntry> prs = GitHubApi.parsePullRequests("["
+                + "{\"number\":42,\"title\":\"Fix CI\",\"state\":\"open\","
+                + "\"head\":{\"ref\":\"feature-ci\"},\"base\":{\"ref\":\"main\"},"
+                + "\"html_url\":\"https://github.com/o/r/pull/42\","
+                + "\"user\":{\"login\":\"Herbert\"}}]");
+        assertEquals(1, prs.size());
+        GitHubApi.PullRequestEntry pr = prs.get(0);
+        assertEquals(42, pr.number);
+        assertEquals("Fix CI", pr.title);
+        assertEquals("feature-ci", pr.head);
+        assertEquals("main", pr.base);
+        assertEquals("Herbert", pr.user);
+        assertTrue(pr.url.startsWith("https://github.com/"));
+    }
+
+    @Test
     public void reconnectRetriesOnlyTransientReadFailures() {
         assertTrue(GitHubApi.isRetryableReadStatus(500));
         assertTrue(GitHubApi.isRetryableReadStatus(502));

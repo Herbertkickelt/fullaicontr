@@ -272,7 +272,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile",
                 "🔎 Lokale Diagnostik", "🔁 Symbol umbenennen", "↗ Call-/Referenzsuche",
                 "🧹 Linter-Übersicht", "📊 Git-Dateistatus", "🎯 Test filtern/einzeln ausführen",
-                ".* Regex-Suche", "↻ Letzten Test erneut ausführen"
+                ".* Regex-Suche", "↻ Letzten Test erneut ausführen", "🧩 Projekt-Skills"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -302,6 +302,7 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 21: promptText("Projektweite Regex-Suche", "Regulärer Ausdruck",
                                 this::searchProjectRegex); break;
                         case 22: rerunLastTest(); break;
+                        case 23: showSkillManager(); break;
                         default: break;
                     }
                 }).show();
@@ -330,6 +331,7 @@ public class FileExplorerActivity extends AppCompatActivity {
         actions.add(new PaletteAction("Tests ausführen", this::runTests));
         actions.add(new PaletteAction("Test filtern/einzeln ausführen", this::promptTestFilter));
         actions.add(new PaletteAction("Letzten Test erneut ausführen", this::rerunLastTest));
+        actions.add(new PaletteAction("Projekt-Skills verwalten", this::showSkillManager));
         actions.add(new PaletteAction("Run-Konfiguration", this::showRunConfiguration));
         actions.add(new PaletteAction("Geheimnisse prüfen", this::scanSecrets));
         actions.add(new PaletteAction("Merge-Konflikte", this::showMergeConflicts));
@@ -584,6 +586,104 @@ public class FileExplorerActivity extends AppCompatActivity {
         } catch (Exception e) {
             toast("Testverlauf konnte nicht gelesen werden");
         }
+    }
+
+    private void showSkillManager() {
+        List<String> names = ContextInjector.skillNames(ws);
+        String[] actions = names.isEmpty()
+                ? new String[]{"Skill erstellen"}
+                : new String[names.size() + 1];
+        if (!names.isEmpty()) {
+            for (int i = 0; i < names.size(); i++) actions[i] = names.get(i);
+            actions[names.size()] = "Neuen Skill erstellen";
+        }
+        new AlertDialog.Builder(this).setTitle("Projekt-Skills")
+                .setItems(actions, (dialog, which) -> {
+                    if (names.isEmpty() || which == names.size()) showCreateSkill();
+                    else showSkillOptions(names.get(which));
+                }).setNegativeButton("Schließen", null).show();
+    }
+
+    private void showCreateSkill() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        form.setPadding(pad, pad / 2, pad, pad / 2);
+        EditText name = new EditText(this);
+        name.setHint("Skill-Dateiname, z. B. review.md");
+        name.setSingleLine(true);
+        EditText content = new EditText(this);
+        content.setHint("Skill-Inhalt für spätere Agent-Läufe");
+        content.setMinLines(4);
+        form.addView(name);
+        form.addView(content);
+        new AlertDialog.Builder(this).setTitle("Projekt-Skill erstellen")
+                .setView(form).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Speichern", (dialog, which) -> {
+                    try {
+                        ContextInjector.writeSkill(ws, name.getText().toString().trim(),
+                                content.getText().toString());
+                        toast("Projekt-Skill gespeichert");
+                    } catch (Exception e) {
+                        toast("Skill-Fehler: " + e.getMessage());
+                    }
+                }).show();
+    }
+
+    private void showSkillOptions(String name) {
+        new AlertDialog.Builder(this).setTitle(name)
+                .setItems(new String[]{"Inhalt anzeigen", "Inhalt ersetzen", "Löschen"},
+                        (dialog, which) -> {
+                            if (which == 0) showSkillContent(name);
+                            else if (which == 1) editSkillContent(name);
+                            else confirmDeleteSkill(name);
+                        }).setNegativeButton("Schließen", null).show();
+    }
+
+    private void showSkillContent(String name) {
+        try {
+            File file = ws.resolve(".fullaicontr/skills/" + name);
+            String content = ws.readFile(file);
+            showWorkbenchResult(name, content);
+        } catch (Exception e) {
+            toast("Skill konnte nicht gelesen werden");
+        }
+    }
+
+    private void editSkillContent(String name) {
+        try {
+            File file = ws.resolve(".fullaicontr/skills/" + name);
+            String existing = ws.readFile(file);
+            EditText content = new EditText(this);
+            content.setText(existing);
+            content.setMinLines(6);
+            new AlertDialog.Builder(this).setTitle(name)
+                    .setView(content).setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Speichern", (dialog, which) -> {
+                        try {
+                            ContextInjector.writeSkill(ws, name, content.getText().toString());
+                            toast("Projekt-Skill aktualisiert");
+                        } catch (Exception e) {
+                            toast("Skill-Fehler: " + e.getMessage());
+                        }
+                    }).show();
+        } catch (Exception e) {
+            toast("Skill konnte nicht gelesen werden");
+        }
+    }
+
+    private void confirmDeleteSkill(String name) {
+        new AlertDialog.Builder(this).setTitle("Skill löschen")
+                .setMessage(name + " aus diesem Projekt entfernen?")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Löschen", (dialog, which) -> {
+                    try {
+                        ContextInjector.deleteSkill(ws, name);
+                        toast("Projekt-Skill gelöscht");
+                    } catch (Exception e) {
+                        toast("Skill konnte nicht gelöscht werden");
+                    }
+                }).show();
     }
 
     private void runTests(String testFilter) {

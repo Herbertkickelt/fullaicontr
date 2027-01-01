@@ -472,6 +472,11 @@ public class GitHubActivity extends AppCompatActivity {
         ciBtn.setOnClickListener(v -> showWorkflowRuns(selectedRepo));
         repoPanel.addView(ciBtn);
 
+        Button prBtn = new Button(this);
+        prBtn.setText("🔀 Offene Pull Requests");
+        prBtn.setOnClickListener(v -> showPullRequests(selectedRepo));
+        repoPanel.addView(prBtn);
+
         // Commit-Log
         TextView logTitle = new TextView(this);
         logTitle.setText("📜 Commit-Log (letzte 20) – tippen für Diff");
@@ -661,6 +666,45 @@ public class GitHubActivity extends AppCompatActivity {
         } catch (Exception e) {
             Toast.makeText(this, "URL konnte nicht geöffnet werden", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void showPullRequests(GitHubApi.RepoInfo repoInfo) {
+        if (busy) return;
+        String[] ownerRepo = GitHubApi.splitOwnerRepo(repoInfo.fullName);
+        if (ownerRepo == null) return;
+        busy = true;
+        final String token = prefs.getGitHubToken();
+        final String owner = ownerRepo[0], repo = ownerRepo[1];
+        uiStatus("⏳ Pull Requests werden geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<List<GitHubApi.PullRequestEntry>> res =
+                    GitHubApi.listPullRequests(token, owner, repo, 30);
+            ui(() -> {
+                uiStatus("");
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (res.data.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Pull Requests")
+                            .setMessage("Keine offenen Pull Requests.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                String[] items = new String[res.data.size()];
+                for (int i = 0; i < res.data.size(); i++) {
+                    GitHubApi.PullRequestEntry pr = res.data.get(i);
+                    items[i] = "#" + pr.number + " " + pr.title
+                            + "\n  " + pr.head + " → " + pr.base
+                            + (pr.user.isEmpty() ? "" : " · @" + pr.user);
+                }
+                new AlertDialog.Builder(this).setTitle("Offene Pull Requests")
+                        .setItems(items, (dialog, which) ->
+                                openExternalUrl(res.data.get(which).url))
+                        .setPositiveButton("Schließen", null).show();
+            });
+        });
     }
 
     private void loadCommits(GitHubApi.RepoInfo r) {

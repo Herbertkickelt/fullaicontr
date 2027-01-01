@@ -220,6 +220,28 @@ public class GitHubApi {
         return out;
     }
 
+    public static List<PullRequestEntry> parsePullRequests(String json) {
+        List<PullRequestEntry> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject pr = array.optJSONObject(i);
+                if (pr == null) continue;
+                JSONObject head = pr.optJSONObject("head");
+                JSONObject base = pr.optJSONObject("base");
+                JSONObject user = pr.optJSONObject("user");
+                out.add(new PullRequestEntry(pr.optInt("number", 0),
+                        pr.optString("title", ""), pr.optString("state", ""),
+                        head == null ? "" : head.optString("ref", ""),
+                        base == null ? "" : base.optString("ref", ""),
+                        pr.optString("html_url", ""),
+                        user == null ? "" : user.optString("login", "")));
+            }
+        } catch (JSONException ignored) { }
+        return out;
+    }
+
     public static BlameResult parseBlame(String json) {
         if (json == null || json.trim().isEmpty()) return null;
         try {
@@ -460,6 +482,20 @@ public class GitHubApi {
         }
     }
 
+    public static GH<List<PullRequestEntry>> listPullRequests(String token, String owner,
+                                                              String repo, int limit) {
+        int per = Math.max(1, Math.min(100, limit));
+        String url = API_BASE + "/repos/" + owner + "/" + repo
+                + "/pulls?state=open&per_page=" + per;
+        try (Response r = executeGetWithReconnect(request(url, token).build())) {
+            String body = readBody(r);
+            if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
+            return GH.ok(parsePullRequests(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
     /** GET commits filtered to an exact repository path; all query values are URL-encoded. */
     public static GH<List<CommitEntry>> listFileCommits(String token, String owner, String repo,
                                                         String branch, String path, int limit) {
@@ -581,6 +617,21 @@ public class GitHubApi {
             this.sha = sha == null ? "" : sha;
             this.url = url == null ? "" : url;
             this.createdAt = createdAt == null ? "" : createdAt;
+        }
+    }
+
+    public static class PullRequestEntry {
+        public final int number;
+        public final String title, state, head, base, url, user;
+        PullRequestEntry(int number, String title, String state, String head,
+                         String base, String url, String user) {
+            this.number = number;
+            this.title = title == null ? "" : title;
+            this.state = state == null ? "" : state;
+            this.head = head == null ? "" : head;
+            this.base = base == null ? "" : base;
+            this.url = url == null ? "" : url;
+            this.user = user == null ? "" : user;
         }
     }
 
