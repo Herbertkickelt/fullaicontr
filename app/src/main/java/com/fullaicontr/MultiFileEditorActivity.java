@@ -47,6 +47,9 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         String text;
         int cursor;
         EditorFolding.FoldRange folded;
+        List<EditorSnippets.Stop> snippetStops = new ArrayList<>();
+        int snippetStopIndex;
+        boolean insertingSnippet;
         Buffer(File file, String path, String content) {
             this.file = file; this.path = path; this.original = content; this.text = content;
             this.history = new EditorHistory(content);
@@ -91,6 +94,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(historyActions, "Undo", v -> undoBuffer());
         addAction(historyActions, "Redo", v -> redoBuffer());
         addAction(historyActions, "Vorschläge", v -> showCompletions());
+        addAction(historyActions, "Snippet", v -> showSnippets());
         root.addView(historyActions);
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -248,6 +252,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 if (buffer.folded != null) return;
+                if (!buffer.insertingSnippet) adjustSnippetStops(buffer, start, before, count);
                 String updated = s.toString();
                 if (!updated.equals(buffer.text)) {
                     buffer.text = updated;
@@ -273,6 +278,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 if (keyCode == KeyEvent.KEYCODE_S) { saveBuffer(index); return true; }
             }
             if (keyCode == KeyEvent.KEYCODE_TAB) {
+                if (moveSnippetStop(buffers.get(index), editor, event.isShiftPressed())) return true;
                 Prefs prefs = new Prefs(this);
                 EditorInput.Edit edit = EditorInput.insertIndent(editor.getText().toString(),
                         editor.getSelectionStart(), editor.getSelectionEnd(),
@@ -368,6 +374,93 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Schließen", null)
                 .show();
+    }
+
+    private void showSnippets() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        String indent = snippetIndent();
+        String[] names = {"if", "for", "Methode", "try/catch"};
+        String[] templates = {
+                "if (${1:condition}) {\n" + indent + "${2}\n}",
+                "for (int ${1:i} = 0; ${2:i < count}; ${3:i++}) {\n"
+                        + indent + "${4}\n}",
+                "private void ${1:methodName}(${2}) {\n" + indent + "${3}\n}",
+                "try {\n" + indent + "${1}\n} catch (Exception ${2:e}) {\n"
+                        + indent + "${3}\n}"
+        };
+        new AlertDialog.Builder(this).setTitle("Code-Snippets")
+                .setItems(names, (dialog, selected) ->
+                        insertSnippet(editor, buffer, templates[selected]))
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private String snippetIndent() {
+        Prefs prefs = new Prefs(this);
+        if (!prefs.getEditorUseSpaces()) return "\t";
+        StringBuilder indent = new StringBuilder();
+        for (int i = 0; i < prefs.getEditorIndentSize(); i++) indent.append(' ');
+        return indent.toString();
+    }
+
+    private void insertSnippet(EditText editor, Buffer buffer, String template) {
+        EditorSnippets.Insertion insertion = EditorSnippets.insert(editor.getText().toString(),
+                editor.getSelectionStart(), editor.getSelectionEnd(), template);
+        buffer.insertingSnippet = true;
+        try {
+            editor.getText().replace(0, editor.length(), insertion.text);
+        } finally {
+            buffer.insertingSnippet = false;
+        }
+        buffer.snippetStops = insertion.stops;
+        buffer.snippetStopIndex = 0;
+        buffer.cursor = insertion.cursor;
+        editor.setSelection(insertion.cursor);
+        editor.requestFocus();
+    }
+
+    private boolean moveSnippetStop(Buffer buffer, EditText editor, boolean backwards) {
+        if (buffer.snippetStops.isEmpty()) return false;
+        if (backwards) {
+            if (buffer.snippetStopIndex > 0) buffer.snippetStopIndex--;
+        } else if (buffer.snippetStopIndex + 1 < buffer.snippetStops.size()) {
+            buffer.snippetStopIndex++;
+        } else {
+            buffer.snippetStops.clear();
+            buffer.snippetStopIndex = 0;
+            return true;
+        }
+        EditorSnippets.Stop stop = buffer.snippetStops.get(buffer.snippetStopIndex);
+        editor.setSelection(stop.start, stop.end);
+        buffer.cursor = stop.start;
+        return true;
+    }
+
+    private void adjustSnippetStops(Buffer buffer, int start, int before, int count) {
+        if (buffer.snippetStops.isEmpty()) return;
+        int changeEnd = start + before;
+        int delta = count - before;
+        for (EditorSnippets.Stop stop : buffer.snippetStops) {
+            if (start >= stop.start && changeEnd <= stop.end) {
+                stop.end += delta;
+            } else if (changeEnd <= stop.start) {
+                stop.start += delta;
+                stop.end += delta;
+            } else if (start < stop.end) {
+                buffer.snippetStops = new ArrayList<>();
+                buffer.snippetStopIndex = 0;
+                return;
+            }
+        }
     }
 
     private void toggleFold() {

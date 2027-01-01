@@ -164,6 +164,8 @@ Beibehaltene Stärken:
   sowie echte Tab-Zeichen. Der Editor verwendet die gespeicherte Einstellung für Tab-Einrückung.
 - **K4 Auto-Vervollständigung:** Manuelle, bounded Wortvorschläge matchen Bezeichner aus den
   geöffneten Editor-Tabs. Die Funktion ist rein lokal und heuristisch; sie ersetzt kein LSP.
+- **K5 Snippets und Tab-Stops:** Der Editor kann Java-`if`, `for`, Methoden- und `try/catch`-
+  Vorlagen einfügen. Tab/Shift+Tab navigiert Platzhalter; die Einrückung folgt den Editor-Einstellungen.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

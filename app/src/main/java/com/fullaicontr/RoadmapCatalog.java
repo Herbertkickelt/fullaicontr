@@ -50,7 +50,7 @@ final class RoadmapCatalog {
             "k17-git-file-status", "k44-rerun-single-test", "k45-test-filter",
             "k46-run-environment-variables",
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap",
-            "k04-completion");
+            "k04-completion", "k05-snippets-tab-stops");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }
