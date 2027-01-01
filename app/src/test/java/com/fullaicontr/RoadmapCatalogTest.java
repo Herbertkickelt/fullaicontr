@@ -48,6 +48,7 @@ public class RoadmapCatalogTest {
         assertEquals("progress", RoadmapCatalog.defaultStatus("g24-onboarding-templates"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g28-accessibility"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k15-git-blame"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k16-git-stash"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k37-action-error-notifications"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }

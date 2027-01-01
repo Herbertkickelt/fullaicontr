@@ -1458,7 +1458,8 @@ public class FileExplorerActivity extends AppCompatActivity {
         container.setPadding(pad, pad, pad, pad);
 
         TextView hint = new TextView(this);
-        hint.setText("Long-Press auf eine Version = Wiederherstellen / Vergleichen / Löschen.");
+        hint.setText("Long-Press = Wiederherstellen / Vergleichen / Löschen. Stashes sind "
+                + "vollständige Workspace-Snapshots und verändern den Arbeitsstand beim Sichern nicht.");
         hint.setTextSize(12);
         container.addView(hint);
 
@@ -1485,7 +1486,7 @@ public class FileExplorerActivity extends AppCompatActivity {
             tv.setPadding(0, pad / 2, 0, pad / 2);
             tv.setTextIsSelectable(false);
             tv.setTypeface(android.graphics.Typeface.MONOSPACE);
-            tv.setText("🕘 " + cpId);
+            tv.setText((cpId.startsWith("stash-") ? "🧳 " : "🕘 ") + cpId);
             tv.setOnLongClickListener(v -> { showCheckpointOptions(proj, cpId); return true; });
             container.addView(tv);
         }
@@ -1494,12 +1495,17 @@ public class FileExplorerActivity extends AppCompatActivity {
         snapBtn.setText("📸 Neuen Snapshot jetzt");
         snapBtn.setOnClickListener(v -> showSnapshotDialog(proj));
         container.addView(snapBtn);
+
+        Button stashBtn = new Button(this);
+        stashBtn.setText("🧳 Workspace-Stash sichern");
+        stashBtn.setOnClickListener(v -> saveWorkspaceStash(proj));
+        container.addView(stashBtn);
     }
 
     /** Long-Press-Optionen für einen Checkpoint: Wiederherstellen / Vergleichen / Löschen. */
     private void showCheckpointOptions(final String proj, final String id) {
         new AlertDialog.Builder(this)
-                .setTitle("🕘 " + id)
+                .setTitle((id.startsWith("stash-") ? "🧳 Workspace-Stash · " : "🕘 Version · ") + id)
                 .setItems(new String[]{"⏪ Wiederherstellen", "🔍 Vergleichen mit aktuell", "🗑️ Löschen"},
                         (d, which) -> {
                             if (which == 0) confirmRestore(proj, id);
@@ -1512,18 +1518,31 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     /** Restore mit Warnung: ALLE aktuellen Dateien werden ersetzt. Danach rebuild + Stats-Toast. */
     private void confirmRestore(final String proj, final String id) {
+        final String safetyId = timestampedCheckpointId(proj, "before-restore");
         new AlertDialog.Builder(this)
-                .setTitle("⏪ Checkpoint wiederherstellen")
+                .setTitle(id.startsWith("stash-")
+                        ? "⏪ Workspace-Stash wiederherstellen" : "⏪ Version wiederherstellen")
                 .setMessage("ALLE aktuellen Dateien von \"" + proj + "\" werden ersetzt durch den Stand von \""
-                        + id + "\". Danach ist der aktuelle Zustand nicht mehr abrufbar. Fortfahren?")
+                        + id + "\". Zuvor wird der jetzige Zustand als \"" + safetyId
+                        + "\" gesichert. Fortfahren?")
                 .setPositiveButton("Wiederherstellen", (d, w) -> {
+                    try {
+                        snapshotComplete(proj, safetyId);
+                    } catch (Exception e) {
+                        toast("❌ Wiederherstellung abgebrochen; Schutzkopie fehlgeschlagen: "
+                                + e.getMessage());
+                        return;
+                    }
                     try {
                         CheckpointManager.Stats s = checkpoints().restore(proj, id, ws.getRoot());
                         expandedDirs.clear();   // alte Ordner-Objekte können nach dem Restore weg sein
                         rebuild();
-                        toast("✅ Wiederhergestellt: " + s.summary());
+                        toast((s.errors.isEmpty() && !s.truncated
+                                ? "✅ Wiederhergestellt: " : "⚠ Wiederherstellung unvollständig: ")
+                                + s.summary() + " · Schutzkopie: " + safetyId);
                     } catch (Exception e) {
-                        toast("❌ Wiederherstellen fehlgeschlagen: " + e.getMessage());
+                        toast("❌ Wiederherstellen fehlgeschlagen: " + e.getMessage()
+                                + " · Schutzkopie vorhanden: " + safetyId);
                     }
                 })
                 .setNegativeButton("Abbrechen", null)
@@ -1532,12 +1551,12 @@ public class FileExplorerActivity extends AppCompatActivity {
 
     private void confirmDeleteCheckpoint(final String proj, final String id) {
         new AlertDialog.Builder(this)
-                .setTitle("🗑️ Checkpoint löschen")
-                .setMessage("Checkpoint \"" + id + "\" endgültig löschen?")
+                .setTitle("🗑️ Version löschen")
+                .setMessage("Gesicherten Stand \"" + id + "\" endgültig löschen?")
                 .setPositiveButton("Löschen", (d, w) -> {
                     try {
                         checkpoints().deleteCheckpoint(proj, id);
-                        toast("🗑️ Checkpoint gelöscht: " + id);
+                        toast("🗑️ Gesicherter Stand gelöscht: " + id);
                     } catch (Exception e) {
                         toast("❌ Löschen fehlgeschlagen: " + e.getMessage());
                     }
@@ -1574,6 +1593,38 @@ public class FileExplorerActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
+    }
+
+    private void saveWorkspaceStash(String proj) {
+        final String id = timestampedCheckpointId(proj, "stash");
+        runWorkbenchTask("Workspace-Stash sichern", () -> {
+            if (!CheckpointManager.isValidId(id)) throw new IOException("Ungültige Stash-ID");
+            CheckpointManager.Stats stats = snapshotComplete(proj, id);
+            return "Workspace-Stash \"" + id + "\" erstellt: " + stats.summary()
+                    + "\nDer aktuelle Arbeitsstand wurde nicht verändert.";
+        }, result -> {
+            rebuild();
+            showWorkbenchResult("Workspace-Stash", result);
+        });
+    }
+
+    private CheckpointManager.Stats snapshotComplete(String project, String id) throws IOException {
+        CheckpointManager manager = checkpoints();
+        CheckpointManager.Stats stats = manager.snapshot(project, id, ws.getRoot());
+        if (stats.errors.isEmpty() && !stats.truncated) return stats;
+        if (!manager.deleteCheckpoint(project, id))
+            throw new IOException("Snapshot unvollständig und Teil-Snapshot konnte nicht entfernt werden: " + id);
+        throw new IOException("Snapshot unvollständig; Wiederherstellung/Sichern abgebrochen: " + stats.summary());
+    }
+
+    private String timestampedCheckpointId(String project, String prefix) {
+        String base = prefix + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT)
+                .format(new Date());
+        String id = base;
+        int suffix = 2;
+        List<String> existing = checkpoints().listCheckpoints(project);
+        while (existing.contains(id)) id = base + "-" + suffix++;
+        return id;
     }
 
     /** Zeigt den kompaken Vergleich Checkpoint ↔ aktueller Stand als Textliste. */

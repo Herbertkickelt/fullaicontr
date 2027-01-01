@@ -221,6 +221,10 @@ Beibehaltene Stärken:
 - **K15 Git-Dateiverlauf:** Die GitHub-Ansicht kann Commits zu einem eingegebenen Dateipfad im
   ausgewählten Branch laden und deren vorhandene Diffs öffnen. Zeilenweise Git-Blame und lokale
   Offline-Herkunft sind damit noch nicht abgedeckt.
+- **K16 Workspace-Stash:** Der Versions-Tab kann einen vollständigen Projekt-Snapshot als Stash
+  sichern; das Sichern verändert den Arbeitsstand nicht. Vor jeder Wiederherstellung wird der
+  aktuelle Zustand ebenfalls vollständig gesichert. Das ist kein Git-Index-Stash und leert den
+  Arbeitsbaum nicht automatisch.
 - **G28 Accessibility:** Editor-Aktionsbuttons erhalten explizite TalkBack-Beschreibungen;
   vollständige TalkBack-, Kontrast- und Hardware-Tastatur-Prüfung bleibt offen.
 - **K37 Hintergrund-Aktionsmeldungen:** Workbench-Aktionen informieren bei Abschluss oder Fehler
