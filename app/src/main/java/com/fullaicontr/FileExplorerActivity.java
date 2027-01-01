@@ -36,6 +36,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.annotation.NonNull;
 import com.google.android.material.tabs.TabLayout;
+import com.fullaicontr.tools.FileTools;
+import com.fullaicontr.tools.ToolResult;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -248,7 +250,8 @@ public class FileExplorerActivity extends AppCompatActivity {
                 "🧹 Datei formatieren", "📝 Markdown/HTML-Vorschau", "🐙 GitHub / Branches",
                 "📋 Lokale Hunks", "⚠ Merge-Konflikte", "🗂 Projektprofile",
                 "🔎 Lokale Diagnostik", "🔁 Symbol umbenennen", "↗ Call-/Referenzsuche",
-                "🧹 Linter-Übersicht", "📊 Git-Dateistatus", "🎯 Test filtern/einzeln ausführen"
+                "🧹 Linter-Übersicht", "📊 Git-Dateistatus", "🎯 Test filtern/einzeln ausführen",
+                ".* Regex-Suche"
         };
         new AlertDialog.Builder(this).setTitle("Coding-Workbench")
                 .setItems(actions, (d, which) -> {
@@ -275,6 +278,8 @@ public class FileExplorerActivity extends AppCompatActivity {
                         case 18: showLintSummary(); break;
                         case 19: showGitFileStatus(); break;
                         case 20: promptTestFilter(); break;
+                        case 21: promptText("Projektweite Regex-Suche", "Regulärer Ausdruck",
+                                this::searchProjectRegex); break;
                         default: break;
                     }
                 }).show();
@@ -294,6 +299,9 @@ public class FileExplorerActivity extends AppCompatActivity {
                 startActivity(new Intent(this, TerminalActivity.class))));
         actions.add(new PaletteAction("Projektweite Suche", () ->
                 promptText("Projektweit suchen", "Suchtext", this::searchProject)));
+        actions.add(new PaletteAction("Projektweite Regex-Suche", () ->
+                promptText("Projektweite Regex-Suche", "Regulärer Ausdruck",
+                        this::searchProjectRegex)));
         actions.add(new PaletteAction("Projektweit ersetzen", this::promptReplace));
         actions.add(new PaletteAction("Symbol suchen", () ->
                 promptText("Symbol suchen", "Klassen- oder Funktionsname", this::searchSymbols)));
@@ -423,6 +431,16 @@ public class FileExplorerActivity extends AppCompatActivity {
             for (WorkspaceIdeTools.Match hit : hits) out.append("\n").append(hit);
             if (hits.size() == 200) out.append("\n… Trefferlimit erreicht.");
             return out.toString();
+        });
+    }
+
+    private void searchProjectRegex(String query) {
+        if (query.isEmpty()) { toast("Regex darf nicht leer sein"); return; }
+        runWorkbenchTask("Regex-Suche", () -> {
+            ToolResult result = FileTools.searchFiles(ws,
+                    new JSONObject().put("query", query).put("regex", true));
+            if (!result.success) throw new IllegalArgumentException(result.output);
+            return result.output;
         });
     }
 

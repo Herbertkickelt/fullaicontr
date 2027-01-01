@@ -90,6 +90,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(navigationActions, "Gehe zu Zeile", v -> showGoToLine());
         addAction(navigationActions, "Breakpoint", v -> toggleBreakpoint());
         addAction(navigationActions, "Symbole", v -> showSymbolOutline());
+        addAction(navigationActions, "Klammer", v -> showMatchingBracket());
         root.addView(navigationActions);
         LinearLayout historyActions = new LinearLayout(this);
         historyActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -705,6 +706,31 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Schließen", null)
                 .show();
+    }
+
+    private void showMatchingBracket() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        if (buffer.folded != null) {
+            toast("Entfalte den Codeblock vor der Klammersuche");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        int matching = EditorFolding.findMatchingBracket(buffer.text, editor.getSelectionStart());
+        if (matching < 0) {
+            toast("Keine passende Klammer am Cursor gefunden");
+            return;
+        }
+        editor.setSelection(matching);
+        editor.requestFocus();
+        buffer.cursor = matching;
     }
 
     private void showGoToLine() {

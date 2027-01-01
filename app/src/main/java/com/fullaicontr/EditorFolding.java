@@ -36,6 +36,20 @@ final class EditorFolding {
         return best;
     }
 
+    static int findMatchingBracket(String text, int cursor) {
+        if (text == null || text.isEmpty()) return -1;
+        int position = Math.max(0, Math.min(cursor, text.length()));
+        int candidate = position < text.length() && isBracket(text.charAt(position))
+                ? position
+                : position > 0 && isBracket(text.charAt(position - 1)) ? position - 1 : -1;
+        if (candidate < 0) return -1;
+        for (BracketPair pair : bracketPairs(text)) {
+            if (pair.open == candidate) return pair.close;
+            if (pair.close == candidate) return pair.open;
+        }
+        return -1;
+    }
+
     static String collapse(String text, FoldRange range) {
         if (text == null || range == null || range.open < 0 || range.close >= text.length()
                 || range.open >= range.close || text.charAt(range.open) != '{'
@@ -46,6 +60,17 @@ final class EditorFolding {
 
     private static List<FoldRange> ranges(String text) {
         List<FoldRange> result = new ArrayList<>();
+        for (BracketPair pair : bracketPairs(text)) {
+            if (text.charAt(pair.open) == '{') {
+                int hiddenLines = countNewlines(text, pair.open + 1, pair.close);
+                if (hiddenLines > 0) result.add(new FoldRange(pair.open, pair.close, hiddenLines));
+            }
+        }
+        return result;
+    }
+
+    private static List<BracketPair> bracketPairs(String text) {
+        List<BracketPair> result = new ArrayList<>();
         Deque<Integer> opens = new ArrayDeque<>();
         int state = 0;
         boolean escaped = false;
@@ -72,14 +97,42 @@ final class EditorFolding {
             if (c == '"') { state = 3; continue; }
             if (c == '\'') { state = 4; continue; }
             if (c == '`') { state = 5; continue; }
-            if (c == '{') opens.push(i);
-            else if (c == '}' && !opens.isEmpty()) {
-                int open = opens.pop();
-                int hiddenLines = countNewlines(text, open + 1, i);
-                if (hiddenLines > 0) result.add(new FoldRange(open, i, hiddenLines));
+            if (isOpeningBracket(c)) opens.push(i);
+            else if (isClosingBracket(c) && !opens.isEmpty()) {
+                int open = opens.peek();
+                if (matches(text.charAt(open), c)) {
+                    opens.pop();
+                    result.add(new BracketPair(open, i));
+                }
             }
         }
         return result;
+    }
+
+    private static boolean isBracket(char c) {
+        return isOpeningBracket(c) || isClosingBracket(c);
+    }
+
+    private static boolean isOpeningBracket(char c) {
+        return c == '(' || c == '[' || c == '{';
+    }
+
+    private static boolean isClosingBracket(char c) {
+        return c == ')' || c == ']' || c == '}';
+    }
+
+    private static boolean matches(char open, char close) {
+        return open == '(' && close == ')' || open == '[' && close == ']'
+                || open == '{' && close == '}';
+    }
+
+    private static final class BracketPair {
+        final int open;
+        final int close;
+        BracketPair(int open, int close) {
+            this.open = open;
+            this.close = close;
+        }
     }
 
     private static int lineStart(String text, int position) {

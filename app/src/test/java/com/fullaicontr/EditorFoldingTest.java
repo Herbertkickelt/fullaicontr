@@ -28,4 +28,22 @@ public class EditorFoldingTest {
         assertNull(EditorFolding.findRange("call();", 0));
         assertNull(EditorFolding.findRange("void f() {\n  run();", 12));
     }
+
+    @Test public void findsMatchingParenthesesBracketsAndBracesOutsideStringsAndComments() {
+        String text = "String s = \"()\"; // []\ncall(items[0]); { nested(); }";
+        int callOpen = text.indexOf('(', text.indexOf("call"));
+        int callClose = text.indexOf(')', callOpen);
+        int arrayOpen = text.indexOf('[', callOpen);
+        int arrayClose = text.indexOf(']', arrayOpen);
+        int braceOpen = text.indexOf('{', text.indexOf("call"));
+        int braceClose = text.indexOf('}', braceOpen);
+        int commentBracket = text.indexOf('[', text.indexOf("//"));
+        int stringParen = text.indexOf('(', text.indexOf('"'));
+        assertEquals(callClose, EditorFolding.findMatchingBracket(text, callOpen));
+        assertEquals(callOpen, EditorFolding.findMatchingBracket(text, callClose + 1));
+        assertEquals(arrayClose, EditorFolding.findMatchingBracket(text, arrayOpen));
+        assertEquals(braceClose, EditorFolding.findMatchingBracket(text, braceOpen));
+        assertEquals(-1, EditorFolding.findMatchingBracket(text, commentBracket));
+        assertEquals(-1, EditorFolding.findMatchingBracket(text, stringParen));
+    }
 }

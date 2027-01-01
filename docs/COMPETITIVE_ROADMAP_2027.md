@@ -175,6 +175,10 @@ Beibehaltene Stärken:
   mit Körper und springt im aktiven Tab zur Deklaration; sie ist kein vollständiger Parser.
 - **K9 Breadcrumb-Navigation:** Der aktive Dateipfad erscheint als horizontal scrollbare
   Breadcrumb-Leiste; Ordnersegmente öffnen den jeweiligen Ordnerpicker für direkte Navigation.
+- **K12 Regex-Suche:** Die Coding-Workbench bietet projektweite reguläre Ausdrücke über die
+  bereits begrenzte Textsuche, einschließlich Regex-Fehlerbehandlung und Schutz langer Zeilen.
+- **K23 Klammertreffer:** Die Editoraktion springt zwischen passenden `()`, `[]` und `{}`.
+  Strings und Kommentare werden wie bei der Codefaltung beim Abgleich ignoriert.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

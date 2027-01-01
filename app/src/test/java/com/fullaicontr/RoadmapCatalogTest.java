@@ -23,6 +23,8 @@ public class RoadmapCatalogTest {
         assertEquals("progress", RoadmapCatalog.defaultStatus("k07-quick-fixes"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k08-file-symbol-outline"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k09-breadcrumb-navigation"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k12-regex-search"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k23-bracket-matching"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }
