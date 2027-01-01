@@ -166,6 +166,9 @@ Beibehaltene Stärken:
   geöffneten Editor-Tabs. Die Funktion ist rein lokal und heuristisch; sie ersetzt kein LSP.
 - **K5 Snippets und Tab-Stops:** Der Editor kann Java-`if`, `for`, Methoden- und `try/catch`-
   Vorlagen einfügen. Tab/Shift+Tab navigiert Platzhalter; die Einrückung folgt den Editor-Einstellungen.
+- **K6 JSON/XML/Whitespace-Formatierung:** Der Editor formatiert JSON und XML lokal und bereinigt
+  nachgestellte Whitespace-Zeichen. Ungültige strukturierte Eingaben werden nicht ersetzt;
+  XML-Formatierung blockiert DTDs und externe Entitäten.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

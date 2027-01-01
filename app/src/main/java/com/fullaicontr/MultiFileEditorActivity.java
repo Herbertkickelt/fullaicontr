@@ -99,6 +99,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
+        addAction(foldActions, "Formatieren", v -> showFormatOptions());
         root.addView(foldActions);
 
         ScrollView tabScroll = new ScrollView(this);
@@ -402,6 +403,43 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                         insertSnippet(editor, buffer, templates[selected]))
                 .setNegativeButton("Schließen", null)
                 .show();
+    }
+
+    private void showFormatOptions() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        String[] formats = {"JSON formatieren", "XML formatieren", "Whitespace bereinigen"};
+        new AlertDialog.Builder(this).setTitle("Formatierung")
+                .setItems(formats, (dialog, selected) -> formatEditor(editor, selected))
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void formatEditor(EditText editor, int format) {
+        if (buffers.get(activeIndex).folded != null) {
+            toast("Entfalte den Codeblock vor der Formatierung");
+            return;
+        }
+        String source = editor.getText().toString();
+        int cursor = editor.getSelectionStart();
+        try {
+            String formatted;
+            if (format == 0) formatted = EditorFormatting.formatJson(source);
+            else if (format == 1) formatted = EditorFormatting.formatXml(source);
+            else formatted = EditorFormatting.formatWhitespace(source);
+            editor.getText().replace(0, editor.length(), formatted);
+            editor.setSelection(Math.min(cursor, editor.length()));
+            editor.requestFocus();
+        } catch (Exception e) {
+            toast("Formatierung fehlgeschlagen: " + e.getMessage());
+        }
     }
 
     private String snippetIndent() {
