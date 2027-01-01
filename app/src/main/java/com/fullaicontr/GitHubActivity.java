@@ -536,7 +536,59 @@ public class GitHubActivity extends AppCompatActivity {
                 new AlertDialog.Builder(this).setTitle("🕘 Dateiverlauf · " + path)
                         .setItems(items, (dialog, which) ->
                                 showCommitDiff(owner, repo, res.data.get(which).sha))
+                        .setNeutralButton("Zeilen-Blame", (dialog, which) ->
+                                loadFileBlame(repoInfo, path))
                         .setPositiveButton("Schließen", null).show();
+            });
+        });
+    }
+
+    private void loadFileBlame(GitHubApi.RepoInfo repoInfo, String path) {
+        if (busy) return;
+        String[] ownerRepo = GitHubApi.splitOwnerRepo(repoInfo.fullName);
+        if (ownerRepo == null) return;
+        busy = true;
+        final String owner = ownerRepo[0], repo = ownerRepo[1];
+        final String branch = selectedBranch(repoInfo);
+        final String token = prefs.getGitHubToken();
+        uiStatus("⏳ Zeilen-Blame wird geladen …");
+        net.execute(() -> {
+            GitHubApi.GH<GitHubApi.BlameResult> res =
+                    GitHubApi.fileBlame(token, owner, repo, branch, path);
+            ui(() -> {
+                uiStatus("");
+                busy = false;
+                if (!res.isOk()) {
+                    Toast.makeText(this, "❌ " + res.error, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (res.data.ranges.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Zeilen-Blame · " + path)
+                            .setMessage("Keine Blame-Daten verfügbar (Datei/Ref fehlt oder Inhalt binär).")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                StringBuilder text = new StringBuilder();
+                for (GitHubApi.BlameRange range : res.data.ranges) {
+                    text.append(range.startingLine);
+                    if (range.endingLine != range.startingLine)
+                        text.append("–").append(range.endingLine);
+                    text.append("  ").append(range.sha.substring(0, Math.min(8, range.sha.length())))
+                            .append("  ").append(range.author.isEmpty() ? "Unbekannt" : range.author)
+                            .append(range.date.isEmpty() ? "" : " · " + fmtDate(range.date))
+                            .append("\n    ").append(range.message).append('\n');
+                }
+                if (res.data.truncated) text.append("\n… auf 100 Blame-Bereiche begrenzt.");
+                TextView output = new TextView(this);
+                output.setText(text.toString());
+                output.setTextIsSelectable(true);
+                output.setTextSize(13);
+                output.setTypeface(android.graphics.Typeface.MONOSPACE);
+                output.setPadding(dp(16), dp(12), dp(16), dp(12));
+                ScrollView scroll = new ScrollView(this);
+                scroll.addView(output);
+                new AlertDialog.Builder(this).setTitle("Zeilen-Blame · " + path)
+                        .setView(scroll).setPositiveButton("Schließen", null).show();
             });
         });
     }

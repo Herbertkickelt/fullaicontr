@@ -219,8 +219,9 @@ Beibehaltene Stärken:
   Python mit Smoke-Test, Web (HTML/CSS/JS) und Node.js. Die Anlage verlangt einen neuen,
   relativen Projektordner; ein geführtes Setup für Abhängigkeiten und Build-Tools bleibt offen.
 - **K15 Git-Dateiverlauf:** Die GitHub-Ansicht kann Commits zu einem eingegebenen Dateipfad im
-  ausgewählten Branch laden und deren vorhandene Diffs öffnen. Merge-Commits werden durch ihre
-  Elternzahl kenntlich gemacht; zeilenweises Git-Blame und lokale Offline-Herkunft fehlen weiterhin.
+  ausgewählten Branch laden und deren vorhandene Diffs öffnen. Zeilen-Blame ist per GitHub
+  GraphQL für bis zu 100 Bereiche abrufbar; Merge-Commits werden durch ihre Elternzahl kenntlich
+  gemacht. Lokale Offline-Herkunft und größere Blame-Ausgaben bleiben offen.
 - **K16 Workspace-Stash:** Der Versions-Tab kann einen vollständigen Projekt-Snapshot als Stash
   sichern; das Sichern verändert den Arbeitsstand nicht. Vor jeder Wiederherstellung wird der
   aktuelle Zustand ebenfalls vollständig gesichert. Das ist kein Git-Index-Stash und leert den

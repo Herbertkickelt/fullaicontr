@@ -131,6 +131,26 @@ public class GitHubApiParseTest {
         assertFalse(GitHubApi.isRetryableReadStatus(429));
     }
 
+    @Test
+    public void blameRangesParseAndGraphQlErrorsAreRejected() {
+        GitHubApi.BlameResult result = GitHubApi.parseBlame("{\"data\":{\"repository\":{\"object\":{"
+                + "\"blame\":{\"ranges\":[{\"startingLine\":2,\"endingLine\":4,\"age\":12,"
+                + "\"commit\":{\"oid\":\"abcdef012345\",\"messageHeadline\":\"Add method\","
+                + "\"committedDate\":\"2026-12-30T12:00:00Z\",\"author\":{\"name\":\"Herbert\"}}}]}}}}}");
+        assertNotNull(result);
+        assertFalse(result.truncated);
+        assertEquals(1, result.ranges.size());
+        assertEquals(2, result.ranges.get(0).startingLine);
+        assertEquals(4, result.ranges.get(0).endingLine);
+        assertEquals("abcdef012345", result.ranges.get(0).sha);
+        assertEquals("Add method", result.ranges.get(0).message);
+        assertEquals("Herbert", result.ranges.get(0).author);
+
+        assertNull(GitHubApi.parseBlame("{\"errors\":[{\"message\":\"Resource not accessible\"}]}"));
+        assertNull(GitHubApi.parseBlame("broken"));
+        assertTrue(GitHubApi.parseBlame("{\"data\":{\"repository\":null}}").ranges.isEmpty());
+    }
+
     // =====================================================================================
     // /repos/{owner}/{repo}/commits/{sha} (Commit-Diff K12 #8)
     // =====================================================================================

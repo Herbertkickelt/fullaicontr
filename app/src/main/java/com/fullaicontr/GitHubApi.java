@@ -108,6 +108,30 @@ public class GitHubApi {
         }
     }
 
+    public static class BlameRange {
+        public final int startingLine, endingLine, age;
+        public final String sha, message, author, date;
+        BlameRange(int startingLine, int endingLine, int age, String sha,
+                   String message, String author, String date) {
+            this.startingLine = startingLine;
+            this.endingLine = endingLine;
+            this.age = age;
+            this.sha = sha == null ? "" : sha;
+            this.message = message == null ? "" : message;
+            this.author = author == null ? "" : author;
+            this.date = date == null ? "" : date;
+        }
+    }
+
+    public static class BlameResult {
+        public final List<BlameRange> ranges;
+        public final boolean truncated;
+        BlameResult(List<BlameRange> ranges, boolean truncated) {
+            this.ranges = ranges;
+            this.truncated = truncated;
+        }
+    }
+
     // =====================================================================================
     // Parser (reine Statik – JVM-testbar)
     // =====================================================================================
@@ -171,6 +195,37 @@ public class GitHubApi {
             }
         } catch (JSONException ignored) { }
         return out;
+    }
+
+    public static BlameResult parseBlame(String json) {
+        if (json == null || json.trim().isEmpty()) return null;
+        try {
+            JSONObject root = new JSONObject(json);
+            JSONArray errors = root.optJSONArray("errors");
+            if (errors != null && errors.length() > 0) return null;
+            JSONObject data = root.optJSONObject("data");
+            JSONObject repository = data == null ? null : data.optJSONObject("repository");
+            JSONObject object = repository == null ? null : repository.optJSONObject("object");
+            JSONObject blame = object == null ? null : object.optJSONObject("blame");
+            JSONArray ranges = blame == null ? null : blame.optJSONArray("ranges");
+            List<BlameRange> out = new ArrayList<>();
+            if (ranges == null) return new BlameResult(out, false);
+            int cap = 100;
+            for (int i = 0; i < ranges.length() && i < cap; i++) {
+                JSONObject range = ranges.optJSONObject(i);
+                JSONObject commit = range == null ? null : range.optJSONObject("commit");
+                if (range == null || commit == null) continue;
+                JSONObject author = commit.optJSONObject("author");
+                out.add(new BlameRange(range.optInt("startingLine", 0),
+                        range.optInt("endingLine", 0), range.optInt("age", 0),
+                        commit.optString("oid", ""), commit.optString("messageHeadline", ""),
+                        author == null ? "" : author.optString("name", ""),
+                        commit.optString("committedDate", "")));
+            }
+            return new BlameResult(out, ranges.length() > cap);
+        } catch (JSONException e) {
+            return null;
+        }
     }
 
     /** /repos/{o}/{r}/commits/{sha} → CommitDetail; null bei kaputtem JSON oder fehlender sha. */
@@ -380,6 +435,41 @@ public class GitHubApi {
             String body = readBody(r);
             if (!r.isSuccessful()) return GH.fail(friendlyHttp(r.code(), body));
             return GH.ok(parseCommits(body));
+        } catch (IOException e) {
+            return GH.fail("Netzwerkfehler: " + e.getMessage());
+        }
+    }
+
+    /** GraphQL blame lookup for a path at an exact ref; read-only POST is never retried. */
+    public static GH<BlameResult> fileBlame(String token, String owner, String repo,
+                                            String branch, String path) {
+        if (path == null || path.trim().isEmpty()) return GH.fail("Dateipfad fehlt");
+        String normalizedPath = path.trim();
+        if (normalizedPath.length() > 4096) return GH.fail("Dateipfad ist zu lang");
+        try {
+            JSONObject variables = new JSONObject()
+                    .put("owner", owner)
+                    .put("name", repo)
+                    .put("expression", (branch == null || branch.isEmpty() ? "HEAD" : branch)
+                            + ":" + normalizedPath);
+            JSONObject body = new JSONObject()
+                    .put("query", "query($owner:String!,$name:String!,$expression:String!){"
+                            + "repository(owner:$owner,name:$name){"
+                            + "object(expression:$expression){... on Blob{blame{ranges{startingLine "
+                            + "endingLine age commit{oid messageHeadline committedDate author{name}}}}}}}}")
+                    .put("variables", variables);
+            Request req = request(API_BASE + "/graphql", token)
+                    .post(RequestBody.create(MediaType.parse("application/json"), body.toString()))
+                    .build();
+            try (Response response = CLIENT.newCall(req).execute()) {
+                String responseBody = readBody(response);
+                if (!response.isSuccessful()) return GH.fail(friendlyHttp(response.code(), responseBody));
+                BlameResult result = parseBlame(responseBody);
+                return result == null ? GH.fail("Blame-Antwort ungültig oder GraphQL-Fehler")
+                        : GH.ok(result);
+            }
+        } catch (JSONException e) {
+            return GH.fail("Blame-Anfrage konnte nicht erstellt werden: " + e.getMessage());
         } catch (IOException e) {
             return GH.fail("Netzwerkfehler: " + e.getMessage());
         }
