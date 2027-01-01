@@ -40,15 +40,19 @@ final class EditorFormatting {
         documentFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         documentFactory.setFeature("http://xml.org/sax/features/external-general-entities", false);
         documentFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-        documentFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        documentFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        documentFactory.setAttribute(
+                "http://javax.xml.XMLConstants/property/accessExternalDTD", "");
+        documentFactory.setAttribute(
+                "http://javax.xml.XMLConstants/property/accessExternalSchema", "");
         Document document = documentFactory.newDocumentBuilder()
                 .parse(new InputSource(new StringReader(text)));
 
         TransformerFactory transformerFactory = TransformerFactory.newInstance();
         transformerFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        transformerFactory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+        transformerFactory.setAttribute(
+                "http://javax.xml.XMLConstants/property/accessExternalDTD", "");
+        transformerFactory.setAttribute(
+                "http://javax.xml.XMLConstants/property/accessExternalStylesheet", "");
         Transformer transformer = transformerFactory.newTransformer();
         transformer.setOutputProperty(OutputKeys.INDENT, "yes");
         transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,
