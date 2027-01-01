@@ -1,7 +1,10 @@
 package com.fullaicontr;
 
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -18,9 +21,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -31,10 +38,12 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private LinearLayout tabs;
     private LinearLayout panes;
     private LinearLayout breadcrumbs;
+    private TextView editorStatus;
     private BreakpointManager breakpoints;
     private EditorRecoveryStore recoveryStore;
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService recoveryExecutor = Executors.newSingleThreadExecutor();
+    private final Map<String, FileObserver> fileObservers = new HashMap<>();
     private Runnable pendingRecoverySave;
     private boolean split;
     private boolean recoveryHandled;
@@ -50,6 +59,15 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         int cursor;
         EditorFolding.FoldRange folded;
         boolean pinned;
+        boolean externalPromptOpen;
+        volatile boolean saving;
+        String encoding = "UTF-8";
+        String originalEncoding = "UTF-8";
+        String lineEnding = "\n";
+        String originalLineEnding = "\n";
+        boolean utf8Bom;
+        boolean originalUtf8Bom;
+        volatile byte[] originalBytes;
         List<EditorSnippets.Stop> snippetStops = new ArrayList<>();
         int snippetStopIndex;
         boolean insertingSnippet;
@@ -57,7 +75,20 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             this.file = file; this.path = path; this.original = content; this.text = content;
             this.history = new EditorHistory(content);
         }
-        boolean dirty() { return !original.equals(text); }
+        boolean dirty() {
+            return !original.equals(text) || !encoding.equals(originalEncoding)
+                    || !lineEnding.equals(originalLineEnding) || utf8Bom != originalUtf8Bom;
+        }
+    }
+
+    private final class StatusEditText extends EditText {
+        StatusEditText() { super(MultiFileEditorActivity.this); }
+
+        @Override protected void onSelectionChanged(int selectionStart, int selectionEnd) {
+            super.onSelectionChanged(selectionStart, selectionEnd);
+            Object tag = getTag();
+            if (tag instanceof Integer) updateEditorStatus((Integer) tag, this);
+        }
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -103,6 +134,15 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(historyActions, "Snippet", v -> showSnippets());
         addAction(historyActions, "Anheften", v -> togglePinnedTab());
         root.addView(historyActions);
+        LinearLayout utilityActions = new LinearLayout(this);
+        utilityActions.setOrientation(LinearLayout.HORIZONTAL);
+        addAction(utilityActions, "Favorit", v -> toggleFavorite());
+        addAction(utilityActions, "Favoriten", v -> showFavorites());
+        addAction(utilityActions, "Info", v -> showQuickInfo());
+        addAction(utilityActions, "Pfad kopieren", v -> copyActivePath());
+        addAction(utilityActions, "Extern öffnen", v -> openActiveExternally());
+        addAction(utilityActions, "Dateiformat", v -> showFileFormatMenu());
+        root.addView(utilityActions);
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(foldActions, "Codeblock falten / entfalten", v -> toggleFold());
@@ -126,6 +166,11 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         breadcrumbScroll.addView(breadcrumbs);
         root.addView(breadcrumbScroll);
 
+        editorStatus = new TextView(this);
+        editorStatus.setTextSize(12);
+        editorStatus.setPadding(12, 4, 12, 4);
+        root.addView(editorStatus);
+
         panes = new LinearLayout(this);
         panes.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(panes, new LinearLayout.LayoutParams(
@@ -148,7 +193,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         List<File> selectable = new ArrayList<>();
         try {
             for (File file : files) {
-                if (file.isFile() && file.length() <= 512 * 1024 && WorkspaceIdeTools.isTextFile(file))
+                if (file.isFile() && file.length() <= 512 * 1024 && isEditorTextFile(file))
                     selectable.add(file);
             }
         } catch (IOException e) {
@@ -188,7 +233,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 if (entry.isDirectory()) {
                     selectable.add(entry);
                     labels.add(entry.getName() + "/");
-                } else if (entry.length() <= 512 * 1024 && WorkspaceIdeTools.isTextFile(entry)) {
+                } else if (entry.length() <= 512 * 1024 && isEditorTextFile(entry)) {
                     selectable.add(entry);
                     labels.add(entry.getName());
                 }
@@ -216,7 +261,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private void openFile(String path) {
         try {
             File file = workspace.resolve(path);
-            if (!file.isFile() || file.length() > 512 * 1024 || !WorkspaceIdeTools.isTextFile(file)) {
+            if (!file.isFile() || file.length() > 512 * 1024 || !isEditorTextFile(file)) {
                 toast("Datei fehlt oder ist größer als 512 KiB");
                 return;
             }
@@ -228,7 +273,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                     return;
                 }
             }
-            Buffer buffer = new Buffer(file, normalized, workspace.readFile(file));
+            Buffer buffer = readBuffer(file, normalized);
             loadPinnedState(buffer);
             buffers.add(buffer);
             activeIndex = buffers.size() - 1;
@@ -239,6 +284,63 @@ public class MultiFileEditorActivity extends AppCompatActivity {
 
     private void loadPinnedState(Buffer buffer) {
         buffer.pinned = editorTabPreferences().getBoolean(pinnedKey(buffer.path), false);
+    }
+
+    private boolean isEditorTextFile(File file) throws IOException {
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        try {
+            EditorFileFormat.decodeAuto(bytes);
+            return true;
+        } catch (java.nio.charset.CharacterCodingException e) {
+            try {
+                EditorFileFormat.decode(bytes, "ISO-8859-1");
+                return true;
+            } catch (Exception invalid) {
+                return false;
+            }
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private Buffer readBuffer(File file, String path) throws IOException {
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        String savedEncoding = editorTabPreferences().getString(formatKey(path, "encoding"), "");
+        EditorFileFormat.Decoded decoded;
+        try {
+            if (!savedEncoding.isEmpty()) decoded = EditorFileFormat.decode(bytes, savedEncoding);
+            else {
+                try {
+                    decoded = EditorFileFormat.decodeAuto(bytes);
+                } catch (java.nio.charset.CharacterCodingException invalidUtf8) {
+                    decoded = EditorFileFormat.decode(bytes, "ISO-8859-1");
+                }
+            }
+        } catch (Exception e) {
+            throw new IOException("Datei kann mit " + (savedEncoding.isEmpty() ? "UTF-8" : savedEncoding)
+                    + " nicht dekodiert werden: " + e.getMessage(), e);
+        }
+        Buffer buffer = new Buffer(file, path, decoded.text);
+        buffer.encoding = decoded.encoding;
+        buffer.originalEncoding = decoded.encoding;
+        buffer.lineEnding = editorTabPreferences().getString(
+                formatKey(path, "lineEnding"), decoded.lineEnding);
+        buffer.originalLineEnding = buffer.lineEnding;
+        buffer.utf8Bom = EditorFileFormat.hasUtf8Bom(bytes);
+        buffer.originalUtf8Bom = buffer.utf8Bom;
+        buffer.originalBytes = bytes.clone();
+        return buffer;
+    }
+
+    private String formatKey(String path, String field) {
+        return "format:" + projectKey() + ":" + path + ":" + field;
+    }
+
+    private byte[] readBufferBytes(Buffer buffer) throws IOException {
+        if (!buffer.file.isFile()) return null;
+        if (buffer.file.length() > 512 * 1024)
+            throw new IOException("Datei überschreitet das Editorlimit: " + buffer.path);
+        return Files.readAllBytes(buffer.file.toPath());
     }
 
     private android.content.SharedPreferences editorTabPreferences() {
@@ -328,22 +430,42 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 (left, right) -> Boolean.compare(buffers.get(right).pinned, buffers.get(left).pinned));
         for (int index : tabOrder) {
             final int selectedIndex = index;
+            LinearLayout tabItem = new LinearLayout(this);
+            tabItem.setOrientation(LinearLayout.HORIZONTAL);
             Button tab = new Button(this);
             Buffer buffer = buffers.get(index);
             tab.setText((buffer.pinned ? "📌 " : "")
                     + (buffer.dirty() ? "● " : "") + new File(buffer.path).getName());
+            tab.setTag(buffer.path);
             tab.setOnClickListener(v -> select(selectedIndex));
             tab.setOnLongClickListener(v -> {
-                if (buffers.get(selectedIndex).pinned) {
-                    toast("Angeheftete Tabs erst lösen, bevor sie geschlossen werden");
-                    return true;
-                }
-                closeBuffer(selectedIndex);
+                android.content.ClipData dragData = android.content.ClipData.newPlainText(
+                        "editor-tab-path", buffer.path);
+                v.startDragAndDrop(dragData, new View.DragShadowBuilder(v), null, 0);
                 return true;
             });
-            tabs.addView(tab);
+            tab.setOnDragListener((view, event) -> handleTabDrop(view, event));
+            tabItem.addView(tab, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            Button close = new Button(this);
+            close.setText("×");
+            close.setContentDescription("Tab schließen: " + buffer.path);
+            close.setOnClickListener(v -> {
+                if (buffers.get(selectedIndex).pinned) {
+                    toast("Angeheftete Tabs erst lösen, bevor sie geschlossen werden");
+                    return;
+                }
+                closeBuffer(selectedIndex);
+            });
+            tabItem.addView(close, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            tabItem.setTag(buffer.path);
+            tabItem.setOnDragListener((view, event) -> handleTabDrop(view, event));
+            tabs.addView(tabItem);
         }
         renderBreadcrumbs();
+        if (buffers.isEmpty()) editorStatus.setText("Kein aktiver Editor");
+        refreshFileObservers();
         panes.removeAllViews();
         if (buffers.isEmpty()) {
             TextView empty = new TextView(this);
@@ -356,6 +478,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         if (split && splitIndex >= 0 && splitIndex < buffers.size() && splitIndex != activeIndex)
             panes.addView(editorPane(splitIndex), new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        updateEditorStatus(activeIndex, findEditor(panes, activeIndex));
     }
 
     private void renderBreadcrumbs() {
@@ -379,6 +502,41 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 else showDirectoryPicker(path);
             });
         }
+
+    }
+
+    private boolean handleTabDrop(View target, android.view.DragEvent event) {
+        if (event.getAction() == android.view.DragEvent.ACTION_DRAG_STARTED)
+            return event.getClipDescription() != null
+                    && event.getClipDescription().hasMimeType("text/plain");
+        if (event.getAction() != android.view.DragEvent.ACTION_DROP) return true;
+        Object targetTag = target.getTag();
+        if (!(targetTag instanceof String) || event.getClipData().getItemCount() == 0) return false;
+        String fromPath = event.getClipData().getItemAt(0).getText().toString();
+        String toPath = (String) targetTag;
+        List<Buffer> ordered = new ArrayList<>(buffers);
+        Collections.sort(ordered,
+                (left, right) -> Boolean.compare(right.pinned, left.pinned));
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < ordered.size(); i++) {
+            if (ordered.get(i).path.equals(fromPath)) from = i;
+            if (ordered.get(i).path.equals(toPath)) to = i;
+        }
+        if (from < 0 || to < 0) return false;
+        if (ordered.get(from).pinned != ordered.get(to).pinned) {
+            toast("Tabs können nur innerhalb ihrer angehefteten Gruppe verschoben werden");
+            return false;
+        }
+        if (!EditorTabOrder.move(ordered, from, to)) return true;
+        Buffer active = activeIndex >= 0 && activeIndex < buffers.size() ? buffers.get(activeIndex) : null;
+        Buffer splitBuffer = splitIndex >= 0 && splitIndex < buffers.size() ? buffers.get(splitIndex) : null;
+        buffers.clear();
+        buffers.addAll(ordered);
+        activeIndex = active == null ? 0 : buffers.indexOf(active);
+        splitIndex = splitBuffer == null ? -1 : buffers.indexOf(splitBuffer);
+        render();
+        return true;
     }
 
     private void addBreadcrumb(String label, Runnable action) {
@@ -387,6 +545,324 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         crumb.setOnClickListener(v -> action.run());
         breadcrumbs.addView(crumb, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void updateEditorStatus(int index, EditText editor) {
+        if (editorStatus == null || index < 0 || index >= buffers.size()) return;
+        Buffer buffer = buffers.get(index);
+        int cursor = editor == null ? buffer.cursor : Math.max(0, editor.getSelectionStart());
+        cursor = Math.min(cursor, buffer.text.length());
+        int line = 1;
+        int lineStart = 0;
+        for (int i = 0; i < cursor; i++) {
+            if (buffer.text.charAt(i) == '\n') {
+                line++;
+                lineStart = i + 1;
+            }
+        }
+        editorStatus.setText(buffer.path + (buffer.dirty() ? "  ● Ungespeichert" : "  ✓")
+                + "    Zeile " + line + ", Spalte " + (cursor - lineStart + 1)
+                + "    " + buffer.text.length() + " Zeichen");
+    }
+
+    private void applyEditorTheme(EditText editor, String theme) {
+        if ("light".equals(theme)) {
+            editor.setTextColor(0xff111111);
+            editor.setHintTextColor(0xff666666);
+            editor.setBackgroundColor(0xfffafafa);
+        } else if ("dark".equals(theme)) {
+            editor.setTextColor(0xffeeeeee);
+            editor.setHintTextColor(0xffaaaaaa);
+            editor.setBackgroundColor(0xff202124);
+        } else if ("contrast".equals(theme)) {
+            editor.setTextColor(0xffffff00);
+            editor.setHintTextColor(0xffffffff);
+            editor.setBackgroundColor(0xff000000);
+        }
+    }
+
+    private String favoritesKey() {
+        return "favorites:" + projectKey();
+    }
+
+    private List<String> favorites() {
+        String encoded = editorTabPreferences().getString(favoritesKey(), "[]");
+        List<String> result = new ArrayList<>();
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(encoded);
+            for (int i = 0; i < array.length() && i < 100; i++) {
+                String path = array.optString(i, "");
+                if (!path.isEmpty() && !result.contains(path)) result.add(path);
+            }
+        } catch (org.json.JSONException e) {
+            toast("Favoritenliste ist beschädigt: " + e.getMessage());
+        }
+        return result;
+    }
+
+    private void saveFavorites(List<String> values) {
+        org.json.JSONArray array = new org.json.JSONArray();
+        for (String value : values) array.put(value);
+        editorTabPreferences().edit().putString(favoritesKey(), array.toString()).apply();
+    }
+
+    private void toggleFavorite() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        String path = buffers.get(activeIndex).path;
+        List<String> updated = EditorFavorites.toggle(favorites(), path, 100);
+        saveFavorites(updated);
+        toast(updated.contains(path) ? "Zu Favoriten hinzugefügt" : "Aus Favoriten entfernt");
+    }
+
+    private void showFavorites() {
+        List<String> paths = favorites();
+        if (paths.isEmpty()) {
+            toast("Noch keine Favoriten gespeichert");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Datei-Favoriten")
+                .setItems(paths.toArray(new String[0]),
+                        (dialog, selected) -> openFile(paths.get(selected)))
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void copyActivePath() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        String path = buffers.get(activeIndex).path;
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            toast("Zwischenablage ist nicht verfügbar");
+            return;
+        }
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Dateipfad", path));
+        toast("Pfad kopiert: " + path);
+    }
+
+    private void showQuickInfo() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        int cursor = editor.getSelectionStart();
+        String info = EditorQuickInfo.lookup(buffer.text, cursor, "");
+        if (info.isEmpty()) {
+            toast("Kein Symbol am Cursor gefunden");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Lokale Dokumentation / Signatur")
+                .setMessage(info)
+                .setPositiveButton("Schließen", null)
+                .show();
+    }
+
+    private void showFileFormatMenu() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        String[] actions = {"Codierung neu laden…", "Zeilenenden festlegen…"};
+        new AlertDialog.Builder(this).setTitle("Dateiformat")
+                .setItems(actions, (dialog, selected) -> {
+                    if (selected == 0) chooseFileEncoding(buffers.get(activeIndex));
+                    else chooseLineEnding(buffers.get(activeIndex));
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void chooseFileEncoding(Buffer buffer) {
+        String[] encodings = {"UTF-8", "UTF-8 mit BOM", "UTF-16LE", "UTF-16BE", "ISO-8859-1"};
+        new AlertDialog.Builder(this).setTitle("Datei mit Codierung lesen")
+                .setItems(encodings, (dialog, selected) -> {
+                    String encoding = selected == 1 ? "UTF-8" : encodings[selected];
+                    Runnable reload = () -> reloadBufferWithEncoding(buffer, encoding, selected == 1);
+                    if (buffer.dirty()) {
+                        new AlertDialog.Builder(this).setTitle("Ungespeicherte Änderung")
+                                .setMessage("Beim erneuten Dekodieren werden ungespeicherte Änderungen verworfen.")
+                                .setNegativeButton("Abbrechen", null)
+                                .setPositiveButton("Verwerfen und neu laden",
+                                        (d, w) -> reload.run()).show();
+                    } else reload.run();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void reloadBufferWithEncoding(Buffer buffer, String encoding, boolean bom) {
+        try {
+            byte[] bytes = Files.readAllBytes(buffer.file.toPath());
+            EditorFileFormat.Decoded decoded = EditorFileFormat.decode(bytes, encoding);
+            buffer.text = decoded.text;
+            buffer.original = decoded.text;
+            buffer.encoding = encoding;
+            buffer.originalEncoding = encoding;
+            buffer.lineEnding = decoded.lineEnding;
+            buffer.originalLineEnding = decoded.lineEnding;
+            buffer.utf8Bom = bom || EditorFileFormat.hasUtf8Bom(bytes);
+            buffer.originalUtf8Bom = buffer.utf8Bom;
+            buffer.originalBytes = bytes.clone();
+            buffer.history.record(decoded.text);
+            buffer.cursor = Math.min(buffer.cursor, decoded.text.length());
+            saveBufferFormat(buffer);
+            render();
+            toast("Datei mit " + encoding + " neu geladen");
+        } catch (Exception e) {
+            toast("Codierung konnte nicht angewendet werden: " + e.getMessage());
+        }
+    }
+
+    private void chooseLineEnding(Buffer buffer) {
+        String[] endings = {"LF (Unix)", "CRLF (Windows)", "CR (klassisch Mac)"};
+        String[] values = {"\n", "\r\n", "\r"};
+        int selected = "\r\n".equals(buffer.lineEnding) ? 1 : "\r".equals(buffer.lineEnding) ? 2 : 0;
+        new AlertDialog.Builder(this).setTitle("Zeilenenden")
+                .setSingleChoiceItems(endings, selected, (dialog, which) -> {
+                    buffer.lineEnding = values[which];
+                    saveBufferFormat(buffer);
+                    dialog.dismiss();
+                    render();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void saveBufferFormat(Buffer buffer) {
+        editorTabPreferences().edit()
+                .putString(formatKey(buffer.path, "encoding"), buffer.encoding)
+                .putString(formatKey(buffer.path, "lineEnding"), buffer.lineEnding)
+                .apply();
+    }
+
+    private void openActiveExternally() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        try {
+            File checked = workspace.resolve(buffer.path);
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", checked);
+            String extension = android.webkit.MimeTypeMap.getFileExtensionFromUrl(buffer.path);
+            String mime = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(extension == null ? "" : extension.toLowerCase(java.util.Locale.ROOT));
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, mime == null ? "text/plain" : mime);
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            view.setClipData(android.content.ClipData.newUri(getContentResolver(), buffer.path, uri));
+            startActivity(Intent.createChooser(view, "Datei öffnen"));
+        } catch (android.content.ActivityNotFoundException e) {
+            toast("Keine externe App kann diesen Dateityp öffnen");
+        } catch (Exception e) {
+            toast("Datei konnte nicht extern geöffnet werden: " + e.getMessage());
+        }
+    }
+
+    private void refreshFileObservers() {
+        for (FileObserver observer : fileObservers.values()) observer.stopWatching();
+        fileObservers.clear();
+        for (Buffer buffer : buffers) {
+            File parent = buffer.file.getParentFile();
+            if (parent == null || !parent.isDirectory()) continue;
+            String key = parent.getAbsolutePath();
+            if (fileObservers.containsKey(key)) continue;
+            FileObserver observer = new FileObserver(parent.getAbsolutePath(),
+                    FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.DELETE) {
+                @Override public void onEvent(int event, String filename) {
+                    if (filename == null) return;
+                    File changed = new File(parent, filename);
+                    for (Buffer candidate : new ArrayList<>(buffers)) {
+                        if (candidate.file.equals(changed)) checkExternalChange(candidate);
+                    }
+                }
+            };
+            fileObservers.put(key, observer);
+            observer.startWatching();
+        }
+    }
+
+    private void checkExternalChange(Buffer buffer) {
+        if (buffer.saving) return;
+        recoveryExecutor.execute(() -> {
+            byte[] diskBytes;
+            String readError = null;
+            try {
+                diskBytes = readBufferBytes(buffer);
+                if (diskBytes == null) readError = "Datei wurde entfernt: " + buffer.path;
+            } catch (IOException e) {
+                diskBytes = null;
+                readError = e.getMessage();
+            }
+            if (readError != null) {
+                String error = readError;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && buffers.contains(buffer))
+                        toast("Externe Änderung konnte nicht gelesen werden: " + error);
+                });
+                return;
+            }
+            if (diskBytes == null || Arrays.equals(diskBytes, buffer.originalBytes)) return;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()
+                        || !buffers.contains(buffer) || buffer.externalPromptOpen) return;
+                buffer.externalPromptOpen = true;
+                new AlertDialog.Builder(this).setTitle("Externe Änderung erkannt")
+                        .setMessage(buffer.dirty()
+                                ? buffer.path + " wurde extern geändert. Deine ungespeicherten Änderungen bleiben erhalten, außer du lädst neu."
+                                : buffer.path + " wurde außerhalb des Editors geändert. Neu laden?")
+                        .setNegativeButton("Später", (dialog, selected) ->
+                                buffer.externalPromptOpen = false)
+                        .setPositiveButton("Neu laden",
+                                (dialog, selected) -> reloadExternalBuffer(buffer))
+                        .setOnCancelListener(dialog -> buffer.externalPromptOpen = false)
+                        .show();
+            });
+        });
+    }
+
+    private void reloadExternalBuffer(Buffer buffer) {
+        recoveryExecutor.execute(() -> {
+            String content;
+            byte[] bytes;
+            try {
+                bytes = readBufferBytes(buffer);
+                if (bytes == null) throw new IOException("Datei wurde entfernt: " + buffer.path);
+                content = EditorFileFormat.decode(bytes, buffer.originalEncoding).text;
+            } catch (IOException e) {
+                runOnUiThread(() -> {
+                    buffer.externalPromptOpen = false;
+                    if (!isFinishing() && !isDestroyed())
+                        toast("Externe Datei konnte nicht neu geladen werden: " + e.getMessage());
+                });
+                return;
+            }
+            String latest = content;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !buffers.contains(buffer)) return;
+                buffer.text = latest;
+                buffer.original = latest;
+                buffer.originalBytes = bytes.clone();
+                buffer.history.record(latest);
+                buffer.cursor = Math.min(buffer.cursor, latest.length());
+                buffer.externalPromptOpen = false;
+                render();
+                scheduleRecoverySave();
+            });
+        });
     }
 
     private View editorPane(int index) {
@@ -418,10 +894,12 @@ public class MultiFileEditorActivity extends AppCompatActivity {
 
     private EditText editorFor(int index, TextView gutter, EditorMinimapView minimap) {
         Buffer buffer = buffers.get(index);
-        EditText editor = new EditText(this);
+        EditText editor = new StatusEditText();
         editor.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         editor.setTypeface(android.graphics.Typeface.MONOSPACE);
-        editor.setTextSize(13);
+        Prefs editorPrefs = new Prefs(this);
+        editor.setTextSize(editorPrefs.getEditorFontSize());
+        applyEditorTheme(editor, editorPrefs.getEditorTheme());
         editor.setHorizontallyScrolling(true);
         String displayText = buffer.folded == null ? buffer.text
                 : EditorFolding.collapse(buffer.text, buffer.folded);
@@ -448,6 +926,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 gutter.setText(EditorLineNumbers.gutterText(buffer.text));
                 minimap.setText(buffer.text);
                 updateTabLabel(index);
+                updateEditorStatus(index, editor);
                 scheduleRecoverySave();
             }
             @Override public void afterTextChanged(Editable s) { }
@@ -903,9 +1382,9 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         if (index < 0 || index >= buffers.size()) return;
         Buffer buffer = buffers.get(index);
         try {
-            String disk = buffer.file.isFile() ? workspace.readFile(buffer.file) : null;
+            byte[] disk = readBufferBytes(buffer);
             if (disk == null) { toast("Datei wurde entfernt: " + buffer.path); return; }
-            if (!buffer.original.equals(disk)) {
+            if (!Arrays.equals(buffer.originalBytes, disk)) {
                 new AlertDialog.Builder(this).setTitle("Datei wurde extern geändert")
                         .setMessage(buffer.path + " trotzdem mit dem Editorinhalt überschreiben?")
                         .setNegativeButton("Abbrechen", null)
@@ -917,13 +1396,22 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     }
 
     private void writeBuffer(Buffer buffer) {
+        buffer.saving = true;
         try {
-            workspace.writeFile(buffer.file, buffer.text);
+            byte[] encoded = EditorFileFormat.encode(buffer.text, buffer.encoding,
+                    buffer.lineEnding, buffer.utf8Bom);
+            workspace.writeFile(buffer.file, encoded);
             buffer.original = buffer.text;
+            buffer.originalBytes = encoded.clone();
+            buffer.originalEncoding = buffer.encoding;
+            buffer.originalLineEnding = buffer.lineEnding;
+            buffer.originalUtf8Bom = buffer.utf8Bom;
+            saveBufferFormat(buffer);
             scheduleRecoverySave();
             render();
             toast("Gespeichert: " + buffer.path);
-        } catch (IOException e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
+        } catch (Exception e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
+        finally { buffer.saving = false; }
     }
 
     private void saveAll() {
@@ -933,8 +1421,9 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             for (Buffer buffer : buffers) {
                 if (!buffer.dirty()) continue;
                 dirty.add(buffer);
-                String disk = buffer.file.isFile() ? workspace.readFile(buffer.file) : null;
-                if (disk == null || !buffer.original.equals(disk)) conflicts.add(buffer.path);
+                byte[] disk = readBufferBytes(buffer);
+                if (disk == null || !Arrays.equals(buffer.originalBytes, disk))
+                    conflicts.add(buffer.path);
             }
         } catch (IOException e) {
             toast("Speichern fehlgeschlagen: " + e.getMessage());
@@ -953,13 +1442,25 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private void writeAll(List<Buffer> dirty) {
         try {
             for (Buffer buffer : dirty) {
-                workspace.writeFile(buffer.file, buffer.text);
-                buffer.original = buffer.text;
+                buffer.saving = true;
+                try {
+                    byte[] encoded = EditorFileFormat.encode(buffer.text, buffer.encoding,
+                            buffer.lineEnding, buffer.utf8Bom);
+                    workspace.writeFile(buffer.file, encoded);
+                    buffer.original = buffer.text;
+                    buffer.originalBytes = encoded.clone();
+                    buffer.originalEncoding = buffer.encoding;
+                    buffer.originalLineEnding = buffer.lineEnding;
+                    buffer.originalUtf8Bom = buffer.utf8Bom;
+                    saveBufferFormat(buffer);
+                } finally {
+                    buffer.saving = false;
+                }
             }
             scheduleRecoverySave();
             render();
             toast(dirty.size() + " Dateien gespeichert");
-        } catch (IOException e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
+        } catch (Exception e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
     }
 
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
@@ -1022,13 +1523,16 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         for (EditorRecoveryStore.Draft draft : drafts) {
             try {
                 File file = workspace.resolve(draft.path);
-                if (!file.isFile() || file.length() > 512 * 1024 || !WorkspaceIdeTools.isTextFile(file))
+                if (!file.isFile() || file.length() > 512 * 1024 || !isEditorTextFile(file))
                     continue;
                 String normalized = workspace.relPath(file);
                 boolean alreadyOpen = false;
                 for (Buffer buffer : buffers) if (buffer.path.equals(normalized)) { alreadyOpen = true; break; }
-                if (!alreadyOpen && !workspace.readFile(file).equals(draft.content)) {
-                    buffers.add(new Buffer(file, normalized, draft.original));
+                Buffer restoredBuffer = alreadyOpen ? null : readBuffer(file, normalized);
+                if (!alreadyOpen && !restoredBuffer.text.equals(draft.content)) {
+                    restoredBuffer.original = draft.original;
+                    restoredBuffer.history.record(draft.content);
+                    buffers.add(restoredBuffer);
                     Buffer buffer = buffers.get(buffers.size() - 1);
                     loadPinnedState(buffer);
                     buffer.text = draft.content;
@@ -1075,9 +1579,16 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     }
 
     @Override protected void onStop() {
+        for (FileObserver observer : fileObservers.values()) observer.stopWatching();
+        fileObservers.clear();
         if (pendingRecoverySave != null) recoveryHandler.removeCallbacks(pendingRecoverySave);
         if (recoveryHandled) enqueueRecoverySave();
         super.onStop();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!buffers.isEmpty()) refreshFileObservers();
     }
 
     @Override protected void onDestroy() {

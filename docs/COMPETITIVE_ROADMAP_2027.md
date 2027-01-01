@@ -185,6 +185,24 @@ Beibehaltene Stärken:
   zuletzt geöffnete Pfade und bietet sie nach einem Neustart als Schnellwahl an.
 - **K28 Angeheftete Tabs:** Angeheftete Tabs bleiben projektbezogen gespeichert, werden links
   gruppiert und können erst nach dem Lösen per langem Druck geschlossen werden.
+- **K24/K25 Lokale Symbolinfo:** Die Info-Aktion zeigt Javadoc und Methodensignaturen heuristisch
+  aus dem aktiven Puffer; kein Netzwerkzugriff oder LSP erforderlich.
+- **K27 Favoriten:** Bis zu 100 Dateipfade lassen sich pro Projekt dauerhaft markieren und erneut
+  öffnen.
+- **K36 Statuszeile:** Der Editor zeigt Dateipfad, Speicherzustand, Zeile, Spalte und Pufferlänge.
+- **K38 Pfad kopieren:** Der aktive Workspace-relative Dateipfad kann in die Zwischenablage
+  kopiert werden.
+- **K34/K35 Editor-Optik und Zoom:** Hell-, Dunkel- und Hochkontrastfarben sowie 10–24-sp
+  Editor-Schriftgröße sind über die Einstellungen speicherbar.
+- **K39 Extern öffnen:** Dateien werden nur über einen privaten, leseberechtigten FileProvider
+  an externe Viewer übergeben; es wird kein frei zugänglicher Dateipfad exportiert.
+- **K40 Dateisystem-Watcher:** Offene Dateien werden auf externe Schreib-, Ersetzungs- und
+  Löschereignisse geprüft. Änderungen bleiben gepuffert, bis der Nutzer explizit neu lädt.
+- **K29 Drag-and-drop-Tabs:** Tabs lassen sich über langes Ziehen innerhalb ihrer angehefteten
+  oder regulären Gruppe neu ordnen; Schließen erfolgt separat über das ×-Symbol.
+- **K20/K21 Codierung und Zeilenenden:** Der Editor dekodiert BOMs, erlaubt striktes erneutes
+  Laden als UTF-8/UTF-16/Latin-1 und speichert optional UTF-8-BOM sowie LF/CRLF/CR atomar.
+  Nicht darstellbare Zeichen brechen das Schreiben mit Fehler ab.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

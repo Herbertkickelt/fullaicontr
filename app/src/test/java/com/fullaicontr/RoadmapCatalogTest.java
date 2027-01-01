@@ -23,11 +23,23 @@ public class RoadmapCatalogTest {
         assertEquals("progress", RoadmapCatalog.defaultStatus("k06-json-xml-whitespace-formatting"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k07-quick-fixes"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k08-file-symbol-outline"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k09-breadcrumb-navigation"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k12-regex-search"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k19-reopen-files"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k23-bracket-matching"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k28-pinned-tabs"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k09-breadcrumb-navigation"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k12-regex-search"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k19-reopen-files"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k23-bracket-matching"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k28-pinned-tabs"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k24-hover-documentation"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k25-parameter-help"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k27-favorites"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k34-editor-themes"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k35-font-zoom-accessibility"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k36-status-line"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k38-copy-open-path"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k39-open-in-external-app"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k40-filesystem-watcher"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k29-drag-drop-tabs"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k20-encoding-selection"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k21-line-ending-selection"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }

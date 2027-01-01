@@ -58,6 +58,15 @@
             android:name="com.fullaicontr.MultiFileEditorActivity"
             android:exported="false"
             android:parentActivityName="com.fullaicontr.FileExplorerActivity"/>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/editor_file_paths"/>
+        </provider>
         <activity
             android:name="com.fullaicontr.TerminalActivity"
             android:exported="false"

@@ -311,12 +311,17 @@ public class Workspace {
      * Temp-Datei wird im finally-Fall geloescht, falls sie noch existiert.
      */
     public void writeFile(File f, String content) throws IOException {
+        writeFile(f, (content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Atomically writes already-encoded file bytes inside the workspace. */
+    public void writeFile(File f, byte[] content) throws IOException {
         File parent = f.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
         File temp = new File(parent, f.getName() + ".tmp" + System.nanoTime());
         try {
             try (FileOutputStream out = new FileOutputStream(temp)) {
-                out.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+                out.write(content == null ? new byte[0] : content);
             }
             try {
                 Files.move(temp.toPath(), f.toPath(),

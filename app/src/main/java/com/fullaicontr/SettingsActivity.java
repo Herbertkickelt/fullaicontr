@@ -76,6 +76,9 @@ public class SettingsActivity extends AppCompatActivity {
     private EditText promptInput;
     private CheckBox darkCheck, showProvCheck, autoScrollCheck, animCheck, timeCheck, latCheck, notiCheck, copyCheck;
     private Spinner editorIndentSpinner;
+    private Spinner editorThemeSpinner;
+    private SeekBar editorFontBar;
+    private TextView editorFontLabel;
     private CheckBox editorUseSpacesCheck;
 
     /** SAF: Key-Sicherung exportieren/importieren (eigene Launcher, Logik wie in MainActivity). */
@@ -366,6 +369,25 @@ public class SettingsActivity extends AppCompatActivity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
         row("editor leerzeichen tab einrückung").addView(editorUseSpacesCheck);
+        LinearLayout editorFontRow = row("editor schriftgröße zoom barrierefreiheit");
+        editorFontLabel = label("Editor-Schriftgröße: " + prefs.getEditorFontSize() + " sp");
+        editorFontRow.addView(editorFontLabel);
+        editorFontBar = new SeekBar(this);
+        editorFontBar.setMax(14);
+        editorFontBar.setProgress(prefs.getEditorFontSize() - 10);
+        editorFontBar.setOnSeekBarChangeListener(simpleSeek(
+                value -> editorFontLabel.setText("Editor-Schriftgröße: " + (value + 10) + " sp")));
+        editorFontRow.addView(editorFontBar);
+        LinearLayout editorThemeRow = row("editor theme hell dunkel kontrast");
+        editorThemeRow.addView(label("Editor-Farbschema:"));
+        editorThemeSpinner = new Spinner(this);
+        String[] themes = {"System", "Hell", "Dunkel", "Hoher Kontrast"};
+        editorThemeSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, themes));
+        String currentTheme = prefs.getEditorTheme();
+        editorThemeSpinner.setSelection("light".equals(currentTheme) ? 1
+                : "dark".equals(currentTheme) ? 2 : "contrast".equals(currentTheme) ? 3 : 0);
+        editorThemeRow.addView(editorThemeSpinner);
         darkCheck = new CheckBox(this); darkCheck.setText("Dark Mode"); darkCheck.setChecked(prefs.getDarkMode());
         row("dark mode dunkel hell theme").addView(darkCheck);
         showProvCheck = new CheckBox(this); showProvCheck.setText("Provider unter jeder Antwort anzeigen"); showProvCheck.setChecked(prefs.getShowProvider());
@@ -446,6 +468,10 @@ public class SettingsActivity extends AppCompatActivity {
         prefs.setEditorUseSpaces(indentSelection != 3);
         prefs.setEditorIndentSize(indentSelection == 0 ? 2
                 : indentSelection == 2 ? 8 : 4);
+        prefs.setEditorFontSize(editorFontBar.getProgress() + 10);
+        int themeSelection = editorThemeSpinner.getSelectedItemPosition();
+        prefs.setEditorTheme(themeSelection == 1 ? "light"
+                : themeSelection == 2 ? "dark" : themeSelection == 3 ? "contrast" : "system");
         prefs.setAutoDeleteDays(delBar.getProgress());
         prefs.setAutoRoute(autoRouteCheck.isChecked());
         prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());

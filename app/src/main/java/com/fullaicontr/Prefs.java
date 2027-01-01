@@ -80,6 +80,18 @@ public class Prefs {
     }
     public boolean getEditorUseSpaces() { return sp.getBoolean("editor_use_spaces", true); }
     public void setEditorUseSpaces(boolean v) { sp.edit().putBoolean("editor_use_spaces", v).apply(); }
+    public int getEditorFontSize() {
+        return Math.max(10, Math.min(24, sp.getInt("editor_font_size", 13)));
+    }
+    public void setEditorFontSize(int size) {
+        sp.edit().putInt("editor_font_size", Math.max(10, Math.min(24, size))).apply();
+    }
+    public String getEditorTheme() { return sp.getString("editor_theme", "system"); }
+    public void setEditorTheme(String theme) {
+        if (!"system".equals(theme) && !"light".equals(theme)
+                && !"dark".equals(theme) && !"contrast".equals(theme)) theme = "system";
+        sp.edit().putString("editor_theme", theme).apply();
+    }
     public boolean getQuickReplies() { return sp.getBoolean("quick_replies", true); }
     public void setQuickReplies(boolean v) { sp.edit().putBoolean("quick_replies", v).apply(); }
     public boolean getCopyButton() { return sp.getBoolean("copy_button", true); }

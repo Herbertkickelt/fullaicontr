@@ -39,7 +39,12 @@ final class RoadmapCatalog {
             "k10-project-text-search", "k11-search-replace", "k13-unified-diff",
             "k14-merge-markers", "k31-filtered-command-palette", "k41-debounced-autosave",
             "k42-session-recovery", "k47-secret-redaction", "k50-workspace-storage-overview",
-            "k22-indentation-settings", "k18-branch-selection");
+            "k22-indentation-settings", "k18-branch-selection", "k09-breadcrumb-navigation",
+            "k12-regex-search", "k19-reopen-files", "k23-bracket-matching",
+            "k28-pinned-tabs", "k27-favorites", "k34-editor-themes",
+            "k35-font-zoom-accessibility", "k36-status-line", "k38-copy-open-path",
+            "k39-open-in-external-app", "k40-filesystem-watcher", "k29-drag-drop-tabs",
+            "k20-encoding-selection", "k21-line-ending-selection");
     private static final Set<String> IN_PROGRESS = set(
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
             "g06-desktop-editor",
@@ -51,9 +56,8 @@ final class RoadmapCatalog {
             "k46-run-environment-variables",
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap",
             "k04-completion", "k05-snippets-tab-stops",
-            "k07-quick-fixes", "k08-file-symbol-outline", "k09-breadcrumb-navigation",
-            "k12-regex-search", "k19-reopen-files", "k23-bracket-matching",
-            "k28-pinned-tabs");
+            "k07-quick-fixes", "k08-file-symbol-outline",
+            "k24-hover-documentation", "k25-parameter-help");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }
