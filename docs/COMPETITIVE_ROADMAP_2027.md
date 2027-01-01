@@ -179,6 +179,12 @@ Beibehaltene Stärken:
   bereits begrenzte Textsuche, einschließlich Regex-Fehlerbehandlung und Schutz langer Zeilen.
 - **K23 Klammertreffer:** Die Editoraktion springt zwischen passenden `()`, `[]` und `{}`.
   Strings und Kommentare werden wie bei der Codefaltung beim Abgleich ignoriert.
+- **K18 Branch-Auswahl:** Die GitHub-Ansicht listet Branches, markiert den gewählten Branch,
+  erlaubt das Anlegen neuer Branches und unterstützt den Repository-Standardbranch.
+- **K19 Dateien wieder öffnen:** Der Multi-Datei-Editor speichert pro Projekt bis zu zwölf
+  zuletzt geöffnete Pfade und bietet sie nach einem Neustart als Schnellwahl an.
+- **K28 Angeheftete Tabs:** Angeheftete Tabs bleiben projektbezogen gespeichert, werden links
+  gruppiert und können erst nach dem Lösen per langem Druck geschlossen werden.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

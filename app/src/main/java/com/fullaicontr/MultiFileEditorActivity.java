@@ -19,6 +19,7 @@ import androidx.appcompat.widget.Toolbar;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -48,6 +49,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         String text;
         int cursor;
         EditorFolding.FoldRange folded;
+        boolean pinned;
         List<EditorSnippets.Stop> snippetStops = new ArrayList<>();
         int snippetStopIndex;
         boolean insertingSnippet;
@@ -81,6 +83,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(actions, "Öffnen", v -> showFilePicker());
+        addAction(actions, "Zuletzt", v -> showRecentFiles());
         addAction(actions, "Split", v -> toggleSplit());
         addAction(actions, "Speichern", v -> saveBuffer(activeIndex));
         addAction(actions, "Alle speichern", v -> saveAll());
@@ -98,6 +101,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         addAction(historyActions, "Redo", v -> redoBuffer());
         addAction(historyActions, "Vorschläge", v -> showCompletions());
         addAction(historyActions, "Snippet", v -> showSnippets());
+        addAction(historyActions, "Anheften", v -> togglePinnedTab());
         root.addView(historyActions);
         LinearLayout foldActions = new LinearLayout(this);
         foldActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -218,12 +222,87 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             }
             String normalized = workspace.relPath(file);
             for (int i = 0; i < buffers.size(); i++) {
-                if (buffers.get(i).path.equals(normalized)) { select(i); return; }
+                if (buffers.get(i).path.equals(normalized)) {
+                    recordRecentPath(normalized);
+                    select(i);
+                    return;
+                }
             }
-            buffers.add(new Buffer(file, normalized, workspace.readFile(file)));
+            Buffer buffer = new Buffer(file, normalized, workspace.readFile(file));
+            loadPinnedState(buffer);
+            buffers.add(buffer);
             activeIndex = buffers.size() - 1;
+            recordRecentPath(normalized);
             render();
         } catch (Exception e) { toast("Datei konnte nicht geöffnet werden: " + e.getMessage()); }
+    }
+
+    private void loadPinnedState(Buffer buffer) {
+        buffer.pinned = editorTabPreferences().getBoolean(pinnedKey(buffer.path), false);
+    }
+
+    private android.content.SharedPreferences editorTabPreferences() {
+        return getSharedPreferences("multi_file_editor_tabs", MODE_PRIVATE);
+    }
+
+    private String projectKey() {
+        String project = workspace.getActiveProject();
+        return project == null || project.trim().isEmpty() ? "workspace" : project;
+    }
+
+    private String recentPrefix() {
+        return "recent:" + projectKey() + ":";
+    }
+
+    private String pinnedKey(String path) {
+        return "pinned:" + projectKey() + ":" + path;
+    }
+
+    private void recordRecentPath(String path) {
+        android.content.SharedPreferences preferences = editorTabPreferences();
+        String prefix = recentPrefix();
+        int count = Math.min(12, Math.max(0, preferences.getInt(prefix + "count", 0)));
+        List<String> history = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String item = preferences.getString(prefix + i, "");
+            if (!item.isEmpty()) history.add(item);
+        }
+        List<String> updated = EditorRecentFiles.add(history, path, 12);
+        android.content.SharedPreferences.Editor edit = preferences.edit()
+                .putInt(prefix + "count", updated.size());
+        for (int i = 0; i < updated.size(); i++) edit.putString(prefix + i, updated.get(i));
+        edit.apply();
+    }
+
+    private void showRecentFiles() {
+        android.content.SharedPreferences preferences = editorTabPreferences();
+        String prefix = recentPrefix();
+        int count = Math.min(12, Math.max(0, preferences.getInt(prefix + "count", 0)));
+        List<String> paths = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String path = preferences.getString(prefix + i, "");
+            if (!path.isEmpty()) paths.add(path);
+        }
+        if (paths.isEmpty()) {
+            toast("Noch keine zuletzt geöffneten Dateien");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Zuletzt geöffnet")
+                .setItems(paths.toArray(new String[0]), (dialog, selected) -> openFile(paths.get(selected)))
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void togglePinnedTab() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        buffer.pinned = !buffer.pinned;
+        editorTabPreferences().edit().putBoolean(pinnedKey(buffer.path), buffer.pinned).apply();
+        render();
+        toast(buffer.pinned ? "Tab angeheftet" : "Tab nicht mehr angeheftet");
     }
 
     private void select(int index) {
@@ -243,13 +322,23 @@ public class MultiFileEditorActivity extends AppCompatActivity {
 
     private void render() {
         tabs.removeAllViews();
-        for (int i = 0; i < buffers.size(); i++) {
-            final int index = i;
+        List<Integer> tabOrder = new ArrayList<>();
+        for (int i = 0; i < buffers.size(); i++) tabOrder.add(i);
+        Collections.sort(tabOrder,
+                (left, right) -> Boolean.compare(buffers.get(right).pinned, buffers.get(left).pinned));
+        for (int index : tabOrder) {
+            final int selectedIndex = index;
             Button tab = new Button(this);
-            tab.setText((buffers.get(i).dirty() ? "● " : "") + new File(buffers.get(i).path).getName());
-            tab.setOnClickListener(v -> select(index));
+            Buffer buffer = buffers.get(index);
+            tab.setText((buffer.pinned ? "📌 " : "")
+                    + (buffer.dirty() ? "● " : "") + new File(buffer.path).getName());
+            tab.setOnClickListener(v -> select(selectedIndex));
             tab.setOnLongClickListener(v -> {
-                closeBuffer(index);
+                if (buffers.get(selectedIndex).pinned) {
+                    toast("Angeheftete Tabs erst lösen, bevor sie geschlossen werden");
+                    return true;
+                }
+                closeBuffer(selectedIndex);
                 return true;
             });
             tabs.addView(tab);
@@ -941,8 +1030,10 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 if (!alreadyOpen && !workspace.readFile(file).equals(draft.content)) {
                     buffers.add(new Buffer(file, normalized, draft.original));
                     Buffer buffer = buffers.get(buffers.size() - 1);
+                    loadPinnedState(buffer);
                     buffer.text = draft.content;
                     activeIndex = buffers.size() - 1;
+                    recordRecentPath(normalized);
                     restored++;
                 }
             } catch (Exception e) {
