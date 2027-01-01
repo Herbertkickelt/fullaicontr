@@ -171,6 +171,8 @@ Beibehaltene Stärken:
   XML-Formatierung blockiert DTDs und externe Entitäten.
 - **K7 Quick-Fixes:** Ein bestätigungspflichtiger Quick-Fix entfernt nachgestellte Leerzeichen
   ausschließlich in der aktuellen Zeile.
+- **K8 Dateisymbolübersicht:** Eine lokale zeilenbasierte Java-Heuristik listet Typen und Methoden
+  mit Körper und springt im aktiven Tab zur Deklaration; sie ist kein vollständiger Parser.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

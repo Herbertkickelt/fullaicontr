@@ -88,6 +88,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         navigationActions.setOrientation(LinearLayout.HORIZONTAL);
         addAction(navigationActions, "Gehe zu Zeile", v -> showGoToLine());
         addAction(navigationActions, "Breakpoint", v -> toggleBreakpoint());
+        addAction(navigationActions, "Symbole", v -> showSymbolOutline());
         root.addView(navigationActions);
         LinearLayout historyActions = new LinearLayout(this);
         historyActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -578,6 +579,39 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    private void showSymbolOutline() {
+        if (activeIndex < 0 || activeIndex >= buffers.size()) {
+            toast("Öffne zuerst eine Datei");
+            return;
+        }
+        Buffer buffer = buffers.get(activeIndex);
+        if (buffer.folded != null) {
+            toast("Entfalte den Codeblock vor der Symbolnavigation");
+            return;
+        }
+        EditText editor = findEditor(panes, activeIndex);
+        if (editor == null) {
+            toast("Kein aktiver Editor");
+            return;
+        }
+        List<EditorSymbols.Symbol> symbols = EditorSymbols.find(buffer.text);
+        if (symbols.isEmpty()) {
+            toast("Keine Java-Typen oder Methoden gefunden");
+            return;
+        }
+        String[] labels = new String[symbols.size()];
+        for (int i = 0; i < symbols.size(); i++) labels[i] = symbols.get(i).label();
+        new AlertDialog.Builder(this).setTitle("Dateisymbole")
+                .setItems(labels, (dialog, selected) -> {
+                    int offset = Math.min(symbols.get(selected).offset, editor.length());
+                    editor.setSelection(offset);
+                    editor.requestFocus();
+                    buffer.cursor = offset;
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
     }
 
     private void showGoToLine() {
