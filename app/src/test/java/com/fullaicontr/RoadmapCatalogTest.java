@@ -22,8 +22,8 @@ public class RoadmapCatalogTest {
         assertEquals("done", RoadmapCatalog.defaultStatus("g25-team-review"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g26-offline-models"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g27-mobile-workbench"));
-        assertEquals("done", RoadmapCatalog.defaultStatus("g29-plugin-sdk"));
-        assertEquals("done", RoadmapCatalog.defaultStatus("g30-release-update-telemetry"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("g29-plugin-sdk"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("g30-release-update-telemetry"));
         assertEquals("done", RoadmapCatalog.defaultStatus("g14-run-profiles-environment"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k17-git-file-status"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k44-rerun-single-test"));

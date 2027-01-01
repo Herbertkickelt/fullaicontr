@@ -139,7 +139,8 @@ public class ApiClientTest {
             assertTrue(name + ": baseUrl leer", p.baseUrl.startsWith("http://") || p.baseUrl.startsWith("https://"));
             assertTrue(name + ": type " + p.type, TYPES.contains(p.type));
             assertTrue(name + ": freeInfo leer", p.freeInfo != null && !p.freeInfo.isEmpty());
-            if (!"LocalLLM".equals(name)) assertFalse(name + ": model leer", p.model.isEmpty());
+            if (!"LocalLLM".equals(name) && !"Ollama".equals(name) && !"LM Studio".equals(name))
+                assertFalse(name + ": model leer", p.model.isEmpty());
             if (p.needsKey) {
                 assertTrue(name + ": keyHint leer", p.keyHint != null && !p.keyHint.isEmpty());
                 assertTrue(name + ": keyUrl leer", p.keyUrl != null && !p.keyUrl.isEmpty());

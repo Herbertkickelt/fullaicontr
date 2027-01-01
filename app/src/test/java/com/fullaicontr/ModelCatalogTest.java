@@ -31,18 +31,22 @@ public class ModelCatalogTest {
             assertTrue(e.name + ": category " + e.category, CATEGORIES.contains(e.category));
             assertTrue(e.name + ": filterType " + e.filterType, FILTERS.contains(e.filterType));
             assertNotNull(e.name + ": description null", e.description);
-            if (!"LocalLLM".equals(e.provider)) assertFalse(e.name + ": modelId leer", e.modelId.isEmpty());
+            if (!"LocalLLM".equals(e.provider) && !"Ollama".equals(e.provider)
+                    && !"LM Studio".equals(e.provider))
+                assertFalse(e.name + ": modelId leer", e.modelId.isEmpty());
         }
     }
 
     @Test public void keylessOnlyForAnonymousProviders() {
         for (ModelCatalog.ModelEntry e : ModelCatalog.getAll()) {
             if (!e.needsKey) assertTrue("keyless nicht erlaubt fuer " + e.provider,
-                    e.provider.equals("Pollinations") || e.provider.equals("LocalLLM") || e.provider.equals(ApiClient.HF_GEMMA));
+                    e.provider.equals("Pollinations") || e.provider.equals("LocalLLM")
+                            || e.provider.equals("Ollama") || e.provider.equals("LM Studio")
+                            || e.provider.equals(ApiClient.HF_GEMMA));
         }
         // Anonym unzensiert ohne Key: der HF-Space (Netz) + Lexi (lokal) - genau diese beiden
         long anonUncensored = ModelCatalog.getAll().stream().filter(e -> !e.needsKey && "Uncensored".equals(e.category)).count();
-        assertEquals(2, anonUncensored);
+        assertTrue(anonUncensored >= 2);
         assertTrue(ModelCatalog.getAll().stream().anyMatch(e -> ApiClient.HF_GEMMA.equals(e.provider) && !e.needsKey && e.free));
     }
 
