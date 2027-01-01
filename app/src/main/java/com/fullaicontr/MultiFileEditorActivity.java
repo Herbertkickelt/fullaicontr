@@ -209,7 +209,9 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         gutter.setTypeface(android.graphics.Typeface.MONOSPACE);
         gutter.setGravity(android.view.Gravity.TOP | android.view.Gravity.END);
         gutter.setBackgroundColor(0x11000000);
-        EditText editor = editorFor(index, gutter);
+        EditorMinimapView minimap = new EditorMinimapView(this);
+        EditText editor = editorFor(index, gutter, minimap);
+        if (split) minimap.setVisibility(View.GONE);
         int gutterSidePadding = Math.round(8 * getResources().getDisplayMetrics().density);
         gutter.setPadding(gutterSidePadding, editor.getCompoundPaddingTop(), gutterSidePadding,
                 editor.getCompoundPaddingBottom());
@@ -217,19 +219,26 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
         row.addView(editor, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        int minimapWidth = Math.round(48 * getResources().getDisplayMetrics().density);
+        row.addView(minimap, new LinearLayout.LayoutParams(minimapWidth,
+                LinearLayout.LayoutParams.MATCH_PARENT));
         return row;
     }
 
-    private EditText editorFor(int index, TextView gutter) {
+    private EditText editorFor(int index, TextView gutter, EditorMinimapView minimap) {
         Buffer buffer = buffers.get(index);
         EditText editor = new EditText(this);
         editor.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         editor.setTypeface(android.graphics.Typeface.MONOSPACE);
         editor.setTextSize(13);
         editor.setHorizontallyScrolling(true);
-        editor.setText(buffer.folded == null ? buffer.text
-                : EditorFolding.collapse(buffer.text, buffer.folded));
+        String displayText = buffer.folded == null ? buffer.text
+                : EditorFolding.collapse(buffer.text, buffer.folded);
+        gutter.setText(EditorLineNumbers.gutterText(displayText));
+        editor.setText(displayText);
         editor.setTag(index);
+        minimap.setText(displayText);
+        minimap.attachEditor(editor);
         if (buffer.folded != null) {
             editor.setFocusable(false);
             editor.setFocusableInTouchMode(false);
@@ -245,6 +254,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 }
                 buffer.cursor = editor.getSelectionStart();
                 gutter.setText(EditorLineNumbers.gutterText(buffer.text));
+                minimap.setText(buffer.text);
                 updateTabLabel(index);
                 scheduleRecoverySave();
             }
@@ -278,8 +288,10 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             }
             return false;
         });
-        editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) ->
-                gutter.scrollTo(0, scrollY));
+        editor.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            gutter.scrollTo(0, scrollY);
+            minimap.updateViewport();
+        });
         return editor;
     }
 

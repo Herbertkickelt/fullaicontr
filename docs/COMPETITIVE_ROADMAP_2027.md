@@ -158,6 +158,8 @@ Beibehaltene Stärken:
   Heuristische Codefaltung klappt mehrzeilige Klammerblöcke am Cursor ein und wieder aus; Inhalte
   in häufigen Kommentar- und Stringformen werden nicht als Blockgrenzen gewertet. Weitere
   Desktop-Editor-Funktionen bleiben offen.
+- **K3 Minimap:** Eine schmale, auf 400 Balken begrenzte Editor-Übersicht zeigt Zeilenlängen,
+  markiert den sichtbaren Bereich und navigiert per Tippen zur passenden Quellzeile.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere
