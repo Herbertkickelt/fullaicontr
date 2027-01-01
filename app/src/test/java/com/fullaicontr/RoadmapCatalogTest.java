@@ -40,6 +40,8 @@ public class RoadmapCatalogTest {
         assertEquals("done", RoadmapCatalog.defaultStatus("k29-drag-drop-tabs"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k20-encoding-selection"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k21-line-ending-selection"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k48-local-activity-logs"));
+        assertEquals("progress", RoadmapCatalog.defaultStatus("k33-configurable-keymaps"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g07-git-hunk-workflow"));
         assertEquals("planned", RoadmapCatalog.defaultStatus("g01-language-server"));
     }

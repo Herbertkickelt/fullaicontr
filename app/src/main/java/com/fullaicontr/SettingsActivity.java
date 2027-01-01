@@ -77,6 +77,7 @@ public class SettingsActivity extends AppCompatActivity {
     private CheckBox darkCheck, showProvCheck, autoScrollCheck, animCheck, timeCheck, latCheck, notiCheck, copyCheck;
     private Spinner editorIndentSpinner;
     private Spinner editorThemeSpinner;
+    private Spinner editorModifierSpinner;
     private SeekBar editorFontBar;
     private TextView editorFontLabel;
     private CheckBox editorUseSpacesCheck;
@@ -278,6 +279,10 @@ public class SettingsActivity extends AppCompatActivity {
         restoreBtn.setText("Keys laden (Sicherung importieren)");
         restoreBtn.setOnClickListener(v -> keyImportLauncher.launch(new String[]{"application/json", "text/plain", "*/*"}));
         row("keys laden sicherung importieren wiederherstellen import").addView(restoreBtn);
+        Button activityLogButton = new Button(this);
+        activityLogButton.setText("Lokales Aktivitätsprotokoll anzeigen");
+        activityLogButton.setOnClickListener(v -> showActivityLog());
+        row("lokales aktivitätsprotokoll diagnose ereignisse").addView(activityLogButton);
         row("sicherungsdatei klartext eigenes gerät auto-sync").addView(label("Die Sicherungsdatei enthält Keys im Klartext – nur auf eigenem Gerät. Auto-Sync aktualisiert sie bei jeder Änderung."));
 
         // ============ Abschnitt 4: Netzwerk & Ausgabe ============
@@ -388,6 +393,15 @@ public class SettingsActivity extends AppCompatActivity {
         editorThemeSpinner.setSelection("light".equals(currentTheme) ? 1
                 : "dark".equals(currentTheme) ? 2 : "contrast".equals(currentTheme) ? 3 : 0);
         editorThemeRow.addView(editorThemeSpinner);
+        LinearLayout editorModifierRow = row("editor tastatur kürzel keymap ctrl meta cmd");
+        editorModifierRow.addView(label("Primärtastaturkürzel:"));
+        editorModifierSpinner = new Spinner(this);
+        editorModifierSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Ctrl", "Meta / Cmd"}));
+        editorModifierSpinner.setSelection(
+                "meta".equals(prefs.getEditorShortcutModifier()) ? 1 : 0);
+        editorModifierRow.addView(editorModifierSpinner);
         darkCheck = new CheckBox(this); darkCheck.setText("Dark Mode"); darkCheck.setChecked(prefs.getDarkMode());
         row("dark mode dunkel hell theme").addView(darkCheck);
         showProvCheck = new CheckBox(this); showProvCheck.setText("Provider unter jeder Antwort anzeigen"); showProvCheck.setChecked(prefs.getShowProvider());
@@ -410,6 +424,36 @@ public class SettingsActivity extends AppCompatActivity {
         delBar = new SeekBar(this); delBar.setMax(30); delBar.setProgress(prefs.getAutoDeleteDays());
         delBar.setOnSeekBarChangeListener(simpleSeek(v -> delLabel.setText("Chatverlauf auto-löschen nach Tagen (0 = aus): " + v)));
         delRow.addView(delBar);
+    }
+
+    private void showActivityLog() {
+        try {
+            List<String> entries = LocalActivityLog.read(this);
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle("Lokales Aktivitätsprotokoll");
+            if (entries.isEmpty()) dialog.setMessage("Noch keine Ereignisse protokolliert.");
+            else dialog.setItems(entries.toArray(new String[0]), null)
+                    .setNeutralButton("Leeren", (d, w) -> confirmClearActivityLog());
+            dialog.setPositiveButton("Schließen", null).show();
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "Protokoll konnte nicht gelesen werden: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void confirmClearActivityLog() {
+        new AlertDialog.Builder(this).setTitle("Protokoll leeren?")
+                .setMessage("Alle lokal gespeicherten Aktivitätsereignisse werden gelöscht.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Leeren", (dialog, selected) -> {
+                    try {
+                        LocalActivityLog.clear(this);
+                        Toast.makeText(this, "Aktivitätsprotokoll geleert", Toast.LENGTH_SHORT).show();
+                    } catch (RuntimeException e) {
+                        Toast.makeText(this, "Protokoll konnte nicht geleert werden: "
+                                + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
 
     // ================= 🔍 Suchmechanik =================
@@ -472,6 +516,8 @@ public class SettingsActivity extends AppCompatActivity {
         int themeSelection = editorThemeSpinner.getSelectedItemPosition();
         prefs.setEditorTheme(themeSelection == 1 ? "light"
                 : themeSelection == 2 ? "dark" : themeSelection == 3 ? "contrast" : "system");
+        prefs.setEditorShortcutModifier(editorModifierSpinner.getSelectedItemPosition() == 1
+                ? "meta" : "ctrl");
         prefs.setAutoDeleteDays(delBar.getProgress());
         prefs.setAutoRoute(autoRouteCheck.isChecked());
         prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());

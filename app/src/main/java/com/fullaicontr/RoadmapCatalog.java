@@ -44,7 +44,8 @@ final class RoadmapCatalog {
             "k28-pinned-tabs", "k27-favorites", "k34-editor-themes",
             "k35-font-zoom-accessibility", "k36-status-line", "k38-copy-open-path",
             "k39-open-in-external-app", "k40-filesystem-watcher", "k29-drag-drop-tabs",
-            "k20-encoding-selection", "k21-line-ending-selection");
+            "k20-encoding-selection", "k21-line-ending-selection",
+            "k48-local-activity-logs");
     private static final Set<String> IN_PROGRESS = set(
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
             "g06-desktop-editor",
@@ -57,7 +58,7 @@ final class RoadmapCatalog {
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap",
             "k04-completion", "k05-snippets-tab-stops",
             "k07-quick-fixes", "k08-file-symbol-outline",
-            "k24-hover-documentation", "k25-parameter-help");
+            "k24-hover-documentation", "k25-parameter-help", "k33-configurable-keymaps");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 
     private RoadmapCatalog() { }

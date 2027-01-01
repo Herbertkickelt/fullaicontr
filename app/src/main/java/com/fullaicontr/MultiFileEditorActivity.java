@@ -47,6 +47,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private Runnable pendingRecoverySave;
     private boolean split;
     private boolean recoveryHandled;
+    private String shortcutModifier = "ctrl";
     private int activeIndex;
     private int splitIndex = -1;
 
@@ -96,7 +97,11 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         workspace = Workspace.forContext(this);
         breakpoints = new BreakpointManager(this);
         recoveryStore = new EditorRecoveryStore(getFilesDir());
-        try { workspace.setActiveProject(new Prefs(this).getActiveProject()); }
+        try {
+            Prefs preferences = new Prefs(this);
+            workspace.setActiveProject(preferences.getActiveProject());
+            shortcutModifier = preferences.getEditorShortcutModifier();
+        }
         catch (Exception e) { workspace.clearActiveProject(); }
         buildUi();
         offerRecovery();
@@ -279,6 +284,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             activeIndex = buffers.size() - 1;
             recordRecentPath(normalized);
             render();
+            recordActivity(LocalActivityLog.Action.FILE_OPENED);
         } catch (Exception e) { toast("Datei konnte nicht geöffnet werden: " + e.getMessage()); }
     }
 
@@ -536,6 +542,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         activeIndex = active == null ? 0 : buffers.indexOf(active);
         splitIndex = splitBuffer == null ? -1 : buffers.indexOf(splitBuffer);
         render();
+        recordActivity(LocalActivityLog.Action.TAB_REORDERED);
         return true;
     }
 
@@ -861,6 +868,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 buffer.externalPromptOpen = false;
                 render();
                 scheduleRecoverySave();
+                recordActivity(LocalActivityLog.Action.EXTERNAL_RELOAD);
             });
         });
     }
@@ -934,7 +942,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
         editor.setSelection(Math.min(buffer.cursor, editor.length()));
         editor.setOnKeyListener((view, keyCode, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (event.isCtrlPressed()) {
+            if (hasPrimaryModifier(event)) {
                 if (keyCode == KeyEvent.KEYCODE_Z) {
                     if (event.isShiftPressed()) redoBuffer(); else undoBuffer();
                     return true;
@@ -970,7 +978,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     }
 
     @Override public boolean onKeyShortcut(int keyCode, KeyEvent event) {
-        if (event.isCtrlPressed()) {
+        if (hasPrimaryModifier(event)) {
             if (keyCode == KeyEvent.KEYCODE_Z) {
                 if (event.isShiftPressed()) redoBuffer(); else undoBuffer();
                 return true;
@@ -1410,6 +1418,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
             scheduleRecoverySave();
             render();
             toast("Gespeichert: " + buffer.path);
+            recordActivity(LocalActivityLog.Action.FILE_SAVED);
         } catch (Exception e) { toast("Speichern fehlgeschlagen: " + e.getMessage()); }
         finally { buffer.saving = false; }
     }
@@ -1453,6 +1462,7 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                     buffer.originalLineEnding = buffer.lineEnding;
                     buffer.originalUtf8Bom = buffer.utf8Bom;
                     saveBufferFormat(buffer);
+                    recordActivity(LocalActivityLog.Action.FILE_SAVED);
                 } finally {
                     buffer.saving = false;
                 }
@@ -1465,8 +1475,16 @@ public class MultiFileEditorActivity extends AppCompatActivity {
 
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
 
+    private void recordActivity(LocalActivityLog.Action action) {
+        try {
+            LocalActivityLog.record(this, action);
+        } catch (RuntimeException e) {
+            toast("Aktivitätsprotokoll konnte nicht aktualisiert werden: " + e.getMessage());
+        }
+    }
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (event.isCtrlPressed()) {
+        if (hasPrimaryModifier(event)) {
             if (keyCode == KeyEvent.KEYCODE_S && event.isShiftPressed()) {
                 saveAll();
                 return true;
@@ -1486,6 +1504,11 @@ public class MultiFileEditorActivity extends AppCompatActivity {
     private String recoveryProject() {
         String project = workspace.getActiveProject();
         return project == null ? "" : project;
+    }
+
+    private boolean hasPrimaryModifier(KeyEvent event) {
+        return EditorKeymap.isPrimaryModifierPressed(event.isCtrlPressed(),
+                event.isMetaPressed(), shortcutModifier);
     }
 
     private void offerRecovery() {

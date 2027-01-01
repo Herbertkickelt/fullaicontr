@@ -203,6 +203,12 @@ Beibehaltene Stärken:
 - **K20/K21 Codierung und Zeilenenden:** Der Editor dekodiert BOMs, erlaubt striktes erneutes
   Laden als UTF-8/UTF-16/Latin-1 und speichert optional UTF-8-BOM sowie LF/CRLF/CR atomar.
   Nicht darstellbare Zeichen brechen das Schreiben mit Fehler ab.
+- **K33 Keymap-Konfiguration:** Der Editor erlaubt die Wahl zwischen Ctrl- und Meta/Cmd-
+  Primärmodifier für seine bestehenden Undo/Redo-, Speichern-, Öffnen- und Speichern-Alle-
+  Kürzel; weitere individuelle Aktionen bleiben offen.
+- **K48 Aktivitätsprotokoll:** Ein app-privates, auf 200 Einträge begrenztes Protokoll erfasst
+  ausgewählte Editoraktionen ohne Dateipfade oder Inhalte und kann in den Einstellungen angezeigt
+  oder gelöscht werden.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

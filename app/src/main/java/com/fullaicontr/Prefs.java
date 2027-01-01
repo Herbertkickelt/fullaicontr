@@ -92,6 +92,13 @@ public class Prefs {
                 && !"dark".equals(theme) && !"contrast".equals(theme)) theme = "system";
         sp.edit().putString("editor_theme", theme).apply();
     }
+    public String getEditorShortcutModifier() {
+        return EditorKeymap.normalizeModifier(sp.getString("editor_shortcut_modifier", "ctrl"));
+    }
+    public void setEditorShortcutModifier(String modifier) {
+        sp.edit().putString("editor_shortcut_modifier",
+                EditorKeymap.normalizeModifier(modifier)).apply();
+    }
     public boolean getQuickReplies() { return sp.getBoolean("quick_replies", true); }
     public void setQuickReplies(boolean v) { sp.edit().putBoolean("quick_replies", v).apply(); }
     public boolean getCopyButton() { return sp.getBoolean("copy_button", true); }
