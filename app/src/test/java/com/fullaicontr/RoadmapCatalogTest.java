@@ -38,7 +38,7 @@ public class RoadmapCatalogTest {
         assertEquals("done", RoadmapCatalog.defaultStatus("k50-workspace-storage-overview"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("g06-desktop-editor"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k02-code-folding"));
-        assertEquals("progress", RoadmapCatalog.defaultStatus("k03-minimap"));
+        assertEquals("done", RoadmapCatalog.defaultStatus("k03-minimap"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k22-indentation-settings"));
         assertEquals("done", RoadmapCatalog.defaultStatus("k18-branch-selection"));
         assertEquals("progress", RoadmapCatalog.defaultStatus("k04-completion"));

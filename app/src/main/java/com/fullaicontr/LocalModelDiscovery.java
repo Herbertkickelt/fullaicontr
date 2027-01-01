@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -65,14 +66,14 @@ public final class LocalModelDiscovery {
         boolean reachable = false;
         if (nativePath != null) {
             try {
-                String json = get(base + nativePath);
+                String json = get(endpoint(base, nativePath));
                 reachable = true;
                 models = parseNative(runtime, json);
             } catch (Exception ignored) { }
         }
         if (models == null || models.isEmpty()) {
             try {
-                String json = get(base + openAiPath);
+                String json = get(endpoint(base, openAiPath));
                 reachable = true;
                 models = parseOpenAiModels(json);
             } catch (Exception ignored) { }
@@ -85,10 +86,50 @@ public final class LocalModelDiscovery {
         return new Result(runtime, base, new ArrayList<>(unique.keySet()), reachable);
     }
 
+    public static Result discoverEndpoint(String runtime, String baseUrl) {
+        String nativePath = "Ollama".equals(runtime) ? "/api/tags" : null;
+        return discover(runtime, baseUrl, nativePath, "/v1/models");
+    }
+
+    /**
+     * Validates a model-server base URL. Cleartext is intentionally restricted to device
+     * loopback; a server on another device must use HTTPS to avoid exposing prompts on the LAN.
+     */
+    public static String validateBaseUrl(String baseUrl) {
+        String base = normalizeBase(baseUrl);
+        final URI uri;
+        try {
+            uri = URI.create(base);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Ungültige Server-URL", e);
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+            throw new IllegalArgumentException("Bitte eine HTTP(S)-Basis-URL ohne Zugangsdaten, Query oder Fragment angeben.");
+        }
+        int port = uri.getPort();
+        if (port == 0 || port > 65535) {
+            throw new IllegalArgumentException("Ungültiger Server-Port");
+        }
+        if ("http".equalsIgnoreCase(scheme) && !isLocalHost(host)) {
+            throw new IllegalArgumentException("HTTP ist nur für Loopback erlaubt. Für einen PC-/LAN-Server HTTPS verwenden.");
+        }
+        return base;
+    }
+
     public static String normalizeBase(String baseUrl) {
         String base = baseUrl == null ? "" : baseUrl.trim();
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         return base;
+    }
+
+    private static String endpoint(String base, String path) {
+        if (path.startsWith("/v1/") && base.endsWith("/v1"))
+            return base + path.substring(3);
+        return base + path;
     }
 
     private static String get(String url) throws IOException {

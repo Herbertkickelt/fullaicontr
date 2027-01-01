@@ -64,7 +64,7 @@ Beibehaltene Stärken:
 | G23 | Skills-/Prompt-Packs | P2 | Wiederholbare Teamstandards müssen teilbar sein. | Skills, Persönlichkeiten, Custom-Tools. | Claude Skills/Hooks, Continue Rules/Prompts, Cursor Rules sind stärker verteilt. |
 | G24 | Onboarding/Projektvorlagen | P1 | Neue Projekte müssen in wenigen Schritten startklar sein. | Einzeldatei- und Mehrdatei-Starter. | Cursor/VS Code/JetBrains bieten umfassende Templates, Wizards und Guided Setup. |
 | G25 | Team-/Review-Zusammenarbeit | P2 | Review, Kommentare und gemeinsamer Zustand gehören in den Agent-Lauf. | GitHub-Review-/Commit-Verknüpfung. | GitHub Copilot/Cursor/VS Code/Zed haben native Collaboration. |
-| G26 | Lokale Offline-Modelle | P2 | Privater Betrieb muss ohne Netz funktionieren. | llama.cpp lokal vorhanden. | Continue/Cursor/VS Code/JetBrains können lokale Modelle oder Remote-Backends integrieren. |
+| G26 | Lokale Offline-Modelle | P2 | Privater Betrieb muss ohne Netz funktionieren. | Ollama, LM Studio und llama.cpp lokal; PC-/LAN-Modelle über HTTPS. | Continue/Cursor/VS Code/JetBrains können lokale Modelle oder Remote-Backends integrieren. |
 | G27 | Mobile-first Workbench | P1 | Touch, Tablet, Tastatur und kleinere Screens brauchen eigene Interaktionen. | Android-Native UI. | Mobil ist bei allen Desktop-Produkten schwächer; FullAiContr hat hier Differenzierungspotenzial. |
 | G28 | Accessibility | P1 | Codework muss Tastatur, TalkBack und hohe Kontraste unterstützen. | Teilweise accessible controls. | Desktop-IDEs bieten reifere Tastatur-/Screenreader-/Zoom-Muster. |
 | G29 | Plugin-/Extension-SDK | P2 | Drittanbieter müssen UI, Tools und Kontext erweitern können. | Custom-Tools/Custom-Provider. | VS Code/JetBrains/Cursor/Continue haben erheblich reifere Ökosysteme. |
@@ -264,11 +264,14 @@ Beibehaltene Stärken:
 - **G25 Pull-Request-Zusammenarbeit:** Das GitHub-Repo-Panel listet offene Pull Requests mit
   Nummer, Titel, Branchpaar und Autor; die GitHub-Seite lässt sich gezielt öffnen.
 - **G26 Lokale Modelle:** Ollama, LM Studio und llama.cpp werden als keylose Laufzeiten geführt.
-  Die Providerverwaltung erkennt verfügbare Modelle über Ollama `/api/tags` bzw. OpenAI-
-  kompatible `/v1/models` und setzt das gewählte Modell direkt für den Provider.
+  Die Providerverwaltung erkennt Laufzeiten auf dem Gerät über Ollama `/api/tags` bzw. OpenAI-
+  kompatible `/v1/models`. PC-/LAN-Modellserver können nach HTTPS-URL-Eingabe geprüft und
+  ausgewählt werden; unverschlüsseltes HTTP bleibt auf Loopback beschränkt.
 - **Eigene-App-Self-Mirror:** Das Datei-Explorer-Projektmenü kann `Herbertkickelt/fullaicontr`
-  als isoliertes Projekt spiegeln. Schreib-, Lauf-, Restore- und Push-Werkzeuge benötigen dort
-  trotz globaler Auto-Approve-Einstellung eine einzelne Nutzerfreigabe.
+  als isoliertes Projekt spiegeln. Import und Ausgangs-Checkpoint müssen vollständig sein;
+  Fehler lösen Bereinigung und Rückkehr zum vorherigen Projekt aus. Schreib-, Lauf-, Restore-
+  und Push-Werkzeuge benötigen dort trotz globaler Auto-Approve-Einstellung eine einzelne
+  Nutzerfreigabe.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

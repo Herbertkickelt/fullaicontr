@@ -35,4 +35,27 @@ public class LocalModelDiscoveryTest {
         assertFalse(LocalModelDiscovery.isLocalHost("192.168.1.20"));
         assertFalse(LocalModelDiscovery.isLocalHost("example.com"));
     }
+
+    @Test
+    public void permitsCleartextOnlyForLoopbackModelServers() {
+        assertEquals("http://127.0.0.1:11434",
+                LocalModelDiscovery.validateBaseUrl("http://127.0.0.1:11434/"));
+        assertEquals("https://models.example.com:11434",
+                LocalModelDiscovery.validateBaseUrl("https://models.example.com:11434/"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LocalModelDiscovery.validateBaseUrl("http://192.168.1.20:11434"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LocalModelDiscovery.validateBaseUrl("https://user:pass@models.example.com"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LocalModelDiscovery.validateBaseUrl("https://models.example.com?key=value"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LocalModelDiscovery.validateBaseUrl("https://models.example.com:65536"));
+    }
+
+    @Test
+    public void remoteEndpointUsesValidatedHttpsBase() {
+        String base = LocalModelDiscovery.validateBaseUrl("https://models.example.com/ollama");
+        assertEquals("https://models.example.com/ollama/v1",
+                LocalModelDiscovery.openAiBase("Ollama", base));
+    }
 }

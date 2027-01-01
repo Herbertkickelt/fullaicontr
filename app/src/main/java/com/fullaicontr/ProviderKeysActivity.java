@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Button;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
@@ -50,6 +51,12 @@ public class ProviderKeysActivity extends AppCompatActivity {
         localDiscovery.setContentDescription("Lokale Ollama-, LM-Studio- und llama.cpp-Modelle erkennen");
         localDiscovery.setOnClickListener(v -> discoverLocalModels());
         rows.addView(localDiscovery);
+
+        Button computerDiscovery = new Button(this);
+        computerDiscovery.setText("🔒 PC-/LAN-Modellserver verbinden (HTTPS)");
+        computerDiscovery.setContentDescription("HTTPS-Modellserver auf einem anderen Gerät verbinden");
+        computerDiscovery.setOnClickListener(v -> connectComputerModelServer());
+        rows.addView(computerDiscovery);
 
         for (String prov : providers) {
             ProviderInfo info = ApiClient.getProviderInfo(prov, prefs);
@@ -165,6 +172,76 @@ public class ProviderKeysActivity extends AppCompatActivity {
                         }).setNegativeButton("Abbrechen", null).show();
             });
         }, "local-model-discovery").start();
+    }
+
+    private void connectComputerModelServer() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, 0, pad, 0);
+
+        Spinner runtimeInput = new Spinner(this);
+        String[] runtimes = {"Ollama", "LM Studio / OpenAI-kompatibel"};
+        runtimeInput.setAdapter(new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, runtimes));
+        form.addView(runtimeInput);
+
+        EditText urlInput = new EditText(this);
+        urlInput.setSingleLine(true);
+        urlInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setHint("https://pc.example.com:11434");
+        form.addView(urlInput);
+
+        new AlertDialog.Builder(this)
+                .setTitle("PC-Modellserver")
+                .setMessage("HTTPS ist für andere Geräte erforderlich, damit Prompts und Modellanfragen nicht unverschlüsselt durchs LAN gehen. Basis-URL ohne API-Pfad eingeben.")
+                .setView(form)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Server prüfen", (dialog, which) -> {
+                    final String baseUrl;
+                    try {
+                        baseUrl = LocalModelDiscovery.validateBaseUrl(
+                                urlInput.getText().toString());
+                    } catch (IllegalArgumentException e) {
+                        new AlertDialog.Builder(this).setTitle("Ungültige Serveradresse")
+                                .setMessage(e.getMessage()).setPositiveButton("OK", null).show();
+                        return;
+                    }
+                    boolean ollama = runtimeInput.getSelectedItemPosition() == 0;
+                    String runtime = ollama ? "Ollama" : "LM Studio";
+                    Toast.makeText(this, "Modellserver wird geprüft …", Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        LocalModelDiscovery.Result result =
+                                LocalModelDiscovery.discoverEndpoint(runtime, baseUrl);
+                        runOnUiThread(() -> showDiscoveredEndpoint(result, ollama));
+                    }, "remote-model-discovery").start();
+                }).show();
+    }
+
+    private void showDiscoveredEndpoint(LocalModelDiscovery.Result result, boolean ollama) {
+        if (!result.reachable) {
+            new AlertDialog.Builder(this).setTitle("Modellserver nicht erreichbar")
+                    .setMessage("Keine gültige Modellliste erhalten. Prüfe URL, HTTPS-Zertifikat und ob die API des Modellservers erreichbar ist.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        java.util.List<String> choices = new java.util.ArrayList<>();
+        if (result.models.isEmpty()) {
+            choices.add(result.runtime + " · erreichbar, keine Modelle erkannt");
+        } else {
+            for (String model : result.models) choices.add(result.runtime + " · " + model);
+        }
+        new AlertDialog.Builder(this).setTitle("PC-Modell auswählen")
+                .setItems(choices.toArray(new String[0]), (dialog, which) -> {
+                    String model = result.models.isEmpty() ? "" : result.models.get(which);
+                    String provider = ollama ? "Ollama" : "LM Studio";
+                    prefs.setProviderUrl(provider,
+                            LocalModelDiscovery.openAiBase(provider, result.baseUrl));
+                    if (!model.isEmpty()) prefs.setProviderModel(provider, model);
+                    Toast.makeText(this, "Modellserver verbunden: "
+                            + (model.isEmpty() ? provider : model), Toast.LENGTH_LONG).show();
+                }).setNegativeButton("Abbrechen", null).show();
     }
 
     private TextView note(String text) {

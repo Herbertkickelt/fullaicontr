@@ -1392,20 +1392,63 @@ public class FileExplorerActivity extends AppCompatActivity {
         runWorkbenchTask("Eigene App spiegeln", () -> {
             if (ws.projectExists(projectName))
                 throw new IOException("Projekt existiert bereits: " + projectName);
-            try (InputStream zip = GitHubApi.openZipStream(
-                    prefs.getGitHubToken(), "Herbertkickelt", "fullaicontr", "main")) {
-                ProjectArchive.Stats stats = ProjectArchive.importZipFlat(ws, zip, projectName);
+            String previousProject = ws.getActiveProject();
+            String previousPreference = prefs.getActiveProject();
+            String checkpointId = timestampedCheckpointId(projectName, "self-mirror");
+            try {
+                ProjectArchive.Stats stats;
+                try (InputStream zip = GitHubApi.openZipStream(
+                        prefs.getGitHubToken(), "Herbertkickelt", "fullaicontr", "main")) {
+                    stats = ProjectArchive.importZipFlat(ws, zip, projectName);
+                }
+                if (stats.files == 0 || stats.skipped > 0 || !stats.errors.isEmpty()
+                        || stats.truncated) {
+                    throw new IOException("Repository-Import ist unvollständig: " + stats.summary()
+                            + (stats.errors.isEmpty() ? "" : "\n" + stats.errors.get(0)));
+                }
+                CheckpointManager.Stats checkpoint = snapshotComplete(projectName, checkpointId);
                 prefs.setRawPref("self_improvement_project", projectName);
                 prefs.setGitHubRepo(projectName, "Herbertkickelt/fullaicontr");
                 prefs.setGitHubBranch(projectName, "main");
                 prefs.setActiveProject(projectName);
-                try {
-                    new CheckpointManager(ws.getWorkspaceRoot()).snapshot(
-                            projectName, "self-mirror-" + System.currentTimeMillis(), ws.getRoot());
-                } catch (Exception ignored) { }
                 return "Spiegelprojekt erstellt: " + projectName + "\n"
-                        + stats.summary()
+                        + stats.summary() + "\nAusgangs-Checkpoint: " + checkpointId
+                        + " (" + checkpoint.summary() + ")"
                         + "\nSchreibaktionen im Agent benötigen weiterhin einzelne Freigaben.";
+            } catch (Exception failure) {
+                IOException cleanupFailure = null;
+                try {
+                    checkpoints().deleteCheckpoint(projectName, checkpointId);
+                } catch (Exception e) {
+                    cleanupFailure = new IOException("Checkpoint-Bereinigung fehlgeschlagen: "
+                            + e.getMessage(), e);
+                }
+                try {
+                    if (ws.projectExists(projectName)) ws.deleteProject(projectName);
+                } catch (Exception e) {
+                    if (cleanupFailure == null)
+                        cleanupFailure = new IOException("Projekt-Bereinigung fehlgeschlagen: "
+                                + e.getMessage(), e);
+                    else cleanupFailure.addSuppressed(e);
+                }
+                try {
+                    if (previousProject != null && ws.projectExists(previousProject))
+                        ws.setActiveProject(previousProject);
+                    else ws.clearActiveProject();
+                    prefs.setActiveProject(previousPreference);
+                } catch (Exception e) {
+                    if (cleanupFailure == null)
+                        cleanupFailure = new IOException("Vorheriges Projekt konnte nicht aktiviert werden: "
+                                + e.getMessage(), e);
+                    else cleanupFailure.addSuppressed(e);
+                }
+                if (cleanupFailure != null) {
+                    failure.addSuppressed(cleanupFailure);
+                    throw new IOException((failure.getMessage() == null
+                            ? "Spiegelprojekt-Erstellung fehlgeschlagen" : failure.getMessage())
+                            + "\n" + cleanupFailure.getMessage(), failure);
+                }
+                throw failure;
             }
         }, result -> {
             if (!result.startsWith("Fehler:")) {
