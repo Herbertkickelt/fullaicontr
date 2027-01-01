@@ -4,6 +4,7 @@ import org.junit.Test;
 import java.nio.charset.CharacterCodingException;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class EditorFileFormatTest {
     @Test public void decodesBomAndNormalizesLineEndingsForEditing() throws Exception {
@@ -29,6 +30,7 @@ public class EditorFileFormatTest {
     @Test public void supportsOptionalUtf8Bom() throws Exception {
         byte[] encoded = EditorFileFormat.encode("x", "UTF-8", "\n", true);
         assertArrayEquals(new byte[]{(byte) 0xef, (byte) 0xbb, (byte) 0xbf, 'x'}, encoded);
+        assertTrue(EditorFileFormat.hasUtf8Bom(encoded));
         assertEquals("x", EditorFileFormat.decodeAuto(encoded).text);
     }
 }

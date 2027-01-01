@@ -62,6 +62,11 @@ final class EditorFileFormat {
         return "UTF-8";
     }
 
+    static boolean hasUtf8Bom(byte[] bytes) {
+        return bytes != null && bytes.length >= 3 && (bytes[0] & 0xff) == 0xef
+                && (bytes[1] & 0xff) == 0xbb && (bytes[2] & 0xff) == 0xbf;
+    }
+
     private static int bomLength(byte[] bytes, String encoding) {
         if (bytes.length >= 3 && "UTF-8".equalsIgnoreCase(encoding)
                 && (bytes[0] & 0xff) == 0xef && (bytes[1] & 0xff) == 0xbb
