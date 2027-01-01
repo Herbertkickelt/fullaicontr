@@ -18,6 +18,22 @@ final class EditorInput {
         return new Edit(result, start + indent.length());
     }
 
+    static Edit insertIndent(String text, int selectionStart, int selectionEnd,
+                             int size, boolean useSpaces) {
+        if (useSpaces) return insertIndent(text, selectionStart, selectionEnd, size);
+        String source = text == null ? "" : text;
+        int start = clamp(selectionStart, source.length());
+        int end = clamp(selectionEnd, source.length());
+        if (start > end) {
+            int swap = start;
+            start = end;
+            end = swap;
+        }
+        String indent = "\t";
+        String result = source.substring(0, start) + indent + source.substring(end);
+        return new Edit(result, start + indent.length());
+    }
+
     static Edit insertNewlineWithIndent(String text, int selectionStart, int selectionEnd) {
         String source = text == null ? "" : text;
         int start = clamp(selectionStart, source.length());

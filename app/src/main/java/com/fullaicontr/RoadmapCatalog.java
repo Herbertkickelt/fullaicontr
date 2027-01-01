@@ -38,7 +38,8 @@ final class RoadmapCatalog {
             "g05-multifile-editor", "g21-context-budget", "k01-line-numbers-goto",
             "k10-project-text-search", "k11-search-replace", "k13-unified-diff",
             "k14-merge-markers", "k31-filtered-command-palette", "k41-debounced-autosave",
-            "k42-session-recovery", "k47-secret-redaction", "k50-workspace-storage-overview");
+            "k42-session-recovery", "k47-secret-redaction", "k50-workspace-storage-overview",
+            "k22-indentation-settings");
     private static final Set<String> IN_PROGRESS = set(
             "g07-git-hunk-workflow", "g09-three-way-merge", "g12-test-explorer",
             "g06-desktop-editor",
@@ -47,7 +48,7 @@ final class RoadmapCatalog {
             "g03-repo-map-symbol-index", "g19-background-agent-resume", "g22-model-router",
             "g23-skills-prompt-packs", "g27-mobile-workbench", "g30-release-update-telemetry",
             "k17-git-file-status", "k44-rerun-single-test", "k45-test-filter",
-            "k46-run-environment-variables", "k22-indentation-settings",
+            "k46-run-environment-variables",
             "k32-keyboard-shortcuts", "k02-code-folding", "k03-minimap");
     private static final Set<String> PARTIAL_SMALL = set("k06-json-xml-whitespace-formatting");
 

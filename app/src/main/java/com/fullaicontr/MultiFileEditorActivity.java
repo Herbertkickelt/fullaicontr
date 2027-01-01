@@ -272,8 +272,10 @@ public class MultiFileEditorActivity extends AppCompatActivity {
                 if (keyCode == KeyEvent.KEYCODE_S) { saveBuffer(index); return true; }
             }
             if (keyCode == KeyEvent.KEYCODE_TAB) {
+                Prefs prefs = new Prefs(this);
                 EditorInput.Edit edit = EditorInput.insertIndent(editor.getText().toString(),
-                        editor.getSelectionStart(), editor.getSelectionEnd(), 4);
+                        editor.getSelectionStart(), editor.getSelectionEnd(),
+                        prefs.getEditorIndentSize(), prefs.getEditorUseSpaces());
                 editor.getText().replace(0, editor.length(), edit.text);
                 editor.setSelection(edit.cursor);
                 return true;

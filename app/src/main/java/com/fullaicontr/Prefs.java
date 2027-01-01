@@ -71,6 +71,15 @@ public class Prefs {
     public void setDarkMode(boolean v) { sp.edit().putBoolean("dark_mode", v).apply(); }
     public int getFontSize() { return sp.getInt("font_size", 18); }
     public void setFontSize(int v) { sp.edit().putInt("font_size", v).apply(); }
+    public int getEditorIndentSize() {
+        int value = sp.getInt("editor_indent_size", 4);
+        return value == 2 || value == 8 ? value : 4;
+    }
+    public void setEditorIndentSize(int v) {
+        sp.edit().putInt("editor_indent_size", v == 2 || v == 8 ? v : 4).apply();
+    }
+    public boolean getEditorUseSpaces() { return sp.getBoolean("editor_use_spaces", true); }
+    public void setEditorUseSpaces(boolean v) { sp.edit().putBoolean("editor_use_spaces", v).apply(); }
     public boolean getQuickReplies() { return sp.getBoolean("quick_replies", true); }
     public void setQuickReplies(boolean v) { sp.edit().putBoolean("quick_replies", v).apply(); }
     public boolean getCopyButton() { return sp.getBoolean("copy_button", true); }

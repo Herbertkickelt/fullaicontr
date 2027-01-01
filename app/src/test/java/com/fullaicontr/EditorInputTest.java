@@ -25,4 +25,14 @@ public class EditorInputTest {
         assertEquals("a  d", reversed.text);
         assertEquals(3, reversed.cursor);
     }
+
+    @Test public void tabModeSupportsTabsAndAlternateIndentSizes() {
+        EditorInput.Edit tabs = EditorInput.insertIndent("x", 1, 1, 4, false);
+        assertEquals("x\t", tabs.text);
+        assertEquals(2, tabs.cursor);
+
+        EditorInput.Edit two = EditorInput.insertIndent("a", 1, 1, 2, true);
+        assertEquals("a  ", two.text);
+        assertEquals(3, two.cursor);
+    }
 }

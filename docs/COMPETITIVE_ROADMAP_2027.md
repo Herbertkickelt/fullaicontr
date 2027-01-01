@@ -160,6 +160,8 @@ Beibehaltene Stärken:
   Desktop-Editor-Funktionen bleiben offen.
 - **K3 Minimap:** Eine schmale, auf 400 Balken begrenzte Editor-Übersicht zeigt Zeilenlängen,
   markiert den sichtbaren Bereich und navigiert per Tippen zur passenden Quellzeile.
+- **K22 Einrückungs-/Tab-Einstellungen:** Die Einstellungen bieten 2-, 4- und 8-Leerzeichen
+  sowie echte Tab-Zeichen. Der Editor verwendet die gespeicherte Einstellung für Tab-Einrückung.
 - **Roadmap-Status:** Themen verwenden stabile IDs statt Listenindizes. Unbekannte Themen
   starten als „geplant“; nur vorhandene Funktionen sind standardmäßig erledigt oder in Arbeit.
   Frühere indexbasierte Statuswerte bleiben gespeichert, werden aber nicht mehr auf andere

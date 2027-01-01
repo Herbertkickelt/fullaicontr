@@ -15,6 +15,8 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -73,6 +75,8 @@ public class SettingsActivity extends AppCompatActivity {
     private SeekBar tempBar, tokBar, histBar, sizeBar, delBar;
     private EditText promptInput;
     private CheckBox darkCheck, showProvCheck, autoScrollCheck, animCheck, timeCheck, latCheck, notiCheck, copyCheck;
+    private Spinner editorIndentSpinner;
+    private CheckBox editorUseSpacesCheck;
 
     /** SAF: Key-Sicherung exportieren/importieren (eigene Launcher, Logik wie in MainActivity). */
     private androidx.activity.result.ActivityResultLauncher<String> keyExportLauncher;
@@ -334,6 +338,34 @@ public class SettingsActivity extends AppCompatActivity {
         sizeBar = new SeekBar(this); sizeBar.setMax(30); sizeBar.setProgress(prefs.getFontSize() - 10);
         sizeBar.setOnSeekBarChangeListener(simpleSeek(v -> sizeLabel.setText("Schriftgröße im Chat: " + (v + 10))));
         sizeRow.addView(sizeBar);
+        LinearLayout editorIndentRow = row("editor einrückung tab leerzeichen indents 2 4 8");
+        editorIndentRow.addView(label("Editor-Einrückung (Tab-Größe):"));
+        editorIndentSpinner = new Spinner(this);
+        String[] indentLabels = {"2 Leerzeichen", "4 Leerzeichen", "8 Leerzeichen", "Tab-Zeichen"};
+        editorIndentSpinner.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, indentLabels));
+        int indent = prefs.getEditorIndentSize();
+        int indentSelection = prefs.getEditorUseSpaces()
+                ? (indent == 2 ? 0 : indent == 8 ? 2 : 1) : 3;
+        editorIndentSpinner.setSelection(indentSelection);
+        editorIndentRow.addView(editorIndentSpinner);
+        editorUseSpacesCheck = new CheckBox(this);
+        editorUseSpacesCheck.setText("Leerzeichen statt Tab-Zeichen verwenden");
+        editorUseSpacesCheck.setChecked(prefs.getEditorUseSpaces());
+        editorUseSpacesCheck.setOnCheckedChangeListener((button, checked) -> {
+            if (!checked && editorIndentSpinner.getSelectedItemPosition() != 3)
+                editorIndentSpinner.setSelection(3);
+            else if (checked && editorIndentSpinner.getSelectedItemPosition() == 3)
+                editorIndentSpinner.setSelection(1);
+        });
+        editorIndentSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent,
+                                                 android.view.View view, int position, long id) {
+                editorUseSpacesCheck.setChecked(position != 3);
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        row("editor leerzeichen tab einrückung").addView(editorUseSpacesCheck);
         darkCheck = new CheckBox(this); darkCheck.setText("Dark Mode"); darkCheck.setChecked(prefs.getDarkMode());
         row("dark mode dunkel hell theme").addView(darkCheck);
         showProvCheck = new CheckBox(this); showProvCheck.setText("Provider unter jeder Antwort anzeigen"); showProvCheck.setChecked(prefs.getShowProvider());
@@ -410,6 +442,10 @@ public class SettingsActivity extends AppCompatActivity {
         prefs.setNotifications(notiCheck.isChecked());
         prefs.setCopyButton(copyCheck.isChecked());
         prefs.setFontSize(sizeBar.getProgress() + 10);
+        int indentSelection = editorIndentSpinner.getSelectedItemPosition();
+        prefs.setEditorUseSpaces(indentSelection != 3);
+        prefs.setEditorIndentSize(indentSelection == 0 ? 2
+                : indentSelection == 2 ? 8 : 4);
         prefs.setAutoDeleteDays(delBar.getProgress());
         prefs.setAutoRoute(autoRouteCheck.isChecked());
         prefs.setRouteUnlimited(routeUnlimitedCheck.isChecked());
